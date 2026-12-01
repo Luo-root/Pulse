@@ -81,6 +81,7 @@ handoff. Leave merging and releases to the maintainer.
 ### Local development
 
 Requires **Go 1.26.0+** — the toolchain downloads itself if it is missing.
+See the [CI check guide](.github/CI.md) for the runner environment, triggers, and failure diagnosis.
 
 ```bash
 go build ./...                                  # compilation
@@ -91,8 +92,8 @@ go test -race -count=1 ./...                    # the regression CI runs on ever
 
 `go vet` and the format check are CI gates, and the format gate goes through
 `$(go env GOROOT)/bin/gofmt` on purpose: a stale `gofmt` on `PATH` cannot parse newer syntax and
-reports the whole tree as unformatted. Its criterion is **non-empty output**, not the exit code —
-`gofmt -l` lists offending files and still exits 0.
+reports the whole tree as unformatted. Both tool failure and non-empty output fail the gate:
+`gofmt -l` lists offending files and can still exit 0.
 
 The tests make **no live API calls** and need no credentials. `go.mod` requires only
 `gopkg.in/yaml.v3`; with the toolchain and modules cached, the whole suite runs offline.
@@ -242,6 +243,7 @@ Pulse 是开源的 Go 库，目前仍在 1.0 之前（`v0.x`）。欢迎贡献�
 ### 本地开发
 
 需要 **Go 1.26.0+**，工具链缺失时会自动下载。
+运行环境、触发条件和失败定位见 [CI 检查说明](.github/CI.md)。
 
 ```bash
 go build ./...                                  # 编译
@@ -251,8 +253,7 @@ go test -race -count=1 ./...                     # CI 每个 PR 跑的回归集
 ```
 
 `go vet` 与格式检查都是 CI 门禁；格式门禁走 `$(go env GOROOT)/bin/gofmt` 是刻意的——`PATH` 上
-可能挂着旧版二进制，解析不了新语法，会把整棵树报成未格式化。它的判据是**输出非空即失败**，
-不是退出码：`gofmt -l` 列完违规文件仍然退出 0。
+可能挂着旧版二进制，解析不了新语法。工具失败和输出非空都判失败，因为 `gofmt -l` 列完违规文件仍可能退出 0。
 
 测试**不调用在线 API**，不需要凭据。`go.mod` 只 require `gopkg.in/yaml.v3`；工具链与 module
 已缓存时，整套测试离线可跑。
