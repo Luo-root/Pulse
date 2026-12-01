@@ -110,11 +110,36 @@ examples or a site build.
 **Never commit credentials.** `.env`, `.env.*`, `*.pem` and `*.secrets` are gitignored, and
 secret scanning with push protection is enabled on this repository.
 
-The repository root contains the production `pulse` package and its package-internal white-box
-tests. Public-API regression tests live in `tests/`; runnable external examples stay in
-`examples_test.go` at the root so godoc discovers them. `observe/` and `yaml/` remain separate
-public packages, each with its own tests. The five design documents live in `docs/design/`, and
-bilingual tutorials and usage guides live in `site/guide/` and `site/en/guide/`, and behavior references live in `site/reference/` and `site/en/reference/`. The documentation targets the v0.5.2 API. Use a matching local checkout when testing unmerged changes.
+### Repository map
+
+The root `pulse` package validates graph definitions; each `Execution` runs nodes as data
+arrives and exposes outputs and observation state. Use the focused commands below from the
+root. They locate regressions without replacing the full suite.
+
+| Responsibility | Start here | Focused check |
+| --- | --- | --- |
+| Definitions, typed keys, ports and validation plans | [`graph.go`](graph.go), [`key.go`](key.go), [`problems.go`](problems.go), [`validation_plan.go`](validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' .` |
+| Execution, slots and subgraph wiring | [`execution.go`](execution.go), [`slot.go`](slot.go), [`sub.go`](sub.go) for assembly, [`execution_run.go`](execution_run.go) for running and bridging children | `go test -run '^TestSubBridgesValues$' .` |
+| Streams and reader groups | [`stream_problems.go`](stream_problems.go), [`stream_lifecycle.go`](stream_lifecycle.go) check declarations and static wait cycles; [`execution_run.go`](execution_run.go) finishes runtime readers; [`managed_stream.go`](managed_stream.go), [`managed_delivery.go`](managed_delivery.go), [`host_stream.go`](host_stream.go) own endpoints, delivery and host subscriptions | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
+| Checkpointing and recovery | [`checkpoint.go`](checkpoint.go), [`checkpoint_run.go`](checkpoint_run.go), [`checkpoint_stream.go`](checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' .` |
+| Outputs, views and observation | [`snapshot.go`](snapshot.go), [`topology.go`](topology.go), [`mermaid.go`](mermaid.go), [`observer.go`](observer.go); aggregation and rendering in [`observe/`](observe/) | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' .`; `go test ./observe` |
+| YAML assembly and analysis | [`yaml/`](yaml/) | `go test -run '^TestAnalyzeMatchesLoadAndGoTopology$' ./yaml` |
+
+Keep white-box assertions in the package that owns the state; put public-API regressions
+in [`tests/`](tests/). Runnable examples stay in [`examples_test.go`](examples_test.go)
+for godoc. Test-only files under [`testdata/`](testdata/), including compilation failures,
+are loaded explicitly and are not library packages or usage examples.
+
+The root `./...` does not cross module boundaries. With `GOWORK=off`, run
+`go test -race -count=1 -timeout=180s ./...` from [`benchmarks/dag/`](benchmarks/dag/), or
+`go test -mod=readonly -race -count=1 -timeout=180s ./...` from
+[`benchmarks/production/`](benchmarks/production/). Each tests its pinned adapters, not the
+current root edits.
+
+Design and contract documents live in [`docs/design/`](docs/design/). Tutorials and references
+live in [`site/guide/`](site/guide/), [`site/reference/`](site/reference/) and their English
+counterparts under [`site/en/`](site/en/). The documentation targets the v0.5.2 API. Use a
+matching local checkout when testing unmerged changes.
 
 ### Conventions a reviewer will check
 
@@ -244,9 +269,31 @@ go test -count=1 -run '^TestDocs(ExamplesUseCurrentSignatures|ExampleGateNegativ
 **绝不要提交凭据。** `.env`、`.env.*`、`*.pem`、`*.secrets` 都在 .gitignore 中，且本仓库已开启
 secret scanning 与 push protection。
 
-仓库根目录保留 `pulse` 生产包及包内白盒测试。公开 API 回归测试放在 `tests/`；可运行的外部示例
-保留在根目录 `examples_test.go`，便于 godoc 收录。`observe/` 和 `yaml/` 仍是独立的公开包，各有
-自己的测试。五份设计文档在 `docs/design/`，中英文入门与使用指南在 `site/guide/` 和 `site/en/guide/`，行为参考在 `site/reference/` 和 `site/en/reference/`。文档以 v0.5.2 API 为基线；验证尚未合并的修改时使用匹配的本地源码。
+### 仓库职责索引
+
+根包 `pulse` 校验图定义；每个 `Execution` 在数据到达时执行节点，并提供输出和可观测状态。
+下列定向命令从仓库根目录运行，用于定位问题，不替代全量测试。
+
+| 职责 | 定位入口 | 定向验证 |
+| --- | --- | --- |
+| 定义、类型键、端口与校验计划 | [`graph.go`](graph.go)、[`key.go`](key.go)、[`problems.go`](problems.go)、[`validation_plan.go`](validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' .` |
+| 执行、槽位和子图接线 | [`execution.go`](execution.go)、[`slot.go`](slot.go)；[`sub.go`](sub.go) 负责静态装配，[`execution_run.go`](execution_run.go) 执行并桥接子图 | `go test -run '^TestSubBridgesValues$' .` |
+| 流和读组 | [`stream_problems.go`](stream_problems.go)、[`stream_lifecycle.go`](stream_lifecycle.go) 检查声明与静态等待环；[`execution_run.go`](execution_run.go) 负责运行时读取收尾；[`managed_stream.go`](managed_stream.go)、[`managed_delivery.go`](managed_delivery.go)、[`host_stream.go`](host_stream.go) 负责端点、交付和宿主订阅 | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
+| 检查点和恢复 | [`checkpoint.go`](checkpoint.go)、[`checkpoint_run.go`](checkpoint_run.go)、[`checkpoint_stream.go`](checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' .` |
+| 输出、视图和观测 | [`snapshot.go`](snapshot.go)、[`topology.go`](topology.go)、[`mermaid.go`](mermaid.go)、[`observer.go`](observer.go)；聚合与渲染在 [`observe/`](observe/) | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' .`；`go test ./observe` |
+| YAML 装配和分析 | [`yaml/`](yaml/) | `go test -run '^TestAnalyzeMatchesLoadAndGoTopology$' ./yaml` |
+
+白盒断言留在拥有内部状态的包，公开 API 回归放 [`tests/`](tests/)。可运行示例留在
+[`examples_test.go`](examples_test.go)，便于 godoc 收录。[`testdata/`](testdata/) 下的夹具（含编译失败样例）
+由测试显式加载，不是库包或使用示例。
+
+根目录的 `./...` 不跨 module。设置 `GOWORK=off` 后，在 [`benchmarks/dag/`](benchmarks/dag/) 跑
+`go test -race -count=1 -timeout=180s ./...`，在 [`benchmarks/production/`](benchmarks/production/) 跑
+`go test -mod=readonly -race -count=1 -timeout=180s ./...`。它们验证各自固定版本的适配器，不代表检验了根包当前改动。
+
+设计和契约在 [`docs/design/`](docs/design/)。入门指南和行为参考分别在 [`site/guide/`](site/guide/)、
+[`site/reference/`](site/reference/)，英文对应页面在 [`site/en/`](site/en/)。文档以 v0.5.2 API 为基线；
+验证尚未合并的修改时使用匹配的本地源码。
 
 ### Review 会检查的约定
 
