@@ -145,6 +145,33 @@ func TestDocsExampleScanIncludesHomepage(t *testing.T) {
 	}
 }
 
+func TestDocsExampleScanIncludesCIGuideButNotGeneratedDocs(test *testing.T) {
+	root := test.TempDir()
+	guide := filepath.FromSlash(".github/CI.md")
+	for _, relative := range []string{
+		guide,
+		"site/packages/observe/index.md",
+		"site/en/packages/yaml/index.md",
+		"site/node_modules/example/README.md",
+	} {
+		path := filepath.Join(root, relative)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			test.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(`pulse.New(ctx, "demo")`), 0600); err != nil {
+			test.Fatal(err)
+		}
+	}
+
+	findings, checked, _, _, err := scanDocExamples(root)
+	if err != nil {
+		test.Fatal(err)
+	}
+	if checked != 1 || len(findings) != 1 || !strings.HasPrefix(findings[0], guide+":") {
+		test.Fatalf("应只报告 CI 指南中的旧签名：checked=%d findings=%v", checked, findings)
+	}
+}
+
 // TestDocsExampleGateNegativeControls 给上面那条闸门自己上保险：**反例必须判红、正例必须
 // 放过**。两面都断言，是为了让「一律判红」这种最省事的实现也过不了关——那种实现会让闸门
 // 变成噪声源，下次改签名时没人再信它。
