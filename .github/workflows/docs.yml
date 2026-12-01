@@ -1,0 +1,39 @@
+name: docs
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: 验证文档签名、首页与正反对照
+        run: go test -mod=readonly -count=1 -run '^TestDocsExample' .
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: 安装锁定的站点依赖
+        working-directory: site
+        run: npm ci
+      - name: 验证双语页面同步和站点构建
+        working-directory: site
+        run: npm run build
