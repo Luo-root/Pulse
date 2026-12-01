@@ -902,6 +902,110 @@ func TestManagedEndpointPermissionsAndStaging(t *testing.T) {
 	}
 }
 
+func TestManagedReaderGroupRejectsIndependentOperations(t *testing.T) {
+	for _, operation := range []string{"Receive", "Messages", "Stop", "HandleMessage", "finish"} {
+		t.Run(operation, func(t *testing.T) {
+			writer, stream, writerRC, readerRC := managedTestEndpoint[int](t, 2)
+			other := NewNode("other", "", readerRC.node.requires, nil, nil)
+			managedTestOK(t, readerRC.exec.graph.Add(other))
+			otherRC := newRunCtx(readerRC.exec, other, readerRC.Context())
+			defer otherRC.Cancel()
+			managedTestOK(t, writer.Send(1))
+			first, err := stream.Receive(readerRC)
+			managedTestOK(t, err)
+			managedTestOK(t, writer.Send(2))
+			switch operation {
+			case "Receive":
+				_, err = stream.Receive(otherRC)
+			case "Messages":
+				_, err = stream.Messages(otherRC)
+			case "Stop":
+				err = stream.Stop(otherRC)
+			case "HandleMessage":
+				err = HandleMessage(otherRC, first, func(*RunCtx, int) error {
+					t.Error("an independent reader ran the message handler")
+					return nil
+				})
+			case "finish":
+				err = otherRC.finishStreams(nil)
+			}
+			if err == nil || !strings.Contains(err.Error(), "independent readers") {
+				t.Fatalf("%s from another reading group: %v", operation, err)
+			}
+			if operation != "finish" {
+				if finishErr := otherRC.finishStreams(nil); finishErr != err {
+					t.Fatalf("ignoring the conflict changed the final error: %v, want %v", finishErr, err)
+				}
+			}
+			if got := stream.Snapshot(); got.Stopped || got.InFlight != 2 || got.AckedThrough != 0 {
+				t.Fatalf("rejected %s modified the queue: %+v", operation, got)
+			}
+			second, err := stream.Receive(readerRC)
+			managedTestOK(t, err)
+			if second.Value != 2 {
+				t.Fatalf("registered reader received %d, want 2", second.Value)
+			}
+			managedTestOK(t, first.Ack())
+			managedTestOK(t, second.Ack())
+			managedTestOK(t, writerRC.finishStreams(nil))
+			managedTestOK(t, readerRC.finishStreams(nil))
+			if _, err := stream.Receive(otherRC); err == nil || !strings.Contains(err.Error(), "independent readers") {
+				t.Fatalf("another group took ownership after the reader exited: %v", err)
+			}
+		})
+	}
+}
+
+func TestManagedReaderGroupConcurrentFirstReceive(t *testing.T) {
+	writer, stream, _, readerRC := managedTestEndpoint[int](t, 2)
+	other := NewNode("other", "", readerRC.node.requires, nil, nil)
+	managedTestOK(t, readerRC.exec.graph.Add(other))
+	otherRC := newRunCtx(readerRC.exec, other, readerRC.Context())
+	defer otherRC.Cancel()
+	managedTestOK(t, writer.Send(1))
+	managedTestOK(t, writer.Send(2))
+
+	ready, start := make(chan struct{}), make(chan struct{})
+	results := make(chan error, 2)
+	for _, rc := range []*RunCtx{readerRC, otherRC} {
+		go func() {
+			ready <- struct{}{}
+			<-start
+			_, err := stream.Receive(rc)
+			results <- err
+		}()
+	}
+	for range 2 {
+		<-ready
+	}
+	close(start)
+	admitted := 0
+	for range 2 {
+		if err := <-results; err == nil {
+			admitted++
+		} else if !strings.Contains(err.Error(), "independent readers") {
+			t.Fatalf("concurrent Receive returned an unexpected error: %v", err)
+		}
+	}
+	if queued := len(stream.state.queue); admitted != 1 || queued != 1 {
+		t.Fatalf("two concurrent first receives: admitted=%d, queued=%d; want one of each", admitted, queued)
+	}
+}
+
+func TestManagedWriterStopDoesNotClaimReaderGroup(t *testing.T) {
+	writer, stream, writerRC, readerRC := managedTestEndpoint[int](t, 1)
+	managedTestOK(t, writer.Send(1))
+	managedTestOK(t, stream.Stop(writerRC))
+	if _, err := stream.Receive(readerRC); err != io.EOF {
+		t.Fatalf("reader could not observe producer's Stop: %v", err)
+	}
+	if got := stream.Snapshot(); !got.Stopped || got.AckedThrough != 0 {
+		t.Fatalf("producer's Stop confirmed messages: %+v", got)
+	}
+	managedTestOK(t, writerRC.finishStreams(nil))
+	managedTestOK(t, readerRC.finishStreams(nil))
+}
+
 func TestManagedReaderExitWakesSend(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		t.Run(fmt.Sprint(native), func(t *testing.T) {

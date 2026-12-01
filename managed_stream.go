@@ -40,6 +40,7 @@ type StreamSnapshot struct {
 
 // Stream 是一次执行里的受管流端点，以 Key[Stream[T]] 声明和传递。
 // 值复制共享同一读取组；FanOut 的多个 worker 竞争读取，不隐式广播。
+// 即使经不同 Key 取得同一端点，运行时也会拒绝独立读取组。
 // T 中的指针、slice、map 等引用共享业务值，不做深复制。
 // 零值未打开，Receive、Messages、Stop 会返回具体错误。
 type Stream[T any] struct {
@@ -59,6 +60,7 @@ type managedStream[T any] struct {
 	mu          sync.Mutex
 	operation   streamOperation
 	checkpoint  *checkpointStream
+	sourceKey   string
 	queue       chan Delivery[T]
 	changed     chan struct{}
 	done        chan struct{}
@@ -76,13 +78,29 @@ type managedStream[T any] struct {
 	sendErr     error
 	readerErr   error
 	readers     map[managedReaderID]bool // false = 尚未退出；成员含尚未开始的同组 worker
+	firstReader managedReaderID
 	nativeOwner managedReaderID
 	nativeCtx   *RunCtx
 }
 
 type managedReaderID struct {
-	exec *Execution
-	node string
+	exec   *Execution
+	node   string
+	outlet string
+}
+
+func (id managedReaderID) String() string {
+	if id.outlet != "" {
+		return fmt.Sprintf("host output %q in %s", id.outlet, id.exec.site)
+	}
+	return fmt.Sprintf("node %q in %s", id.node, id.exec.site)
+}
+
+func (rc *RunCtx) managedReaderID() managedReaderID {
+	if rc.host {
+		return managedReaderID{exec: rc.exec, outlet: rc.node.requires[0].name}
+	}
+	return managedReaderID{exec: rc.exec, node: rc.NodeID()}
 }
 
 // OpenStream 发布一个受管端点。每个输出只能打开一次。
@@ -120,11 +138,12 @@ func OpenStream[T any](rc *RunCtx, key Key[Stream[T]], opts ...StreamOption) (*S
 	}
 	if state == nil {
 		state = &managedStream[T]{
-			queue:    make(chan Delivery[T], cfg.buf),
-			changed:  make(chan struct{}),
-			done:     make(chan struct{}),
-			capacity: cfg.buf,
-			pending:  make(map[uint64]*managedMessage[T]),
+			sourceKey: ref.name,
+			queue:     make(chan Delivery[T], cfg.buf),
+			changed:   make(chan struct{}),
+			done:      make(chan struct{}),
+			capacity:  cfg.buf,
+			pending:   make(map[uint64]*managedMessage[T]),
 		}
 	}
 	// 端点的早发布由增量流协议确认，普通值仍留在完整链写暂存里。
@@ -324,11 +343,17 @@ func (s Stream[T]) Messages(rc *RunCtx) (<-chan Delivery[T], error) {
 
 // Stop 显式结束整个读取组，作废未确认交付并唤醒满载的 Send。
 // 它不把清理过的消息算成 Ack，也不把生产完整链的其他错误变成正常结束。
+// 实际写端可停止自己打开的流，不计为一个读取者。
 func (s Stream[T]) Stop(rc *RunCtx) error {
 	if err := s.checkReader(rc, "Stop"); err != nil {
 		return err
 	}
 	state := s.state
+	if !rc.streams.ownsOutput(state) {
+		if _, _, err := state.registerReader(rc); err != nil {
+			return err
+		}
+	}
 	state.mu.Lock()
 	if checkpoint := state.checkpoint; checkpoint != nil && checkpoint.descriptor.Terminal == StreamFailed {
 		err := state.err
@@ -456,48 +481,69 @@ func (s Stream[T]) checkReader(rc *RunCtx, operation string) error {
 	return fmt.Errorf("pulse: %s on node %q: stream is not a declared endpoint of this execution: %w", operation, rc.NodeID(), ErrUndeclared)
 }
 
-// registerReader 只在第一次遇到本组时读取定义；每条消息不重扫全图。
 func (s *managedStream[T]) registerReader(rc *RunCtx) (managedReaderID, int, error) {
-	id := managedReaderID{exec: rc.exec, node: rc.NodeID()}
-	s.mu.Lock()
-	if exited, exists := s.readers[id]; exists {
-		count := len(s.readers)
-		s.mu.Unlock()
-		if exited {
-			return id, count, fmt.Errorf("pulse: stream reader %q has already finished", id.node)
+	id := rc.managedReaderID()
+	count, err := s.admitReader(id, rc.node.compete, false)
+	if err != nil {
+		if rc.host {
+			rc.exec.fail(err)
+		} else if rc.streams != nil {
+			rc.streams.failOperation(err)
 		}
-		return id, count, nil
+	}
+	return id, count, err
+}
+
+// admitReader 首次登记时固定本端点的读取组；后续操作只查其成员，不重扫定义。
+func (s *managedStream[T]) admitReader(id managedReaderID, compete string, finishing bool) (int, error) {
+	s.mu.Lock()
+	if s.readers != nil {
+		count, err := s.checkReaderGroupLocked(id, finishing)
+		s.mu.Unlock()
+		return count, err
 	}
 	s.mu.Unlock()
 	members := []managedReaderID{id}
-	if rc.node.compete != "" {
-		rc.exec.graph.mu.Lock()
-		for _, node := range rc.exec.graph.nodes {
+	if compete != "" {
+		id.exec.graph.mu.Lock()
+		for _, node := range id.exec.graph.nodes {
 			// 已恢复节点只报告 Finished，不再执行读取或收尾，不能登记成仍会接手的成员。
 			// restored 按本次 Execution 的节点指针核验，其他挂载的同名 worker 不受影响。
-			if _, restored := rc.exec.restored[node]; restored {
+			if _, restored := id.exec.restored[node]; restored {
 				continue
 			}
-			if node.compete == rc.node.compete && node.id != id.node {
-				members = append(members, managedReaderID{exec: rc.exec, node: node.id})
+			if node.compete == compete && node.id != id.node {
+				members = append(members, managedReaderID{exec: id.exec, node: node.id})
 			}
 		}
-		rc.exec.graph.mu.Unlock()
+		id.exec.graph.mu.Unlock()
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.readers == nil {
+		s.firstReader = id
 		s.readers = make(map[managedReaderID]bool, len(members))
-	}
-	for _, member := range members {
-		if _, exists := s.readers[member]; !exists {
+		for _, member := range members {
 			s.readers[member] = false
 		}
 	}
-	if s.readers[id] {
-		return id, len(s.readers), fmt.Errorf("pulse: stream reader %q has already finished", id.node)
+	return s.checkReaderGroupLocked(id, finishing)
+}
+
+func (s *managedStream[T]) checkReaderGroupLocked(id managedReaderID, finishing bool) (int, error) {
+	exited, member := s.readers[id]
+	if !member {
+		source := s.sourceKey
+		if s.checkpoint != nil {
+			source = s.checkpoint.descriptor.ID.Key
+		}
+		return len(s.readers), fmt.Errorf("pulse: managed stream %q has independent readers %s and %s; use TeeStream to broadcast or one FanOut group to compete",
+			source, s.firstReader, id)
 	}
-	return id, len(s.readers), nil
+	if exited && !finishing {
+		return len(s.readers), fmt.Errorf("pulse: stream reader %q has already finished", id.node)
+	}
+	return len(s.readers), nil
 }
 
 // pulseReaderFinished 由完整读取节点链收尾调用，不与用户 Run 并发。
@@ -517,9 +563,9 @@ func (s Stream[T]) pulseReaderFinished(rc *RunCtx, err error) error {
 			return rc.streams.classifyFailure(restoreErr)
 		}
 	}
-	id, _, registerErr := state.registerReader(rc)
-	if registerErr != nil {
-		return nil // 已记录的退出，可能是同一端点的另一个 Requires 别名。
+	id := rc.managedReaderID()
+	if _, err := state.admitReader(id, rc.node.compete, true); err != nil {
+		return err
 	}
 	if operationErr := state.operation.lock(rc); operationErr != nil {
 		if !normal {

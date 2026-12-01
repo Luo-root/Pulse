@@ -197,6 +197,8 @@ The reader check exempts only **an output proven skipped, with no endpoint**, no
 
 `stream.Stop(rc)` explicitly ends the entire reading group, expires remaining messages, and wakes the producer without counting cleanup as Ack. Returning **exactly** `pulse.ErrStreamStopped` from a ConsumeStream callback means the current item succeeded: Ack it first, then Stop. A wrapped stop error remains failure. ProduceStream finishes normally only when the writer really was stopped and its callback returns exact ErrStreamStopped. Manual producers handle normal stopping themselves; real wrapped failures must remain failures. A stopped TeeStream branch leaves other branches running; all branches stopped causes a normal upstream Stop.
 
+The producer can also stop a stream it opened without becoming a reader.
+
 ## Subscribe from the host during execution
 
 Declare `g.DeclareOutput(pulse.NewPort(key))` and add a producer first, then use this function. It also needs `errors`; a skipped output is a normal outcome.
@@ -302,4 +304,8 @@ Ordinary Retry explicitly rejects actual external stream inputs/outputs before I
 | Retry | No Ack, automatic rewind, or message reliability | Explicit finite HandleMessage; progressive sources continue by cursor |
 | Checkpoints | Native and nested channels remain rejected | Optional StreamHooks; descriptors separate from message records |
 
-The original three helpers remain and support WithStreamAspects. They reject WithStreamSource and WithMessageHandling rather than silently adopting new semantics. Managed FanOut workers compete using Receive; use TeeStream for broadcast. Independent multiple readers are rejected. Static checks trace In/Out/pass-through aliases and actual quota pools; they cannot infer hidden business or aspect waits. YAML can register the same Key[Stream[T]] and use these core APIs in Run factories with the same execution engine. Requires/Provides must remain explicit: a channel hidden inside a factory does not count as a complete declaration. See [YAML assembly](./assembly.md).
+The original three helpers remain and support WithStreamAspects. They reject WithStreamSource and WithMessageHandling rather than silently adopting new semantics.
+
+Static checks trace `In`, `Out`, and pass-through aliases and actual quota pools; they cannot infer hidden business or aspect waits. Copying a managed stream to another `Key` at runtime creates no new queue. The same reader can use both keys, but when nodes or host subscriptions attach to the actual endpoint, a second independent reading group fails the execution. For competing workers, use a single `FanOut` group with `Receive`; for a complete copy on every branch, use `TeeStream`.
+
+YAML can register the same Key[Stream[T]] and use these core APIs in Run factories with the same execution engine. Requires/Provides must remain explicit: a channel hidden inside a factory does not count as a complete declaration. See [YAML assembly](./assembly.md).
