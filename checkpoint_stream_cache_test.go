@@ -1174,7 +1174,7 @@ func TestCheckpointCachedEndpointUsesCurrentWaiter(t *testing.T) {
 					if entry == "restored-alias" {
 						result <- caller.restoreCheckpointStreams(n)
 					} else {
-						result <- stream.pulseWaitReadCompletion(caller.ctx)
+						result <- stream.pulseWaitReadCompletion(caller.ctx, managedReaderID{exec: caller, outlet: key.Name()})
 					}
 				}()
 				chosen := waitCheckpointSignal(t, ctx, selected)

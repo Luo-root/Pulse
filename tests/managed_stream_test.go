@@ -106,6 +106,77 @@ func TestManagedNewNodePipeline(t *testing.T) {
 	}
 }
 
+func TestManagedRuntimeAliasReaderGroups(t *testing.T) {
+	for _, independent := range []bool{false, true} {
+		t.Run(fmt.Sprint(independent), func(t *testing.T) {
+			g := managedPublicGraph(t, "runtime-alias")
+			original, alias := p.NewKey[p.Stream[int]]("original"), p.NewKey[p.Stream[int]]("alias")
+			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(original, alias), func(rc *p.RunCtx) error {
+				writer, err := p.OpenStream(rc, original)
+				if err != nil {
+					return err
+				}
+				stream, err := p.Get(rc, original)
+				if err != nil {
+					return err
+				}
+				if err := p.Set(rc, alias, stream); err != nil {
+					return err
+				}
+				for value := 1; value <= 3; value++ {
+					if err := writer.Send(value); err != nil {
+						return err
+					}
+				}
+				return nil
+			})))
+			var got []int
+			if independent {
+				managedPublicOK(t, p.ConsumeStream(g, "first", "", original, func(*p.RunCtx, int) error { return nil }))
+				managedPublicOK(t, p.ConsumeStream(g, "second", "", alias, func(*p.RunCtx, int) error { return nil }))
+			} else {
+				managedPublicOK(t, g.Add(p.NewNode("reader", "", p.Requires(original, alias), nil, func(rc *p.RunCtx) error {
+					keys := p.Keys(original, alias)
+					for {
+						stream, err := p.Get(rc, keys[len(got)%len(keys)])
+						if err != nil {
+							return err
+						}
+						delivery, err := stream.Receive(rc)
+						if err == io.EOF {
+							return nil
+						}
+						if err != nil {
+							return err
+						}
+						got = append(got, delivery.Value)
+						if err := delivery.Ack(); err != nil {
+							return err
+						}
+					}
+				})))
+			}
+			managedPublicOK(t, g.Validate())
+			exec, err := g.NewExecution(managedPublicContext(t), p.Inputs{})
+			managedPublicOK(t, err)
+			defer exec.Cancel()
+			managedPublicOK(t, exec.Start())
+			err = exec.Wait()
+			if independent {
+				if err == nil || !strings.Contains(err.Error(), "independent readers") || !strings.Contains(err.Error(), `"original"`) ||
+					!strings.Contains(err.Error(), `"first"`) || !strings.Contains(err.Error(), `"second"`) {
+					t.Fatalf("two independent aliases: Wait = %v", err)
+				}
+				return
+			}
+			managedPublicOK(t, err)
+			if !reflect.DeepEqual(got, []int{1, 2, 3}) {
+				t.Fatalf("one reader using both keys got %v", got)
+			}
+		})
+	}
+}
+
 func TestManagedEmptyIsReadyAndUnopenedIsSkipped(t *testing.T) {
 	for _, opened := range []bool{false, true} {
 		t.Run(fmt.Sprint(opened), func(t *testing.T) {

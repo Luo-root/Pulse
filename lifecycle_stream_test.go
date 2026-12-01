@@ -787,7 +787,7 @@ func TestLifecycleStreamOriginIsLatchedBeforePublication(t *testing.T) {
 				rc.exec.Cancel() // 模拟下游刚观察错误就取消整图，随后不得改判来源。
 			}}
 			if message {
-				rc.streams.failMessage(cause)
+				rc.streams.failOperation(cause)
 			} else {
 				witness.cause = cause
 			}
@@ -807,7 +807,7 @@ func TestLifecycleStreamFailureOriginSurvivesLocalCleanup(t *testing.T) {
 			var cause error
 			if message {
 				cause = fmt.Errorf("independent RPC: %w", context.DeadlineExceeded)
-				rc.streams.failMessage(cause)
+				rc.streams.failOperation(cause)
 			} else {
 				fork := rc.Fork()
 				forkWriter := *writer
