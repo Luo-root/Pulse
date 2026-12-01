@@ -26,7 +26,7 @@ By participating you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### What an issue must contain
 
-Every issue — feature, design or chore — answers these, in this order:
+Design proposals and maintenance issues answer these questions in order:
 
 1. **What to do** — the concrete deliverable.
 2. **What *not* to do** — the explicit non-goals. This is what keeps a ticket from growing
@@ -36,15 +36,14 @@ Every issue — feature, design or chore — answers these, in this order:
    alternatives were rejected and why.
 5. **Acceptance criteria** — a checklist that can be verified one item at a time.
 
-Some issues carry extra requirements:
+Use the dedicated form for bug reports, feature requests, and design proposals:
 
 - **Bug report** — reproduction steps, expected vs. actual behavior, and the environment you
   ran in (OS, Go version, Pulse version or commit). *A bug that cannot be reproduced cannot be
   fixed*: a report without a reproduction is likely to be closed as `question`.
-- **Feature request** — a survey before a proposal. Look at how comparable projects solve the
-  same problem, then lay the options out with their trade-offs — **including "do nothing"** —
-  and say which one you recommend and why. Present options; don't assert a conclusion the
-  evidence doesn't carry.
+- **Feature request** — describe the problem first, then survey how comparable projects solve
+  it. Lay out the options and their trade-offs, **including "do nothing"**, and explain your
+  recommendation with evidence. The implementation plan can remain undecided.
 - **Design proposal** — use the design issue form (`Task`). State the current evidence, the
   affected dependencies, the alternatives (including keeping things as they are), and what
   remains undecided. A proposal that belongs in `docs/design/` states its status and links the
@@ -199,7 +198,7 @@ Pulse 是开源的 Go 库，目前仍在 1.0 之前（`v0.x`）。欢迎贡献�
 
 ### Issue 必须写清什么
 
-任何 Issue（功能、设计、杂务）都按这个顺序回答：
+设计提案和维护事项按以下顺序写清五点：
 
 1. **做什么**——具体的交付物。
 2. **不做什么**——明确的非目标。这条决定了票据在执行过程中会不会膨胀。
@@ -207,12 +206,12 @@ Pulse 是开源的 Go 库，目前仍在 1.0 之前（`v0.x`）。欢迎贡献�
 4. **设计理念**——打算怎么做、动了哪些契约、否掉了哪些替代方案以及为什么。
 5. **验收标准**——能一条条核对的清单。
 
-部分 Issue 有额外要求：
+缺陷、功能和设计提案按对应表单填写：
 
 - **Bug 报告**——复现步骤、期望行为与实际行为、运行环境（操作系统、Go 版本、Pulse 版本或
   commit）。**复现不了的 bug 修不了**：没有复现步骤的报告很可能被按 `question` 关闭。
-- **功能需求**——先调研再提方案。看同类项目怎么解同一个问题，然后把各个选项连同取舍摆出来——
-  **包括「什么都不做」**——并说明你推荐哪个、为什么。给可选方案，不要下证据撑不住的结论。
+- **功能需求**——先说明要解决的问题，再调研同类项目的做法。列出候选方案及其取舍，
+  **包括「维持现状」**，并用证据说明推荐理由。具体实现方案可以暂未确定。
 - **设计提案**——用设计 Issue 表单（`Task`）。写清现状证据、受影响的既有依赖、候选方案（包括维持现状）
   和未决取舍。需要长期保留在 `docs/design/` 的提案注明状态并链接跟踪 Issue。提案获准不代表已经实施；
   验证性试验和后续交付各用独立 PR。
