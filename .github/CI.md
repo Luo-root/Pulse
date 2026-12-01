@@ -1,7 +1,8 @@
 # Pulse CI 检查
 
 以 Actions 的实际运行和 GitHub Settings 为准。`main` 的必需检查为 `test` 和 `docs-check`，均来自 GitHub Actions。
-用 `gh pr checks <编号> --required` 查当前 PR 的必需检查；去掉 `--required` 可查看全部检查，再进入报错步骤看日志。
+用 `gh pr checks <编号> --required` 查看当前 PR 已上报的必需检查，去掉 `--required` 可查看全部已上报的检查。
+必需项未出现在输出中不等于通过；请核对目标分支、当前提交和 GitHub 的合并状态。
 
 | 检查 | 触发与运行目录 | 验证与本地复查 |
 | --- | --- | --- |
@@ -35,4 +36,5 @@ CI 的 Core 竞态测试加 `-json`，原 Go 退出码仍决定测试结果。�
 `stderr.log` 保留其余诊断。更早的构建、`vet` 或格式失败看对应步骤日志；取消或 runner 强制超时不承诺上传。
 
 只有新检查在实际 PR 上验证了成功、失败及触发范围，才讨论设为必需。如果 `docs-check` 门禁误拦，只撤回这条必需规则；
-保留 `test` 的必需规则和 `docs-check` 工作流，仍可收集文档验证结果。共享 runner 的计时不是合并门槛，验收见 [#545](https://github.com/Luo-root/pulse/issues/545)。
+保留 `test` 的必需规则和 `docs-check` 工作流，并同步更新本指南。工作流实现问题可另行回退对应 PR。
+共享 runner 的计时不是合并门槛，验收见 [#545](https://github.com/Luo-root/pulse/issues/545)。
