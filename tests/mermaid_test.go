@@ -1,4 +1,4 @@
-package pulse
+package pulse_test
 
 import (
 	"context"
@@ -8,28 +8,46 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	p "github.com/Luo-root/pulse"
 )
 
-func TestMermaidStaticGolden(t *testing.T) {
-	in := NewKey[string]("input")
-	unused := NewKey[string]("unused")
-	first := NewKey[string]("first")
-	second := NewKey[string]("second")
-	g, err := New("checkout", "结算")
+func mermaidOK(t *testing.T, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	declareIn(t, g, NewPort(in), NewPort(unused))
-	if err := g.DeclareOutput(NewPort(second)); err != nil {
+}
+
+func newMermaidGraph(t *testing.T, graphID string) *p.Graph {
+	t.Helper()
+	graph, err := p.New(graphID, "")
+	if err != nil {
+		t.Fatalf("New(%q): %v", graphID, err)
+	}
+	return graph
+}
+
+func TestMermaidStaticGolden(t *testing.T) {
+	in := p.NewKey[string]("input")
+	unused := p.NewKey[string]("unused")
+	first := p.NewKey[string]("first")
+	second := p.NewKey[string]("second")
+	g, err := p.New("checkout", "结算")
+	if err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, g, NewNode("build", "建单", Requires(in), Provides(first, second), func(rc *RunCtx) error {
-		if err := Set(rc, first, "FIRST_VALUE_MUST_NOT_APPEAR"); err != nil {
+	mermaidOK(t, g.DeclareInput(p.NewPort(in), p.NewPort(unused)))
+	if err := g.DeclareOutput(p.NewPort(second)); err != nil {
+		t.Fatal(err)
+	}
+	mermaidOK(t, g.Add(p.NewNode("build", "建单", p.Requires(in), p.Provides(first, second), func(rc *p.RunCtx) error {
+		if err := p.Set(rc, first, "FIRST_VALUE_MUST_NOT_APPEAR"); err != nil {
 			return err
 		}
-		return Set(rc, second, "SECOND_VALUE_MUST_NOT_APPEAR")
-	}))
-	mustAdd(t, g, NewNode("audit", "", Requires(second, first), nil, func(rc *RunCtx) error { return nil }))
+		return p.Set(rc, second, "SECOND_VALUE_MUST_NOT_APPEAR")
+	})))
+	mermaidOK(t, g.Add(p.NewNode("audit", "", p.Requires(second, first), nil, func(rc *p.RunCtx) error { return nil })))
 	want := "flowchart TD\n" +
 		"  subgraph m0[\"checkout · 结算\"]\n" +
 		"    m1([\"in · input#58; string\"])\n" +
@@ -45,63 +63,63 @@ func TestMermaidStaticGolden(t *testing.T) {
 	if got := g.Topology().Mermaid(); got != want {
 		t.Fatalf("Mermaid =\n%s\nwant\n%s", got, want)
 	}
-	var inputs Inputs
-	if err := Seed(&inputs, in, "INPUT_VALUE_MUST_NOT_APPEAR"); err != nil {
+	var inputs p.Inputs
+	if err := p.Seed(&inputs, in, "INPUT_VALUE_MUST_NOT_APPEAR"); err != nil {
 		t.Fatal(err)
 	}
 	if err := g.Run(context.Background(), inputs); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.Topology().Mermaid(nil, WithMermaidSnapshot(nil)); got != want {
+	if got := g.Topology().Mermaid(nil, p.WithMermaidSnapshot(nil)); got != want {
 		t.Fatalf("纯静态输出不应受运行或 nil 选项影响：\n%s", got)
 	}
 }
 
 func TestMermaidEmpty(t *testing.T) {
-	var absent *Topology
-	if got := absent.Mermaid(WithMermaidSnapshot(&Snapshot{})); got != "flowchart TD\n" {
+	var absent *p.Topology
+	if got := absent.Mermaid(p.WithMermaidSnapshot(&p.Snapshot{})); got != "flowchart TD\n" {
 		t.Fatalf("nil Topology = %q", got)
 	}
-	if got := (&Topology{}).Mermaid(); got != "flowchart TD\n  subgraph m0[\"graph\"]\n  end\n" {
+	if got := (&p.Topology{}).Mermaid(); got != "flowchart TD\n  subgraph m0[\"graph\"]\n  end\n" {
 		t.Fatalf("零视图 = %q", got)
 	}
 }
 
 func TestMermaidNestedPortsAndBinds(t *testing.T) {
-	pass := NewKey[string]("pass")
-	unused := NewKey[string]("unused")
-	fixed := NewKey[string]("fixed")
-	fixedSkip := NewKey[string]("fixedSkip")
-	answer := NewKey[string]("answer")
-	leaf := mustNew(t, context.Background(), "leaf")
-	declareIn(t, leaf, NewPort(pass), NewPort(unused), NewPort(fixed), NewPort(fixedSkip))
-	if err := leaf.DeclareOutput(NewPort(answer), NewPort(pass), NewPort(unused)); err != nil {
+	pass := p.NewKey[string]("pass")
+	unused := p.NewKey[string]("unused")
+	fixed := p.NewKey[string]("fixed")
+	fixedSkip := p.NewKey[string]("fixedSkip")
+	answer := p.NewKey[string]("answer")
+	leaf := newMermaidGraph(t, "leaf")
+	mermaidOK(t, leaf.DeclareInput(p.NewPort(pass), p.NewPort(unused), p.NewPort(fixed), p.NewPort(fixedSkip)))
+	if err := leaf.DeclareOutput(p.NewPort(answer), p.NewPort(pass), p.NewPort(unused)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, leaf, NewNode("work", "", Requires(fixed), Provides(answer), func(rc *RunCtx) error {
-		return Set(rc, answer, "ANSWER_MUST_NOT_APPEAR")
-	}))
-	midIn := NewKey[string]("source")
-	midOut := NewKey[string]("result")
-	midPass := NewKey[string]("passthrough")
-	mid := mustNew(t, context.Background(), "mid")
-	declareIn(t, mid, NewPort(midIn))
-	if err := mid.DeclareOutput(NewPort(midPass), NewPort(midOut)); err != nil {
+	mermaidOK(t, leaf.Add(p.NewNode("work", "", p.Requires(fixed), p.Provides(answer), func(rc *p.RunCtx) error {
+		return p.Set(rc, answer, "ANSWER_MUST_NOT_APPEAR")
+	})))
+	midIn := p.NewKey[string]("source")
+	midOut := p.NewKey[string]("result")
+	midPass := p.NewKey[string]("passthrough")
+	mid := newMermaidGraph(t, "mid")
+	mermaidOK(t, mid.DeclareInput(p.NewPort(midIn)))
+	if err := mid.DeclareOutput(p.NewPort(midPass), p.NewPort(midOut)); err != nil {
 		t.Fatal(err)
 	}
-	if err := Sub(mid, "inner", "", []SubBind{
-		Out(answer, midOut), In(midIn, pass), Fix(fixed, "FIXED_SECRET_MUST_NOT_APPEAR"),
-		Out(pass, midPass), FixSkip(fixedSkip),
+	if err := p.Sub(mid, "inner", "", []p.SubBind{
+		p.Out(answer, midOut), p.In(midIn, pass), p.Fix(fixed, "FIXED_SECRET_MUST_NOT_APPEAR"),
+		p.Out(pass, midPass), p.FixSkip(fixedSkip),
 	}, leaf); err != nil {
 		t.Fatal(err)
 	}
-	rootIn := NewKey[string]("incoming")
-	root := mustNew(t, context.Background(), "root")
-	declareIn(t, root, NewPort(rootIn))
+	rootIn := p.NewKey[string]("incoming")
+	root := newMermaidGraph(t, "root")
+	mermaidOK(t, root.DeclareInput(p.NewPort(rootIn)))
 	for _, side := range []string{"left", "right"} {
-		out := NewKey[string](side + ".out")
-		through := NewKey[string](side + ".through")
-		if err := Sub(root, side, "", []SubBind{In(rootIn, midIn), Out(midOut, out), Out(midPass, through)}, mid); err != nil {
+		out := p.NewKey[string](side + ".out")
+		through := p.NewKey[string](side + ".through")
+		if err := p.Sub(root, side, "", []p.SubBind{p.In(rootIn, midIn), p.Out(midOut, out), p.Out(midPass, through)}, mid); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -163,20 +181,20 @@ func TestMermaidNestedPortsAndBinds(t *testing.T) {
 }
 
 func TestMermaidSharedParentKeepsAllBindingEndpoints(t *testing.T) {
-	input, a, b := NewKey[string]("incoming"), NewKey[string]("a"), NewKey[string]("b")
-	child := mustNew(t, t.Context(), "shared")
-	declareIn(t, child, NewPort(a), NewPort(b))
-	if err := child.DeclareOutput(NewPort(a), NewPort(b)); err != nil {
+	input, a, b := p.NewKey[string]("incoming"), p.NewKey[string]("a"), p.NewKey[string]("b")
+	child := newMermaidGraph(t, "shared")
+	mermaidOK(t, child.DeclareInput(p.NewPort(a), p.NewPort(b)))
+	if err := child.DeclareOutput(p.NewPort(a), p.NewPort(b)); err != nil {
 		t.Fatal(err)
 	}
-	root := mustNew(t, t.Context(), "root")
-	declareIn(t, root, NewPort(input))
+	root := newMermaidGraph(t, "root")
+	mermaidOK(t, root.DeclareInput(p.NewPort(input)))
 	for _, side := range []string{"left", "right"} {
-		outA, outB := NewKey[string](side+".a"), NewKey[string](side+".b")
-		if err := Sub(root, side, "", []SubBind{In(input, a), Out(a, outA), In(input, b), Out(b, outB)}, child); err != nil {
+		outA, outB := p.NewKey[string](side+".a"), p.NewKey[string](side+".b")
+		if err := p.Sub(root, side, "", []p.SubBind{p.In(input, a), p.Out(a, outA), p.In(input, b), p.Out(b, outB)}, child); err != nil {
 			t.Fatal(err)
 		}
-		if err := root.DeclareOutput(NewPort(outA), NewPort(outB)); err != nil {
+		if err := root.DeclareOutput(p.NewPort(outA), p.NewPort(outB)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,22 +229,22 @@ func TestMermaidSharedParentKeepsAllBindingEndpoints(t *testing.T) {
 }
 
 func TestMermaidIDsDoNotCollideAcrossDomains(t *testing.T) {
-	leafIn := NewKey[string]("m0")
-	leafOut := NewKey[string]("wire")
-	leaf := mustNew(t, context.Background(), "m0")
-	declareIn(t, leaf, NewPort(leafIn))
-	if err := leaf.DeclareOutput(NewPort(leafOut)); err != nil {
+	leafIn := p.NewKey[string]("m0")
+	leafOut := p.NewKey[string]("wire")
+	leaf := newMermaidGraph(t, "m0")
+	mermaidOK(t, leaf.DeclareInput(p.NewPort(leafIn)))
+	if err := leaf.DeclareOutput(p.NewPort(leafOut)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, leaf, NewNode("m0", "", Requires(leafIn), Provides(leafOut), func(rc *RunCtx) error { return nil }))
-	root := mustNew(t, context.Background(), "m0")
-	declareIn(t, root, NewPort(leafIn))
-	if err := Sub(root, "m0", "", []SubBind{In(leafIn, leafIn), Out(leafOut, leafOut)}, leaf); err != nil {
+	mermaidOK(t, leaf.Add(p.NewNode("m0", "", p.Requires(leafIn), p.Provides(leafOut), func(rc *p.RunCtx) error { return nil })))
+	root := newMermaidGraph(t, "m0")
+	mermaidOK(t, root.DeclareInput(p.NewPort(leafIn)))
+	if err := p.Sub(root, "m0", "", []p.SubBind{p.In(leafIn, leafIn), p.Out(leafOut, leafOut)}, leaf); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"m1", "input", "end", "g0", "n0", "a-b", "a_b", "a b", "1"} {
-		declareIn(t, root, NewPort(NewKey[string](name)))
-		mustAdd(t, root, NewNode(name, "", Requires(leafOut), nil, func(rc *RunCtx) error { return nil }))
+		mermaidOK(t, root.DeclareInput(p.NewPort(p.NewKey[string](name))))
+		mermaidOK(t, root.Add(p.NewNode(name, "", p.Requires(leafOut), nil, func(rc *p.RunCtx) error { return nil })))
 	}
 	doc := parseMermaid(t, root.Topology().Mermaid()) // 解析器会检查所有图/节点/端口 ID 全域唯一。
 	rootNode := doc.vertex(t, "m0 @ m0", "m0")
@@ -242,18 +260,18 @@ func TestMermaidIDsDoNotCollideAcrossDomains(t *testing.T) {
 
 func TestMermaidUntrustedLabels(t *testing.T) {
 	payload := "end\"\r\n%%{init: {'securityLevel':'loose'}}%%\n<script>alert(1)</script>&#34;[#quot;](x)|\\n\x00\t"
-	key := KeyShape{Name: payload, Type: payload, From: Source{Kind: SourceInput}}
-	child := &Topology{Graph: GraphShape{ID: payload, Description: payload, Path: payload, InPorts: []KeyShape{key}}}
-	top := &Topology{
-		Graph: GraphShape{ID: payload, Description: payload, Path: payload,
-			InPorts: []KeyShape{key}, OutPorts: []KeyShape{{Name: "out" + payload, Type: payload}}},
-		Nodes: []NodeShape{
-			{ID: payload, Description: payload, Requires: []KeyShape{key}, Provides: []KeyShape{{Name: "out" + payload}}},
+	key := p.KeyShape{Name: payload, Type: payload, From: p.Source{Kind: p.SourceInput}}
+	child := &p.Topology{Graph: p.GraphShape{ID: payload, Description: payload, Path: payload, InPorts: []p.KeyShape{key}}}
+	top := &p.Topology{
+		Graph: p.GraphShape{ID: payload, Description: payload, Path: payload,
+			InPorts: []p.KeyShape{key}, OutPorts: []p.KeyShape{{Name: "out" + payload, Type: payload}}},
+		Nodes: []p.NodeShape{
+			{ID: payload, Description: payload, Requires: []p.KeyShape{key}, Provides: []p.KeyShape{{Name: "out" + payload}}},
 			{ID: "sink", Description: payload},
-			{ID: "sub" + payload, Description: payload, Requires: []KeyShape{key}, Sub: child,
-				Binds: []BindShape{{Parent: payload, Child: payload, In: true}}},
+			{ID: "sub" + payload, Description: payload, Requires: []p.KeyShape{key}, Sub: child,
+				Binds: []p.BindShape{{Parent: payload, Child: payload, In: true}}},
 		},
-		Edges: []EdgeShape{{From: payload, To: "sink", Keys: []string{"out" + payload}}},
+		Edges: []p.EdgeShape{{From: payload, To: "sink", Keys: []string{"out" + payload}}},
 	}
 	got := top.Mermaid()
 	doc := parseMermaid(t, got)
@@ -284,18 +302,18 @@ func TestMermaidUntrustedLabels(t *testing.T) {
 }
 
 func TestMermaidSnapshotMatching(t *testing.T) {
-	statuses := []NodeStatus{NodeStatusPending, NodeStatusWaiting, NodeStatusRunning, NodeStatusCompleted,
-		NodeStatusSkipped, NodeStatusFailed, NodeStatusCanceled, NodeStatus("future")}
-	top := &Topology{Graph: GraphShape{ID: "shape", Path: "mount"}}
-	s := &Snapshot{Graph: GraphState{ID: "shape", Path: "mount", Description: "SNAPSHOT_MUST_NOT_APPEAR", Err: errors.New("ERR_MUST_NOT_APPEAR")}}
+	statuses := []p.NodeStatus{p.NodeStatusPending, p.NodeStatusWaiting, p.NodeStatusRunning, p.NodeStatusCompleted,
+		p.NodeStatusSkipped, p.NodeStatusFailed, p.NodeStatusCanceled, p.NodeStatus("future")}
+	top := &p.Topology{Graph: p.GraphShape{ID: "shape", Path: "mount"}}
+	s := &p.Snapshot{Graph: p.GraphState{ID: "shape", Path: "mount", Description: "SNAPSHOT_MUST_NOT_APPEAR", Err: errors.New("ERR_MUST_NOT_APPEAR")}}
 	for _, status := range statuses {
-		top.Nodes = append(top.Nodes, NodeShape{ID: string(status), Description: "declared"})
-		s.Nodes = append(s.Nodes, NodeState{ID: string(status), Status: status, Description: "SNAPSHOT_MUST_NOT_APPEAR",
-			Inputs: []KeyState{{Name: "INPUT_MUST_NOT_APPEAR"}}, Outputs: []KeyState{{Name: "OUTPUT_MUST_NOT_APPEAR"}},
+		top.Nodes = append(top.Nodes, p.NodeShape{ID: string(status), Description: "declared"})
+		s.Nodes = append(s.Nodes, p.NodeState{ID: string(status), Status: status, Description: "SNAPSHOT_MUST_NOT_APPEAR",
+			Inputs: []p.KeyState{{Name: "INPUT_MUST_NOT_APPEAR"}}, Outputs: []p.KeyState{{Name: "OUTPUT_MUST_NOT_APPEAR"}},
 			Err: errors.New("ERR_MUST_NOT_APPEAR")})
 	}
-	s.Nodes = append(s.Nodes, NodeState{ID: "GHOST_MUST_NOT_APPEAR", Status: NodeStatusCompleted})
-	got := top.Mermaid(WithMermaidSnapshot(s))
+	s.Nodes = append(s.Nodes, p.NodeState{ID: "GHOST_MUST_NOT_APPEAR", Status: p.NodeStatusCompleted})
+	got := top.Mermaid(p.WithMermaidSnapshot(s))
 	doc := parseMermaid(t, got)
 	if len(doc.classes) != 7 || strings.Count(got, "classDef ") != 7 || strings.Contains(got, "MUST_NOT_APPEAR") {
 		t.Fatalf("只允许实际匹配的已知状态，got\n%s", got)
@@ -311,57 +329,57 @@ func TestMermaidSnapshotMatching(t *testing.T) {
 		t.Fatal("未知状态不应着色")
 	}
 	static := top.Mermaid()
-	for _, graph := range []GraphState{{ID: "other", Path: "mount"}, {ID: "shape", Path: "other"}} {
+	for _, graph := range []p.GraphState{{ID: "other", Path: "mount"}, {ID: "shape", Path: "other"}} {
 		wrong := *s
 		wrong.Graph = graph
-		if got := top.Mermaid(WithMermaidSnapshot(&wrong)); got != static {
+		if got := top.Mermaid(p.WithMermaidSnapshot(&wrong)); got != static {
 			t.Fatal("图 ID 或挂载路径不符时不应误染")
 		}
 	}
-	unknown := &Snapshot{Graph: s.Graph, Nodes: []NodeState{{ID: "future", Status: NodeStatus("future")}, {ID: "ghost", Status: NodeStatusFailed}}}
-	if got := top.Mermaid(WithMermaidSnapshot(unknown)); got != static {
+	unknown := &p.Snapshot{Graph: s.Graph, Nodes: []p.NodeState{{ID: "future", Status: p.NodeStatus("future")}, {ID: "ghost", Status: p.NodeStatusFailed}}}
+	if got := top.Mermaid(p.WithMermaidSnapshot(unknown)); got != static {
 		t.Fatal("只有未知状态或不存在的节点时，不应生成任何样式")
 	}
 }
 
 func TestMermaidRealExecutionChildStates(t *testing.T) {
-	in, out := NewKey[string]("child.in"), NewKey[string]("child.out")
-	leaf := mustNew(t, context.Background(), "leaf")
-	declareIn(t, leaf, NewPort(in))
-	if err := leaf.DeclareOutput(NewPort(out)); err != nil {
+	in, out := p.NewKey[string]("child.in"), p.NewKey[string]("child.out")
+	leaf := newMermaidGraph(t, "leaf")
+	mermaidOK(t, leaf.DeclareInput(p.NewPort(in)))
+	if err := leaf.DeclareOutput(p.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, leaf, NewNode("work", "", Requires(in), Provides(out), func(rc *RunCtx) error {
-		v, err := Get(rc, in)
+	mermaidOK(t, leaf.Add(p.NewNode("work", "", p.Requires(in), p.Provides(out), func(rc *p.RunCtx) error {
+		v, err := p.Get(rc, in)
 		if err != nil {
 			return err
 		}
 		if v == "skip" {
-			return NoValue()
+			return p.NoValue()
 		}
-		return Set(rc, out, "OUTPUT_SECRET_MUST_NOT_APPEAR")
-	}))
-	leftIn, rightIn := NewKey[string]("left.in"), NewKey[string]("right.in")
-	root := mustNew(t, context.Background(), "root")
-	declareIn(t, root, NewPort(leftIn), NewPort(rightIn))
+		return p.Set(rc, out, "OUTPUT_SECRET_MUST_NOT_APPEAR")
+	})))
+	leftIn, rightIn := p.NewKey[string]("left.in"), p.NewKey[string]("right.in")
+	root := newMermaidGraph(t, "root")
+	mermaidOK(t, root.DeclareInput(p.NewPort(leftIn), p.NewPort(rightIn)))
 	for i, name := range []string{"left", "right"} {
-		parentIn := []Key[string]{leftIn, rightIn}[i]
-		if err := Sub(root, name, "", []SubBind{In(parentIn, in), Out(out, NewKey[string](name+".out"))}, leaf); err != nil {
+		parentIn := []p.Key[string]{leftIn, rightIn}[i]
+		if err := p.Sub(root, name, "", []p.SubBind{p.In(parentIn, in), p.Out(out, p.NewKey[string](name+".out"))}, leaf); err != nil {
 			t.Fatal(err)
 		}
 	}
 	top := root.Topology()
 	static := top.Mermaid()
-	var inputs Inputs
-	if err := Seed(&inputs, leftIn, "INPUT_SECRET_MUST_NOT_APPEAR"); err != nil {
+	var inputs p.Inputs
+	if err := p.Seed(&inputs, leftIn, "INPUT_SECRET_MUST_NOT_APPEAR"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Seed(&inputs, rightIn, "skip"); err != nil {
+	if err := p.Seed(&inputs, rightIn, "skip"); err != nil {
 		t.Fatal(err)
 	}
 	e := mermaidRun(t, root, inputs)
 	s := e.Snapshot()
-	doc := parseMermaid(t, top.Mermaid(WithMermaidSnapshot(s)))
+	doc := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(s)))
 	for _, side := range []string{"left", "right"} {
 		status := "completed"
 		if side == "right" {
@@ -379,25 +397,25 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 	}
 	// 换错两处 Child 活句柄：节点同名、图 ID 相同，仍必须按 Path 拒绝。
 	wrong := *s
-	wrong.Nodes = append([]NodeState(nil), s.Nodes...)
+	wrong.Nodes = append([]p.NodeState(nil), s.Nodes...)
 	wrong.Nodes[0].Child, wrong.Nodes[1].Child = wrong.Nodes[1].Child, wrong.Nodes[0].Child
-	misplaced := parseMermaid(t, top.Mermaid(WithMermaidSnapshot(&wrong)))
+	misplaced := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(&wrong)))
 	if len(misplaced.classes) != 2 {
 		t.Fatalf("错挂的子执行不应给内部 work 着色：%v", misplaced.classes)
 	}
 	// 另一轮的全部入口跳过：仍创建 child，各内部节点按自己的输入门跳过。
-	var skipped Inputs
-	if err := Seed(&skipped, leftIn, "go"); err != nil {
+	var skipped p.Inputs
+	if err := p.Seed(&skipped, leftIn, "go"); err != nil {
 		t.Fatal(err)
 	}
-	if err := SkipSeed(&skipped, rightIn); err != nil {
+	if err := p.SkipSeed(&skipped, rightIn); err != nil {
 		t.Fatal(err)
 	}
 	s2 := mermaidRun(t, root, skipped).Snapshot()
 	if s2.Nodes[1].Child == nil {
 		t.Fatal("跳过入口不应阻止创建子执行")
 	}
-	doc2 := parseMermaid(t, top.Mermaid(WithMermaidSnapshot(s2)))
+	doc2 := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(s2)))
 	work := doc2.vertex(t, "leaf @ right", "work · skipped")
 	if doc2.classes[work] != "skipped" || len(doc2.graphs) != 3 {
 		t.Fatal("子节点应保留真实跳过状态和完整静态子树")
@@ -405,19 +423,19 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 }
 
 func TestMermaidRealFailedChild(t *testing.T) {
-	in, out := NewKey[string]("in"), NewKey[string]("out")
+	in, out := p.NewKey[string]("in"), p.NewKey[string]("out")
 	failure := errors.New("FAILURE_SECRET_MUST_NOT_APPEAR")
-	leaf := mustNew(t, context.Background(), "failed-child")
-	declareIn(t, leaf, NewPort(in))
-	if err := leaf.DeclareOutput(NewPort(out)); err != nil {
+	leaf := newMermaidGraph(t, "failed-child")
+	mermaidOK(t, leaf.DeclareInput(p.NewPort(in)))
+	if err := leaf.DeclareOutput(p.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, leaf, NewNode("work", "", Requires(in), Provides(out), func(rc *RunCtx) error { return failure }))
-	root := mustNew(t, context.Background(), "root")
-	if err := Sub(root, "mount", "", []SubBind{Fix(in, "FIXED_SECRET_MUST_NOT_APPEAR"), Out(out, NewKey[string]("result"))}, leaf); err != nil {
+	mermaidOK(t, leaf.Add(p.NewNode("work", "", p.Requires(in), p.Provides(out), func(rc *p.RunCtx) error { return failure })))
+	root := newMermaidGraph(t, "root")
+	if err := p.Sub(root, "mount", "", []p.SubBind{p.Fix(in, "FIXED_SECRET_MUST_NOT_APPEAR"), p.Out(out, p.NewKey[string]("result"))}, leaf); err != nil {
 		t.Fatal(err)
 	}
-	e, err := root.NewExecution(context.Background(), Inputs{})
+	e, err := root.NewExecution(context.Background(), p.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -427,7 +445,7 @@ func TestMermaidRealFailedChild(t *testing.T) {
 	if err := e.Wait(); !errors.Is(err, failure) {
 		t.Fatalf("Wait = %v", err)
 	}
-	got := root.Topology().Mermaid(WithMermaidSnapshot(e.Snapshot()))
+	got := root.Topology().Mermaid(p.WithMermaidSnapshot(e.Snapshot()))
 	doc := parseMermaid(t, got)
 	if len(doc.classes) != 2 || strings.Contains(got, "MUST_NOT_APPEAR") {
 		t.Fatalf("失败父节点和失败子节点都应可见而不泄露载荷：\n%s", got)
@@ -439,20 +457,20 @@ func TestMermaidRealFailedChild(t *testing.T) {
 		}
 	}
 	// 同一路径、同节点 ID 的其他子图也必须按图 ID 排除。
-	foreign := mustNew(t, context.Background(), "foreign")
-	declareIn(t, foreign, NewPort(in))
-	if err := foreign.DeclareOutput(NewPort(out)); err != nil {
+	foreign := newMermaidGraph(t, "foreign")
+	mermaidOK(t, foreign.DeclareInput(p.NewPort(in)))
+	if err := foreign.DeclareOutput(p.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, foreign, NewNode("work", "", Requires(in), Provides(out), func(rc *RunCtx) error { return nil }))
-	otherRoot := mustNew(t, context.Background(), "other-root")
-	if err := Sub(otherRoot, "mount", "", []SubBind{Fix(in, "go"), Out(out, NewKey[string]("other.result"))}, foreign); err != nil {
+	mermaidOK(t, foreign.Add(p.NewNode("work", "", p.Requires(in), p.Provides(out), func(rc *p.RunCtx) error { return nil })))
+	otherRoot := newMermaidGraph(t, "other-root")
+	if err := p.Sub(otherRoot, "mount", "", []p.SubBind{p.Fix(in, "go"), p.Out(out, p.NewKey[string]("other.result"))}, foreign); err != nil {
 		t.Fatal(err)
 	}
-	other := mermaidRun(t, otherRoot, Inputs{}).Snapshot()
+	other := mermaidRun(t, otherRoot, p.Inputs{}).Snapshot()
 	s := e.Snapshot()
 	s.Nodes[0].Child = other.Nodes[0].Child
-	wrong := parseMermaid(t, root.Topology().Mermaid(WithMermaidSnapshot(s)))
+	wrong := parseMermaid(t, root.Topology().Mermaid(p.WithMermaidSnapshot(s)))
 	if len(wrong.classes) != 1 {
 		t.Fatalf("同路径的其他定义误染了 work：%v", wrong.classes)
 	}
@@ -460,28 +478,28 @@ func TestMermaidRealFailedChild(t *testing.T) {
 
 func TestMermaidRunningChildSnapshot(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
-	in, out := NewKey[string]("in"), NewKey[string]("out")
-	leaf := mustNew(t, context.Background(), "leaf")
-	declareIn(t, leaf, NewPort(in))
-	if err := leaf.DeclareOutput(NewPort(out)); err != nil {
+	in, out := p.NewKey[string]("in"), p.NewKey[string]("out")
+	leaf := newMermaidGraph(t, "leaf")
+	mermaidOK(t, leaf.DeclareInput(p.NewPort(in)))
+	if err := leaf.DeclareOutput(p.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
-	mustAdd(t, leaf, NewNode("work", "", Requires(in), Provides(out), func(rc *RunCtx) error {
+	mermaidOK(t, leaf.Add(p.NewNode("work", "", p.Requires(in), p.Provides(out), func(rc *p.RunCtx) error {
 		close(started)
 		select {
 		case <-release:
-			return Set(rc, out, "VALUE_MUST_NOT_APPEAR")
+			return p.Set(rc, out, "VALUE_MUST_NOT_APPEAR")
 		case <-rc.Context().Done():
 			return rc.Context().Err()
 		}
-	}))
-	root := mustNew(t, context.Background(), "root")
-	if err := Sub(root, "mount", "", []SubBind{Fix(in, "INPUT_MUST_NOT_APPEAR"), Out(out, NewKey[string]("result"))}, leaf); err != nil {
+	})))
+	root := newMermaidGraph(t, "root")
+	if err := p.Sub(root, "mount", "", []p.SubBind{p.Fix(in, "INPUT_MUST_NOT_APPEAR"), p.Out(out, p.NewKey[string]("result"))}, leaf); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	e, err := root.NewExecution(ctx, Inputs{})
+	e, err := root.NewExecution(ctx, p.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +515,7 @@ func TestMermaidRunningChildSnapshot(t *testing.T) {
 	}
 	top := root.Topology()
 	for i := 0; i < 8; i++ {
-		got := top.Mermaid(WithMermaidSnapshot(e.Snapshot()))
+		got := top.Mermaid(p.WithMermaidSnapshot(e.Snapshot()))
 		doc := parseMermaid(t, got)
 		if len(doc.classes) != 2 || strings.Contains(got, "MUST_NOT_APPEAR") {
 			t.Fatalf("运行中的挂载和子节点应各有状态：\n%s", got)
@@ -510,7 +528,7 @@ func TestMermaidRunningChildSnapshot(t *testing.T) {
 	}
 }
 
-func mermaidRun(t *testing.T, g *Graph, in Inputs) *Execution {
+func mermaidRun(t *testing.T, g *p.Graph, in p.Inputs) *p.Execution {
 	t.Helper()
 	e, err := g.NewExecution(context.Background(), in)
 	if err != nil {
