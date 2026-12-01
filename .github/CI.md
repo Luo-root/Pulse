@@ -14,7 +14,12 @@
 | [`site`](workflows/site.yml) | 命中 README、站点或工作流路径的 PR、`main` 推送，也可手动运行；`site`；非必需。 | Node 22，`npm ci`、`npm run build`；PR 不部署。站点构建与根包的文档签名检查互不替代。 |
 
 三个面向 `main` 的新检查监听创建、推送更新、重开和编辑 PR。只把目标分支改为 `main` 也会请求检查，无需再推提交；
-目标已为 `main` 时，编辑标题或正文也会触发。fork PR 仍遵循仓库的 Actions 审批规则。
+目标已为 `main` 时，编辑标题或正文也会触发。
+
+目标为 `main` 的 fork PR 是否需要审批，由 GitHub 按上游仓库的
+[Actions 审批规则](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks)判定。
+若显示等待审批，有写权限的维护者应先核对目标和来源的仓库及分支、PR 当前提交和完整差异，尤其是工作流变更，再决定是否批准运行。
+等待审批不算检查通过；验收以当前 PR 提交对应的 Actions 运行及其实际步骤结果为准。
 
 在仓库根目录用 Bash 定位 Core 依赖问题：
 
