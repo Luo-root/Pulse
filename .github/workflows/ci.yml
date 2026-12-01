@@ -50,7 +50,79 @@ jobs:
           fi
           echo '已跟踪的 Go 文件格式检查通过。'
       - name: Test
-        run: go test -race -count=1 ./...
+        id: core_tests
+        run: |
+          set -euo pipefail
+          log_dir="$RUNNER_TEMP/pulse-core-tests"
+          mkdir -p -- "$log_dir"
+          go test -json -race -count=1 './...' >"$log_dir/stdout.jsonl" 2>"$log_dir/stderr.log"
+      - name: 汇总 Core 测试结果
+        if: ${{ !cancelled() && (steps.core_tests.outcome == 'success' || steps.core_tests.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          CORE_TEST_OUTCOME: ${{ steps.core_tests.outcome }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          def label(value):
+              return re.sub(r"[^\w./-]", "?", value[:180]) if isinstance(value, str) else ""
+
+          failed = os.environ["CORE_TEST_OUTCOME"] == "failure"
+          events = Path(os.environ["RUNNER_TEMP"]) / "pulse-core-tests" / "stdout.jsonl"
+          rows = {}
+          if events.is_file():
+              with events.open(encoding="utf-8", errors="replace") as source:
+                  for line in source:
+                      try:
+                          event = json.loads(line)
+                      except ValueError:
+                          continue
+                      if not isinstance(event, dict):
+                          continue
+                      action = event.get("Action")
+                      if failed and action == "build-fail":
+                          kind, package, test = "构建失败", label(event.get("ImportPath")), ""
+                      elif failed and action == "fail":
+                          package, test = label(event.get("Package")), label(event.get("Test"))
+                          kind = "测试失败" if test else "包级失败"
+                      elif not failed and action in ("pass", "skip") and not event.get("Test"):
+                          kind = "通过" if action == "pass" else "跳过"
+                          package, test = label(event.get("Package")), ""
+                      else:
+                          continue
+                      elapsed = event.get("Elapsed")
+                      duration = f" ({elapsed:.3f}s)" if isinstance(elapsed, (int, float)) and 0 <= elapsed < 3600 else ""
+                      rows.setdefault((kind, package or "未知包", test), duration)
+                      if len(rows) == 30:
+                          break
+
+          lines = ["### Core 测试失败" if failed else "### Core 测试通过", ""]
+          for (kind, package, test), duration in rows.items():
+              case = f" / `{test}`" if test else ""
+              lines.append(f"- {kind}: `{package}`{case}{duration}")
+          if not rows:
+              lines.append("未找到对应的结构化测试事件。")
+          if failed:
+              lines.extend(["", "如已生成诊断，见 `pulse-core-test-logs-` 开头的工件。"])
+          report = "\n".join(lines) + "\n"
+          print(report, end="")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(report)
+          PY
+      - name: 上传 Core 测试失败日志
+        if: ${{ !cancelled() && steps.core_tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-core-test-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pulse-core-tests/stdout.jsonl
+            ${{ runner.temp }}/pulse-core-tests/stderr.log
+          retention-days: 7
+          if-no-files-found: warn
       - name: Check module files did not change
         if: ${{ !cancelled() }}
         run: |

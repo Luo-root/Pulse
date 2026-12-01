@@ -8,7 +8,13 @@
 | [`test`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu，仓库根目录；必需。 | 用 `go.mod` 声明的工具链、`GOWORK=off`、`GOFLAGS=-mod=readonly` 跑构建、`vet`、跟踪 Go 文件格式与全量 `go test -race -count=1 ./...`。仅对根包运行标准库依赖断言；最后确认 `go.mod`、`go.sum` 未变化。 |
 | [`benchmark-correctness`](workflows/ci.yml) | 同上；Ubuntu，`benchmarks/dag`；非必需。 | `GOWORK=off`，运行该模块的构建、`vet`、`go test -race -count=1 -timeout=180s ./...` 和 `python ../tools/test_tools.py`。 |
 | [`production-correctness`](workflows/ci.yml) | 同上；Ubuntu 与 Windows，`benchmarks/production`；非必需。 | `GOWORK=off`，运行构建、`vet`、`go test -mod=readonly -race -count=1 -timeout=180s ./...`，以及工作流中的采样和汇总测试。 |
+| [`coverage-report`](workflows/core-coverage.yml) | 目标为 `main` 的 PR，或手动运行；Ubuntu，根目录；非必需。 | 使用显式跨包插桩收集根模块语句覆盖，不替代全量 `-race`。查任务摘要或保留 7 天的 `pulse-coverage-` 工件：`coverage.out`、`functions.txt`、`summary.md`。 |
+| [`docs-check`](workflows/docs.yml) | 目标为 `main` 的 PR，不限路径；Ubuntu；非必需。 | 根目录跑 `GOWORK=off go test -mod=readonly -count=1 -run '^TestDocsExample' .`，在 `site/` 用 Node 22 跑 `npm ci`、`npm run build`。看签名或站点构建步骤，不生成发布工件。 |
+| [`windows-core`](workflows/core-windows.yml) | 目标为 `main` 的 PR；Windows，根目录；非必需。 | 设置 `GOWORK=off`、`GOFLAGS=-mod=readonly` 后跑 `go test -v -count=1 ./...`；从步骤日志核对 Go 版本及实际用例，不等同于 Windows 生产适配器检查或 Ubuntu 全量竞态。 |
 | [`site`](workflows/site.yml) | 命中 README、站点或工作流路径的 PR、`main` 推送，也可手动运行；`site`；非必需。 | Node 22，`npm ci`、`npm run build`；PR 不部署。站点构建与根包的文档签名检查互不替代。 |
+
+三个面向 `main` 的新检查监听创建、推送更新、重开和编辑 PR。只把目标分支改为 `main` 也会请求检查，无需再推提交；
+目标已为 `main` 时，编辑标题或正文也会触发。fork PR 仍遵循仓库的 Actions 审批规则。
 
 在仓库根目录用 Bash 定位 Core 依赖问题：
 
@@ -18,6 +24,10 @@ GOWORK=off GOFLAGS=-mod=readonly go list -deps -f '{{if and .DepOnly (not .Stand
 
 依赖列表应无非空行；命令执行失败同样需要处理。`yaml/` 可以依赖 `gopkg.in/yaml.v3`，不要对 `./...` 套用这条断言。
 检查本地 `go.mod`、`go.sum` 的差异并确认来源；不要仅为通过检查就重写模块依赖。
+
+CI 的 Core 竞态测试加 `-json`，原 Go 退出码仍决定测试结果。任务摘要列出包级结果或失败包与用例。
+仅竞态测试步骤失败时上传诊断，保留 7 天：`pulse-core-test-logs-` 工件的 `stdout.jsonl` 为原始测试与构建事件，
+`stderr.log` 保留其余诊断。更早的构建、`vet` 或格式失败看对应步骤日志；取消或 runner 强制超时不承诺上传。
 
 只有新检查在实际 PR 上验证了成功、失败及触发范围，才讨论设为必需。因新增必需项误拦时，只撤回该项并保留 `test`；
 实现问题则回退对应工作流 PR。共享 runner 的计时不是合并门槛，详细试点见 [#545](https://github.com/Luo-root/pulse/issues/545)。
