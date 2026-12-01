@@ -1,7 +1,8 @@
 # Pulse CI 检查
 
-以 Actions 的实际运行和 GitHub Settings 为准。工作流会运行不等于它是必需检查；目前 `main` 保留必需检查 `test`。
-用 PR 的 Checks 选项卡或 `gh pr checks <编号>` 查对应提交的结果，再进入报错步骤看日志。
+以 Actions 的实际运行和 GitHub Settings 为准。`main` 的必需检查为 `test` 和 `docs-check`，均来自 GitHub Actions。
+用 `gh pr checks <编号> --required` 查看当前 PR 已上报的必需检查，去掉 `--required` 可查看全部已上报的检查。
+必需项未出现在输出中不等于通过；请核对目标分支、当前提交和 GitHub 的合并状态。
 
 | 检查 | 触发与运行目录 | 验证与本地复查 |
 | --- | --- | --- |
@@ -9,7 +10,7 @@
 | [`benchmark-correctness`](workflows/ci.yml) | 同上；Ubuntu，`benchmarks/dag`；非必需。 | `GOWORK=off`，运行该模块的构建、`vet`、`go test -race -count=1 -timeout=180s ./...` 和 `python ../tools/test_tools.py`。 |
 | [`production-correctness`](workflows/ci.yml) | 同上；Ubuntu 与 Windows，`benchmarks/production`；非必需。 | `GOWORK=off`，运行构建、`vet`、`go test -mod=readonly -race -count=1 -timeout=180s ./...`，以及工作流中的采样和汇总测试。 |
 | [`coverage-report`](workflows/core-coverage.yml) | 目标为 `main` 的 PR，或手动运行；Ubuntu，根目录；非必需。 | 使用显式跨包插桩收集根模块语句覆盖，不替代全量 `-race`。查任务摘要或保留 7 天的 `pulse-coverage-` 工件：`coverage.out`、`functions.txt`、`summary.md`。 |
-| [`docs-check`](workflows/docs.yml) | 目标为 `main` 的 PR，不限路径；Ubuntu；非必需。 | 根目录跑 `GOWORK=off go test -mod=readonly -count=1 -run '^TestDocsExample' .`，在 `site/` 用 Node 22 跑 `npm ci`、`npm run build`。看签名或站点构建步骤，不生成发布工件。 |
+| [`docs-check`](workflows/docs.yml) | 目标为 `main` 的 PR，不限路径；Ubuntu；必需。 | 根目录跑 `GOWORK=off go test -mod=readonly -count=1 -run '^TestDocsExample' .`，在 `site/` 用 Node 22 跑 `npm ci`、`npm run build`。看签名或站点构建步骤，不生成发布工件。 |
 | [`windows-core`](workflows/core-windows.yml) | 目标为 `main` 的 PR；Windows，根目录；非必需。 | 设置 `GOWORK=off`、`GOFLAGS=-mod=readonly` 后跑 `go test -v -count=1 ./...`；从步骤日志核对 Go 版本及实际用例，不等同于 Windows 生产适配器检查或 Ubuntu 全量竞态。 |
 | [`site`](workflows/site.yml) | 命中 README、站点或工作流路径的 PR、`main` 推送；手动发布请选择 `main`；`site`；非必需。 | Node 22，`npm ci`、`npm run build`；PR 只构建和上传校验工件。只有部署任务拥有 Pages 和 OIDC 写权限，且发布须通过 `github-pages` 环境的 `main` 分支规则。`docs-check` 仍独立检查签名和站点构建。 |
 
@@ -34,5 +35,6 @@ CI 的 Core 竞态测试加 `-json`，原 Go 退出码仍决定测试结果。�
 仅竞态测试步骤失败时上传诊断，保留 7 天：`pulse-core-test-logs-` 工件的 `stdout.jsonl` 为原始测试与构建事件，
 `stderr.log` 保留其余诊断。更早的构建、`vet` 或格式失败看对应步骤日志；取消或 runner 强制超时不承诺上传。
 
-只有新检查在实际 PR 上验证了成功、失败及触发范围，才讨论设为必需。因新增必需项误拦时，只撤回该项并保留 `test`；
-实现问题则回退对应工作流 PR。共享 runner 的计时不是合并门槛，详细试点见 [#545](https://github.com/Luo-root/pulse/issues/545)。
+只有新检查在实际 PR 上验证了成功、失败及触发范围，才讨论设为必需。如果 `docs-check` 门禁误拦，只撤回这条必需规则；
+保留 `test` 的必需规则和 `docs-check` 工作流，并同步更新本指南。工作流实现问题可另行回退对应 PR。
+共享 runner 的计时不是合并门槛，验收见 [#545](https://github.com/Luo-root/pulse/issues/545)。
