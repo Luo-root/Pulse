@@ -1,0 +1,52 @@
+name: 设计提案
+description: 先讨论仓库结构、公开契约或协作流程的取舍，再分步实施。
+title: "[设计提案] "
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请用中文填写标题和正文，代码标识符、命令和协议字段保留原样。
+        提案获准不代表已经实施。验证性试验与后续实施请单独提交 PR。
+        安全漏洞请按 [SECURITY.md](https://github.com/Luo-root/pulse/blob/main/SECURITY.md) 私下报告。
+
+  - type: textarea
+    id: deliverables
+    attributes:
+      label: 做什么
+      description: 描述具体交付物，并区分提案、试点和正式实施。
+    validations:
+      required: true
+
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: 不做什么
+      description: 明确保留的能力和契约，以及本提案不解决的问题。
+    validations:
+      required: true
+
+  - type: textarea
+    id: motivation
+    attributes:
+      label: 为什么
+      description: 说明当前问题，附可核对的代码、测试或运行记录；区分观察和推断。
+    validations:
+      required: true
+
+  - type: textarea
+    id: rationale
+    attributes:
+      label: 设计理念
+      description: 比较候选方案（含保持现状）、受影响的既有依赖和兼容性，列出还需决定的取舍。
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      description: 把交付拆成可单独验证的步骤，写清前置条件、正反证据和回退方式。
+      placeholder: "- [ ] 第一步：交付物、验证方法与回退方式。"
+    validations:
+      required: true

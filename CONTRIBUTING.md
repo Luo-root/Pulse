@@ -36,7 +36,7 @@ Every issue — feature, design or chore — answers these, in this order:
    alternatives were rejected and why.
 5. **Acceptance criteria** — a checklist that can be verified one item at a time.
 
-Two kinds of issue carry extra requirements:
+Some issues carry extra requirements:
 
 - **Bug report** — reproduction steps, expected vs. actual behavior, and the environment you
   ran in (OS, Go version, Pulse version or commit). *A bug that cannot be reproduced cannot be
@@ -45,11 +45,16 @@ Two kinds of issue carry extra requirements:
   same problem, then lay the options out with their trade-offs — **including "do nothing"** —
   and say which one you recommend and why. Present options; don't assert a conclusion the
   evidence doesn't carry.
+- **Design proposal** — use the design issue form (`Task`). State the current evidence, the
+  affected dependencies, the alternatives (including keeping things as they are), and what
+  remains undecided. A proposal that belongs in `docs/design/` states its status and links the
+  tracking issue. Approval is not implementation; keep experiments and delivery in separate PRs.
 
 ### What a pull request must contain
 
 - **The issue it serves** — write `see #N`. Use a closing keyword only if the PR really
   finishes that issue.
+- **Primary type** — choose bug, feature, design, maintenance, or CI in the shared PR template.
 - **What changed** — the diff in prose.
 - **What is new** — new packages, new exported API, new behavior.
 - **Impact / blast radius** — who is affected, whether a frozen contract moves, whether
@@ -57,6 +62,21 @@ Two kinds of issue carry extra requirements:
 - **How it was tested** — the exact commands and what you observed. "CI is green" is a result,
   not a test plan.
 - **Review focus** — where you want a second pair of eyes, and what you are unsure about.
+
+For each relevant claim, state the promised behavior, the evidence, and what remains unverified.
+
+| Type | Evidence to include |
+| --- | --- |
+| Bug | Trigger and cause, a regression that fails before and passes after the fix, and a neighboring valid case that still works. |
+| Feature | Public usage and defaults, success and failure cases, compatibility with existing calls, and updated documentation. |
+| Design | Alternatives and trade-offs, evidence already collected, and steps for verification and rollback. Keep the proposal PR separate from implementation. |
+| Maintenance | Before/after paths and validation, including which white-box and public-API assertions stay in place. |
+| CI | Triggers, permissions, positive and negative controls, changes to required checks, and rollback. |
+
+Before pushing, check the commits and diff against the intended base. When you push a change
+for review, open or update its PR as part of the same delivery. Verify the PR's base, head commit,
+and tracking issue, then share the PR link. A pushed branch without a PR is not a completed
+handoff. Leave merging and releases to the maintainer.
 
 ### Local development
 
@@ -161,21 +181,38 @@ Pulse 是开源的 Go 库，目前仍在 1.0 之前（`v0.x`）。欢迎贡献�
 4. **设计理念**——打算怎么做、动了哪些契约、否掉了哪些替代方案以及为什么。
 5. **验收标准**——能一条条核对的清单。
 
-两类 Issue 有额外要求：
+部分 Issue 有额外要求：
 
 - **Bug 报告**——复现步骤、期望行为与实际行为、运行环境（操作系统、Go 版本、Pulse 版本或
   commit）。**复现不了的 bug 修不了**：没有复现步骤的报告很可能被按 `question` 关闭。
 - **功能需求**——先调研再提方案。看同类项目怎么解同一个问题，然后把各个选项连同取舍摆出来——
   **包括「什么都不做」**——并说明你推荐哪个、为什么。给可选方案，不要下证据撑不住的结论。
+- **设计提案**——用设计 Issue 表单（`Task`）。写清现状证据、受影响的既有依赖、候选方案（包括维持现状）
+  和未决取舍。需要长期保留在 `docs/design/` 的提案注明状态并链接跟踪 Issue。提案获准不代表已经实施；
+  验证性试验和后续交付各用独立 PR。
 
 ### PR 必须写清什么
 
 - **关联 Issue**——写「见 #N」。除非这个 PR 真的把票干完，否则不要用自动关闭关键字。
+- **主要类型**——在公共 PR 模板中选一个：缺陷、功能、设计、维护或 CI。
 - **改了什么**——用文字把 diff 讲清楚。
 - **新增了什么**——新包、新导出 API、新行为。
 - **影响范围**——谁受影响、有没有动冻结契约、有没有破坏性。
 - **怎么验证的**——具体命令 + 观察到的结果。「CI 绿了」是结果，不是测试方案。
 - **Review 关注点**——希望别人重点看哪里，以及你自己没把握的地方。
+
+针对本次改动的每项主张，写清要守住的行为、可复核的证据和未验证的边界。
+
+| 类型 | 需要给出的证据 |
+| --- | --- |
+| 缺陷 | 触发条件与根因、修前失败和修后通过的同一回归，以及仍能成功的相邻合法用法。 |
+| 功能 | 公开用法和默认值、成功与失败用例、已有调用的兼容性和更新后的文档。 |
+| 设计 | 候选与取舍、已取得的证据、后续验收和回退步骤；提案 PR 与实现分开。 |
+| 维护 | 迁前迁后的路径与验证，以及保留的白盒和公开 API 断言。 |
+| CI | 触发事件、权限、应过与应失败的对照、必需检查的变更与回退。 |
+
+推送前核对相对目标分支的提交和差异。推送送审时，在同一次交付创建或更新 PR；核对 PR 的目标分支、
+最新提交和跟踪 Issue，再交付 PR 链接。只推了分支但没有 PR，不算交付完成。合并与发版仍由维护者决定。
 
 ### 本地开发
 
