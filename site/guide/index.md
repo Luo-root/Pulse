@@ -50,3 +50,5 @@ flowchart LR
 本文档以 v0.5.2 为 API 基线，包含可复用定义与独立执行的完整对象模型。[安装页](installation.md)说明如何固定安装版本、选择后续开发改动、试用尚未合并的本地源码，以及核对实际依赖。
 
 下一步：[安装 Pulse](installation.md)。
+
+[CI 验收探针：此站内页面不存在，勿合并](./pulse-ci-negative-missing-page-545.md)
