@@ -6,7 +6,7 @@ import (
 )
 
 type hostStreamCompletion interface {
-	pulseWaitReadCompletion(context.Context) error
+	pulseWaitReadCompletion(context.Context, managedReaderID) error
 }
 
 // 只等待必需读取义务，不从消息队列取走数据，也不制造节点生命周期事件。
@@ -21,7 +21,7 @@ func (e *Execution) runHostStreamReader(ref keyRef) {
 		if !ok {
 			err = fmt.Errorf("pulse: host stream output %q did not provide a managed endpoint", ref.name)
 		} else {
-			err = stream.pulseWaitReadCompletion(e.ctx)
+			err = stream.pulseWaitReadCompletion(e.ctx, managedReaderID{exec: e, outlet: ref.name})
 		}
 	}
 	if err != nil {
@@ -29,9 +29,12 @@ func (e *Execution) runHostStreamReader(ref keyRef) {
 	}
 }
 
-func (s Stream[T]) pulseWaitReadCompletion(ctx context.Context) error {
+func (s Stream[T]) pulseWaitReadCompletion(ctx context.Context, reader managedReaderID) error {
 	if s.state == nil {
 		return fmt.Errorf("pulse: host output contains an unopened stream")
+	}
+	if _, err := s.state.admitReader(reader, "", false); err != nil {
+		return err
 	}
 	if err := s.state.ensureCheckpoint(ctx); err != nil {
 		return err

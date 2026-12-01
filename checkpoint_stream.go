@@ -901,12 +901,12 @@ func checkpointChainResult(rc *RunCtx, err error) error {
 	}
 	err = rc.streams.classifyFailure(err)
 	rc.streams.mu.Lock()
-	messageErr := rc.streams.messageErr
+	operationErr := rc.streams.operationErr
 	outputs := append([]streamLifecycle(nil), rc.streams.outputs...)
 	rc.streams.mu.Unlock()
 	if err == nil || isSkipped(err) {
-		if messageErr != nil {
-			err = rc.streams.classifyFailure(messageErr)
+		if operationErr != nil {
+			err = rc.streams.classifyFailure(operationErr)
 		}
 		for _, output := range outputs {
 			if cause := output.failure(); cause != nil && (err == nil || isSkipped(err)) {

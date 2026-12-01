@@ -66,7 +66,7 @@ func HandleMessage[T any](rc *RunCtx, delivery Delivery[T], fn func(*RunCtx, T) 
 		if rc.message != nil {
 			rc.message.fail(err)
 		} else if rc.streams != nil {
-			rc.streams.failMessage(err)
+			rc.streams.failOperation(err)
 		}
 	}()
 	if err = checkManagedRunCtx(rc, "HandleMessage"); err != nil {
@@ -83,6 +83,9 @@ func HandleMessage[T any](rc *RunCtx, delivery Delivery[T], fn func(*RunCtx, T) 
 	}
 	input := delivery.ack.stream
 	if err = (Stream[T]{state: input}).checkReader(rc, "HandleMessage"); err != nil {
+		return err
+	}
+	if _, err = input.admitReader(rc.managedReaderID(), rc.node.compete, false); err != nil {
 		return err
 	}
 	cfg := messageConfig{attempts: 1, limit: 64}

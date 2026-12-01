@@ -197,6 +197,8 @@ Receive 仅在正常生产结束且交付义务已清，或明确 Stop 后返回
 
 `stream.Stop(rc)` 显式结束整个读取组，作废剩余消息并唤醒生产者，不把清理算作 Ack。ConsumeStream 回调直接返回**精确的** `pulse.ErrStreamStopped` 表示当前条成功：先 Ack 当前条，再 Stop。包装的停止错误仍是失败。ProduceStream 仅在写端真的已 Stop 且回调返回精确 ErrStreamStopped 时正常结束；手写生产节点需自己处理正常停止，真实包装错误不能洗掉。TeeStream 单支 Stop 后其余支继续，全支 Stop 后正常 Stop 上游。
 
+实际写端也可以停止自己打开的流，不占读取者身份。
+
 ## 宿主在运行中订阅
 
 给 `g` 声明 `DeclareOutput(pulse.NewPort(key))` 并添加生产者后，可用以下函数消费。需要导入 `errors`；skipped 出口也是正常结束。
@@ -302,4 +304,8 @@ func transform(rc *pulse.RunCtx, delivery pulse.Delivery[int], writer *pulse.Str
 | 重试 | 无 Ack、无自动倒带或消息可靠性 | 显式有限 HandleMessage；渐进来源按游标续读 |
 | 检查点 | 原生 channel 及嵌套 channel 仍拒绝 | 可选 StreamHooks，descriptor 与消息记录分开 |
 
-旧三个糖保留，支持 WithStreamAspects；它们不能使用 WithStreamSource 或 WithMessageHandling 来静默获得新语义。受管流同一组 FanOut worker 用 Receive 竞争；广播用 TeeStream，多个独立读取者会被校验拒绝。静态校验追踪 In/Out/透传别名和实际额度池，不能推断业务或 Aspect 里的隐藏等待。YAML 登记同一 Key[Stream[T]] 并在 Run 工厂调用这些 core API 即可共用执行器；拓扑必须显式声明 Requires/Provides，藏在工厂里的 channel 不能当成声明齐全，见 [YAML 装配](./assembly.md)。
+旧三个糖保留，支持 WithStreamAspects；它们不能使用 WithStreamSource 或 WithMessageHandling 来静默获得新语义。
+
+静态校验追踪 `In`、`Out`、透传产生的别名和实际额度池，不能推断业务或 Aspect 里的隐藏等待。运行时把受管流复制到另一个 `Key` 不会创建新队列；同一读取者可以通过两个键读同一端点，但节点或宿主订阅接入该端点时，第二个独立读取组会使执行失败。需要多个 worker 竞争时，用同一组 `FanOut` 并通过 `Receive` 读取；需要每路都收到完整消息时，用 `TeeStream`。
+
+YAML 登记同一 Key[Stream[T]] 并在 Run 工厂调用这些 core API 即可共用执行器；拓扑必须显式声明 Requires/Provides，藏在工厂里的 channel 不能当成声明齐全，见 [YAML 装配](./assembly.md)。

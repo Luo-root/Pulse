@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 	"time"
 
@@ -241,5 +242,46 @@ func TestHostStreamCannotSplitAnInternalReader(t *testing.T) {
 	}
 	if err := e.Start(); err == nil {
 		t.Fatal("host and graph reader silently share one group")
+	}
+}
+
+func TestHostStreamRejectsRuntimeAliasReadingGroups(t *testing.T) {
+	for _, readers := range []string{"two-subscriptions", "subscription-and-node"} {
+		t.Run(readers, func(t *testing.T) {
+			g, original, ctx := hostStreamGraph(t)
+			alias := p.NewKey[p.Stream[int]]("alias")
+			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(original, alias), func(rc *p.RunCtx) error {
+				if _, err := p.OpenStream(rc, original); err != nil {
+					return err
+				}
+				stream, err := p.Get(rc, original)
+				if err != nil {
+					return err
+				}
+				return p.Set(rc, alias, stream)
+			})))
+			other := `host output "alias"`
+			if readers == "two-subscriptions" {
+				managedPublicOK(t, g.DeclareOutput(p.NewPort(alias)))
+			} else {
+				other = `node "<host>"`
+				managedPublicOK(t, p.ConsumeStream(g, "<host>", "", alias, func(*p.RunCtx, int) error { return nil }))
+			}
+			exec, err := g.NewExecution(ctx, p.Inputs{})
+			managedPublicOK(t, err)
+			defer exec.Cancel()
+			_, err = p.SubscribeStream(exec, original)
+			managedPublicOK(t, err)
+			if readers == "two-subscriptions" {
+				_, err = p.SubscribeStream(exec, alias)
+				managedPublicOK(t, err)
+			}
+			managedPublicOK(t, exec.Start())
+			err = exec.Wait()
+			if err == nil || !strings.Contains(err.Error(), "independent readers") ||
+				!strings.Contains(err.Error(), `host output "tokens"`) || !strings.Contains(err.Error(), other) {
+				t.Fatalf("runtime alias conflict: Wait = %v", err)
+			}
+		})
 	}
 }

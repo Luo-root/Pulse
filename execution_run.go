@@ -655,11 +655,11 @@ type managedReaderLifecycle interface {
 
 type nodeStreams struct {
 	// 归因用实际节点的取消域；Fork 共享此账，它的局部取消不等于节点取消。
-	exec       *Execution
-	ctx        context.Context
-	mu         sync.Mutex
-	outputs    []streamLifecycle
-	messageErr error
+	exec         *Execution
+	ctx          context.Context
+	mu           sync.Mutex
+	outputs      []streamLifecycle
+	operationErr error
 }
 
 func (s *nodeStreams) classifyFailure(err error) error {
@@ -675,14 +675,14 @@ func (s *nodeStreams) classifyFailure(err error) error {
 	return err
 }
 
-func (s *nodeStreams) failMessage(err error) {
+func (s *nodeStreams) failOperation(err error) {
 	if err == nil || isSkipped(err) {
 		return
 	}
 	err = s.classifyFailure(err)
 	s.mu.Lock()
-	if s.messageErr == nil {
-		s.messageErr = err
+	if s.operationErr == nil {
+		s.operationErr = err
 	}
 	s.mu.Unlock()
 }
@@ -691,6 +691,20 @@ func (s *nodeStreams) add(output streamLifecycle) {
 	s.mu.Lock()
 	s.outputs = append(s.outputs, output)
 	s.mu.Unlock()
+}
+
+func (s *nodeStreams) ownsOutput(output streamLifecycle) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, owned := range s.outputs {
+		if owned == output {
+			return true
+		}
+	}
+	return false
 }
 
 func (rc *RunCtx) finishStreams(err error) error {
@@ -714,10 +728,10 @@ func (rc *RunCtx) finishStreamsResult(err error) error {
 	err = rc.streams.classifyFailure(err)
 	rc.streams.mu.Lock()
 	outputs := append([]streamLifecycle(nil), rc.streams.outputs...)
-	messageErr := rc.streams.messageErr
+	operationErr := rc.streams.operationErr
 	rc.streams.mu.Unlock()
-	if (err == nil || isSkipped(err)) && messageErr != nil {
-		err = rc.streams.classifyFailure(messageErr)
+	if (err == nil || isSkipped(err)) && operationErr != nil {
+		err = rc.streams.classifyFailure(operationErr)
 	}
 	if err == nil || isSkipped(err) {
 		for _, output := range outputs {
