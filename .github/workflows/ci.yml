@@ -16,8 +16,16 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GOWORK: "off"
+      GOFLAGS: "-mod=readonly"
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -25,21 +33,32 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
-      - name: gofmt
-        # 判据是「输出非空即失败」——`gofmt -l` 列完未格式化文件仍退出 0，只抄命令行
-        # 等于把门禁降级成仪式。gofmt 走工具链显式路径：PATH 上可能是旧版二进制，
-        # 解析不了新语法（全量假阳性）。
+      - name: Check Core dependencies
         run: |
-          files="$(git ls-files '*.go')"
-          out="$("$(go env GOROOT)/bin/gofmt" -l $files 2>&1)" || true
-          if [ -n "$out" ]; then
-            echo "gofmt found unformatted files:"
-            echo "$out"
+          deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' .)"
+          if [[ -n "$deps" ]]; then
+            printf 'Core 只允许标准库依赖，发现：\n%s\n' "$deps"
             exit 1
           fi
-          echo "gofmt clean: $(echo "$files" | wc -l) file(s)"
+      - name: gofmt
+        run: |
+          go_root="$(go env GOROOT)"
+          out="$(git ls-files -z -- '*.go' | xargs -0 -r "$go_root/bin/gofmt" -l --)"
+          if [[ -n "$out" ]]; then
+            printf '以下文件尚未格式化：\n%s\n' "$out"
+            exit 1
+          fi
+          echo '已跟踪的 Go 文件格式检查通过。'
       - name: Test
         run: go test -race -count=1 ./...
+      - name: Check module files did not change
+        if: ${{ !cancelled() }}
+        run: |
+          changes="$(git status --porcelain=v1 --untracked-files=all -- go.mod go.sum)"
+          if [[ -n "$changes" ]]; then
+            printf '根模块文件发生变化：\n%s\n' "$changes"
+            exit 1
+          fi
 
   benchmark-correctness:
     runs-on: ubuntu-latest
