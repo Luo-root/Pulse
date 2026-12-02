@@ -267,8 +267,8 @@ func (rc *RunCtx) writeTarget(ref keyRef) *slot {
 	if rc.writes == nil {
 		return rc.exec.slotOf(ref)
 	}
-	if rc.writes == rc.checkpointWrites && rc.node.sub && isManagedStreamType(ref.typ) {
-		// 挂载的实时出口一旦绑定，就不能在完整链暂存里另造一个可靠结果。
+	if rc.node.sub && isLiveStreamType(ref.typ) {
+		// 挂载的实时出口一旦绑定，任何暂存层都不能为它另造一个结果。
 		if s := rc.exec.slotOf(ref); s.isBound() {
 			return s
 		}

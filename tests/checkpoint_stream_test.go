@@ -206,9 +206,12 @@ func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
 		// 上游仍未打开，挂载切面也不能另开端点或将已绑定的出口写成 skipped。
 		_, openErr := p.OpenStream(rc, out, p.WithStreamSource("alias", true))
 		skipErr := p.Skip(rc, out)
+		retryErr := p.Retry(1, 0)(rc, func(attempt *p.RunCtx) error {
+			return p.Set(attempt, out, p.Stream[int]{})
+		})
 		close(release)
-		if !errors.Is(openErr, p.ErrConflict) || !errors.Is(skipErr, p.ErrConflict) {
-			return fmt.Errorf("writes to bound stream: OpenStream=%v Skip=%v, want ErrConflict", openErr, skipErr)
+		if !errors.Is(openErr, p.ErrConflict) || !errors.Is(skipErr, p.ErrConflict) || !errors.Is(retryErr, p.ErrConflict) {
+			return fmt.Errorf("writes to bound stream: OpenStream=%v Skip=%v Retry Set=%v, want ErrConflict", openErr, skipErr, retryErr)
 		}
 		return nil
 	}
