@@ -3,7 +3,9 @@ package pulse_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/Luo-root/pulse"
 )
@@ -40,5 +42,66 @@ func TestCompletedBodyRetainsHostCancellation(t *testing.T) {
 	}
 	if state.Graph.Status != pulse.GraphStatusCanceled || !errors.Is(state.Graph.Err, context.Canceled) {
 		t.Fatalf("run canceled before finalization: graph = %+v", state.Graph)
+	}
+}
+
+func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
+	firstFailure := errors.New("first attempt failed")
+	for _, tc := range []struct {
+		name     string
+		cancelAt pulse.AspectPhase
+		wantErr  error
+		wantRuns int
+	}{
+		{name: "退避完成后正常重试", wantRuns: 2},
+		{name: "退避完成回调中取消", cancelAt: pulse.AspectBackoffFinished, wantErr: context.Canceled, wantRuns: 1},
+		{name: "确认失败后取消保留原错误", cancelAt: pulse.AspectAttemptFinished, wantErr: firstFailure, wantRuns: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			g, err := pulse.New("retry-backoff-cancellation", "退避后的下一次尝试")
+			if err != nil {
+				t.Fatal(err)
+			}
+			innerCalls, bodyCalls := 0, 0
+			inner := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+				innerCalls++
+				return next(rc)
+			}
+			if err := g.Add(pulse.NewNode("work", "首次执行失败", nil, nil, func(*pulse.RunCtx) error {
+				bodyCalls++
+				if bodyCalls == 1 {
+					return firstFailure
+				}
+				return nil
+			}, pulse.Retry(2, time.Millisecond), inner)); err != nil {
+				t.Fatal(err)
+			}
+			var attempts []int
+			var retries []int
+			observer := pulse.ObserverFunc{Aspect: func(e pulse.AspectEvent) {
+				switch e.Phase {
+				case pulse.AspectAttemptStarted:
+					attempts = append(attempts, e.Attempt)
+				case pulse.AspectRetrying:
+					retries = append(retries, e.Attempt)
+				}
+				// 退避完成事件同步发送，回调返回前取消，无须用睡眠猜测时序。
+				if e.Phase == tc.cancelAt {
+					cancel()
+				}
+			}}
+			if err := g.Run(ctx, pulse.Inputs{}, pulse.WithExecObserver(observer)); !errors.Is(err, tc.wantErr) {
+				t.Errorf("Run = %v, want %v", err, tc.wantErr)
+			}
+			if innerCalls != tc.wantRuns || bodyCalls != tc.wantRuns {
+				t.Errorf("inner aspect calls = %d, body calls = %d, want %d each", innerCalls, bodyCalls, tc.wantRuns)
+			}
+			wantAttempts := []int{1, 2}[:tc.wantRuns]
+			if !slices.Equal(attempts, wantAttempts) || !slices.Equal(retries, wantAttempts[1:]) {
+				t.Errorf("attempt_started = %v, retry = %v, want %v and %v", attempts, retries, wantAttempts, wantAttempts[1:])
+			}
+		})
 	}
 }

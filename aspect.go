@@ -257,6 +257,10 @@ func Retry(attempts int, delay time.Duration) Aspect {
 					if werr := o.backoff(rc, a, "", delay); werr != nil {
 						return werr
 					}
+					// 退避计时结束后，观察回调仍可能在返回前取消本层。
+					if ctxErr := rc.ctx.Err(); ctxErr != nil {
+						return ctxErr
+					}
 				}
 			}
 			return err
