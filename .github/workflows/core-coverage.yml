@@ -72,10 +72,11 @@ jobs:
             printf -- '- 合并 profile：`%s`\n' "$total"
             printf '\n非竞态采样，不替代 `test`，不设百分比门槛。\n'
           } > "$report/summary.md"
-          cat "$report/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: pulse-coverage-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pulse-coverage/
           retention-days: 7
           if-no-files-found: error
+      - name: 发布覆盖摘要
+        run: cat "$RUNNER_TEMP/pulse-coverage/summary.md" >> "$GITHUB_STEP_SUMMARY"
