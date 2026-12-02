@@ -180,7 +180,7 @@ func (e *Execution) runNode(n *Node) {
 	e.finishNode(n, reason, err)
 }
 
-// settleUnwritten 把这次运行里**还没有落地**的 Provide 收成跳过（隐式跳过）。
+// settleUnwritten 把这次运行里尚未写入、也未绑定真实来源的 Provide 收成跳过。
 //
 // 判据是**落地状态**，不是「这个节点写过谁」。这个差别是实的：一次失败的尝试写过 K、
 // 而整份暂存被丢掉了，K 就仍然没有落地——它该以跳过收尾，而不是把下游永远吊在那条槽上
@@ -193,7 +193,7 @@ func (e *Execution) runNode(n *Node) {
 // （见 #317「与 Durable 输出提交的边界」）。
 func (e *Execution) settleUnwritten(n *Node, rc *RunCtx) {
 	for _, k := range n.provides {
-		if rc.landed(k) {
+		if rc.hasOutputSource(k) {
 			continue
 		}
 		_ = rc.writeTarget(k).resolveSkip()
@@ -338,11 +338,9 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 	}
 	defer sub.Cancel()
 	rc.exec.recordChild(rc.node, sub)
-	if err := rc.prepareChildCheckpoint(sub); err != nil {
-		return err
-	}
 
-	// 实时出口先把父侧稳定句柄接到子槽；不读取消息，也不等待 child.Wait。
+	// 先验整批输出可绑定。只有 child.Start 确认能运行后才发布别名。
+	var outputs []liveSubOutput
 	for _, b := range binds {
 		if b.intoChild() || !isLiveStreamType(b.child.typ) {
 			continue
@@ -350,13 +348,20 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		if rc.writes != nil && rc.writes != rc.checkpointWrites {
 			continue // 守卫只放行了确定缺失的流出口，仍随尝试暂存 Skip，不安装永久别名。
 		}
-		if err := rc.exec.slotOf(b.parent).bindTo(sub.slotOf(b.child)); err != nil {
-			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, err)
+		if rc.writes != nil && rc.writes.peek(b.parent) != nil {
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, ErrConflict)
 		}
+		outputs = append(outputs, liveSubOutput{b.parent.name, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
+	}
+	if err := bindLiveSubOutputs(id, outputs, false); err != nil {
+		return err
+	}
+	if err := rc.prepareChildCheckpoint(sub); err != nil {
+		return err
 	}
 
 	// 3) 跑子执行：Start + Wait。失败原样冒泡（首错就是子图的首错）。
-	if err := sub.Start(); err != nil {
+	if err := sub.start(func() error { return bindLiveSubOutputs(id, outputs, true) }); err != nil {
 		return err
 	}
 	if err := sub.Wait(); err != nil {
@@ -365,6 +370,52 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 
 	// 4) 桥回父侧：就绪 → Set，跳过 → Skip；**全部**输出都跳 → 本节点以跳过收尾。
 	return bridgeOutputs(rc, id, binds, sub)
+}
+
+type liveSubOutput struct {
+	name          string
+	parent, child *slot
+}
+
+// bindLiveSubOutputs 先检查整批边，再锁住所有本来无来源的父输出并发布。
+// 后一条出口冲突时，前面的出口也仍未绑定，可以按普通槽位收尾。
+func bindLiveSubOutputs(id string, outputs []liveSubOutput, publish bool) error {
+	if len(outputs) == 0 {
+		return nil
+	}
+	slotBindMu.Lock()
+	defer slotBindMu.Unlock()
+	planned := make(map[*slot]*slot, len(outputs))
+	for _, output := range outputs {
+		if err := output.parent.checkBindingTarget(output.child, planned); err != nil {
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, err)
+		}
+		if planned[output.parent] != nil || output.parent.hasSourceOrArrival() {
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, ErrConflict)
+		}
+		planned[output.parent] = output.child
+	}
+	if !publish {
+		return nil
+	}
+	locked := 0
+	defer func() {
+		for _, output := range outputs[:locked] {
+			output.parent.mu.Unlock()
+		}
+	}()
+	for _, output := range outputs {
+		output.parent.mu.Lock()
+		locked++
+		if output.parent.state != slotPending {
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, ErrConflict)
+		}
+	}
+	for _, output := range outputs {
+		output.parent.target = output.child
+		close(output.parent.done)
+	}
+	return nil
 }
 
 // bridgeOutputs 把子执行跑完之后的结果桥回父侧：就绪 → `Set`，跳过 → `Skip`；

@@ -188,11 +188,23 @@ func TestSlotBindingRejectsCyclesRebindAndArrivedTargets(t *testing.T) {
 	if state, value := b.snapshot(); state != slotPending || value != nil {
 		t.Fatalf("failed binding modified source: %v %v", state, value)
 	}
-	if err := a.resolveValue(9); err != nil {
+	if err := a.resolveValue(9); !errors.Is(err, ErrConflict) {
+		t.Fatalf("pending alias accepted a value: %v", err)
+	}
+	if err := a.resolveSkip(); !errors.Is(err, ErrConflict) {
+		t.Fatalf("pending alias accepted a skip: %v", err)
+	}
+	if state, value := b.snapshot(); state != slotPending || value != nil {
+		t.Fatalf("alias write changed its source: %v %v", state, value)
+	}
+	if err := b.resolveValue(7); err != nil {
 		t.Fatal(err)
 	}
-	if state, value := b.snapshot(); state != slotReady || value != 9 {
-		t.Fatalf("write did not share source: %v %v", state, value)
+	if err := a.resolveValue(9); err != nil {
+		t.Fatalf("same arrival is idempotent: %v", err)
+	}
+	if state, value := a.snapshot(); state != slotReady || value != 7 {
+		t.Fatalf("alias did not preserve the source value: %v %v", state, value)
 	}
 	if err := a.resolveSkip(); !errors.Is(err, ErrConflict) {
 		t.Fatalf("opposite arrival=%v", err)

@@ -267,6 +267,12 @@ func (rc *RunCtx) writeTarget(ref keyRef) *slot {
 	if rc.writes == nil {
 		return rc.exec.slotOf(ref)
 	}
+	if rc.writes == rc.checkpointWrites && rc.node.sub && isManagedStreamType(ref.typ) {
+		// 挂载的实时出口一旦绑定，就不能在完整链暂存里另造一个可靠结果。
+		if s := rc.exec.slotOf(ref); s.isBound() {
+			return s
+		}
+	}
 	return rc.writes.slotOf(ref)
 }
 
@@ -288,21 +294,17 @@ func (rc *RunCtx) readTarget(ref keyRef) *slot {
 	return rc.exec.slotOf(ref)
 }
 
-// landed 报一条键到这一刻**已经落地**：写入目标里写过它，或它在执行槽位里已经到达
-// （就绪或跳过都算到达）。
+// hasOutputSource 报一条键已有到达状态或已绑定真实来源。
 //
-// 收尾判据用它（见 `Execution.settleUnwritten`）：一条 `Provide` **没有落地**才该被
-// 隐式跳过。判「这个节点写过谁」是不够的——一次失败的尝试写过它、而整份暂存被丢掉了，
-// 那条输出就仍然没有落地，该以跳过收尾，而不是把下游永远吊在那条槽上。
-func (rc *RunCtx) landed(ref keyRef) bool {
+// 失败尝试的暂存已被丢弃，不计入收尾。已绑定的实时出口即使仍在等待，
+// 也由它的实际生产者发布到达状态。
+func (rc *RunCtx) hasOutputSource(ref keyRef) bool {
 	for ws := rc.writes; ws != nil; ws = ws.outer {
 		if s := ws.peek(ref); s != nil {
-			st, _ := s.snapshot()
-			return st != slotPending
+			return s.hasSourceOrArrival()
 		}
 	}
-	st, _ := rc.exec.slotOf(ref).snapshot()
-	return st != slotPending
+	return rc.exec.slotOf(ref).hasSourceOrArrival()
 }
 
 // Context 返回本层可取消的 context。切面超时应取消它，以打断 Get/WaitAll。

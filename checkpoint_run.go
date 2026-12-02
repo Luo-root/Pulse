@@ -371,6 +371,21 @@ func (e *Execution) finishCheckpointChain(n *Node, rc *RunCtx, ws *writeSet, roo
 	if isCheckpointFailure(err) || isExecutionCancellation(err) || e.ctx.Err() != nil {
 		return err // 可靠失败或执行中断不再尝试新的确认。
 	}
+	if normal && n.sub {
+		for _, ref := range n.provides {
+			if !isManagedStreamType(ref.typ) {
+				continue
+			}
+			output := rc.readTarget(ref)
+			if output.isBound() {
+				// 挂载切面处理子图失败后，别名可能仍在等待上游。先等实际
+				// 状态到达，再锁流终结操作门并准备可靠输出。
+				if _, werr := output.wait(rc.ctx); werr != nil && werr != ErrSkipped {
+					return werr
+				}
+			}
+		}
+	}
 	finishRC := rc
 	if !normal {
 		// 节点局部清理不能阻断真实失败确认，取门与 Finish 共用执行取消域。

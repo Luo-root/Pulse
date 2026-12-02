@@ -2,6 +2,7 @@ package pulse_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"reflect"
@@ -168,5 +169,82 @@ func TestCheckpointManagedIORejectsOrdinaryRetryFrame(t *testing.T) {
 	err := g.Run(managedPublicContext(t), p.Inputs{}, p.WithExecCheckpoint("root", hooks))
 	if err == nil || !strings.Contains(err.Error(), "Retry") || opens.Load() != 0 {
 		t.Fatalf("ordinary retry published a stream: err=%v opens=%d", err, opens.Load())
+	}
+}
+
+func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
+	root := managedPublicGraph(t, "root")
+	child := managedPublicGraph(t, "child")
+	source := p.NewKey[p.Stream[int]]("source")
+	port := p.NewKey[p.Stream[int]]("port")
+	out := p.NewKey[p.Stream[int]]("out")
+	managedPublicOK(t, child.DeclareInput(p.NewPort(port)))
+	managedPublicOK(t, child.DeclareOutput(p.NewPort(port)))
+	managedPublicOK(t, root.DeclareOutput(p.NewPort(out)))
+	childErr := errors.New("optional child failed")
+	managedPublicOK(t, child.Add(p.NewNode("optional", "", nil, nil, func(*p.RunCtx) error {
+		return childErr
+	})))
+
+	release := make(chan struct{})
+	managedPublicOK(t, root.Add(p.NewNode("source", "", nil, p.Provides(source), func(rc *p.RunCtx) error {
+		select {
+		case <-release:
+		case <-rc.Context().Done():
+			return rc.Context().Err()
+		}
+		writer, err := p.OpenStream(rc, source, p.WithStreamSource("source", true))
+		if err != nil {
+			return err
+		}
+		return writer.Send(42)
+	})))
+	recoverChild := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+		if err := next(rc); err != childErr {
+			return err
+		}
+		// 上游仍未打开，挂载切面也不能另开端点或将已绑定的出口写成 skipped。
+		_, openErr := p.OpenStream(rc, out, p.WithStreamSource("alias", true))
+		skipErr := p.Skip(rc, out)
+		close(release)
+		if !errors.Is(openErr, p.ErrConflict) || !errors.Is(skipErr, p.ErrConflict) {
+			return fmt.Errorf("writes to bound stream: OpenStream=%v Skip=%v, want ErrConflict", openErr, skipErr)
+		}
+		return nil
+	}
+	managedPublicOK(t, p.Sub(root, "mount", "", []p.SubBind{p.In(source, port), p.Out(port, out)}, child, recoverChild))
+	hooks := publicCheckpointStreamHooks()
+	var opens atomic.Int32
+	open := hooks.StreamHooks.Open
+	hooks.StreamHooks.Open = func(ctx context.Context, req p.CheckpointStreamOpen) (p.CheckpointStreamRecord, error) {
+		opens.Add(1)
+		return open(ctx, req)
+	}
+	var mountOutput p.CheckpointOutput
+	hooks.Commit = func(_ context.Context, commit p.CheckpointCommit) error {
+		if commit.Node.NodeID == "mount" {
+			mountOutput = commit.Node.Outputs[0]
+		}
+		return nil
+	}
+	ctx := managedPublicContext(t)
+	e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	sub, err := p.SubscribeStream(e, out)
+	managedPublicOK(t, err)
+	managedPublicOK(t, e.Start())
+	delivery, err := sub.Receive(ctx)
+	if err != nil {
+		e.Cancel()
+		t.Fatalf("Receive: %v; Wait: %v", err, e.Wait())
+	}
+	if delivery.Value != 42 {
+		t.Fatalf("got %d, want 42 from the real source", delivery.Value)
+	}
+	managedPublicOK(t, delivery.Ack())
+	managedPublicOK(t, e.Wait())
+	if opens.Load() != 1 || mountOutput.Stream == nil || mountOutput.Stream.ID.Key != source.Name() {
+		t.Fatalf("opens=%d mount output=%+v, want the real source descriptor", opens.Load(), mountOutput)
 	}
 }
