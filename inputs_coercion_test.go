@@ -104,6 +104,32 @@ func TestInputMapDistinctKeys(t *testing.T) {
 	namedDynamicInputs(t, map[int64]string{1<<53 + 1: "rounded"}, map[float64]string{1 << 53: "rounded"})
 }
 
+func TestInputIntegerToFloat32RoundsDirectly(t *testing.T) {
+	// 两个整数刚高于各自 float32 的舍入中点，转成 float64 时会先舍回中点。
+	const signedMidpoint int64 = 1<<62 + 1<<38
+	signed := signedMidpoint + 1
+	unsigned := uint64(1<<63 + 1<<39 + 1)
+	t.Run("int64", func(t *testing.T) {
+		namedDynamicInputs(t, signed, float32(signed))
+	})
+	t.Run("uint64", func(t *testing.T) {
+		namedDynamicInputs(t, unsigned, float32(unsigned))
+	})
+	t.Run("nested-named-types", func(t *testing.T) {
+		type signedInput int64
+		type unsignedInput uint64
+		type result float32
+		raw := map[string]any{"values": []any{signedInput(-signed), unsignedInput(unsigned), float64(1.5)}}
+		want := map[string][]result{"values": {result(-signed), result(unsigned), 1.5}}
+		namedDynamicInputs(t, raw, want)
+	})
+	t.Run("distinct-map-keys", func(t *testing.T) {
+		raw := map[int64]string{signedMidpoint: "lower", signed: "upper"}
+		want := map[float32]string{float32(signedMidpoint): "lower", float32(signed): "upper"}
+		namedDynamicInputs(t, raw, want)
+	})
+}
+
 type inputNames []string
 type inputLookup map[string]int
 type inputArray [1]string

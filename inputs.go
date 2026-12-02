@@ -320,7 +320,7 @@ func convertScalar(v reflect.Value, target reflect.Type) (reflect.Value, bool) {
 			}
 			out.SetUint(u)
 		default: // float32 / float64
-			f := toFloat64(v)
+			f := toFloat(v, target.Kind())
 			if out.OverflowFloat(f) {
 				return reflect.Value{}, false
 			}
@@ -403,14 +403,21 @@ func toUint64(v reflect.Value) (uint64, bool) {
 	return 0, false
 }
 
-// toFloat64 把数值转成 float64（整数转浮点允许精度损失，与 Go 转换同口径）。
-func toFloat64(v reflect.Value) float64 {
+// toFloat 为反射写入返回 float64。整数转 float32 时先直接转到目标精度，
+// 避免先转 float64 时舍入到中点，再收窄产生二次舍入。
+func toFloat(v reflect.Value, target reflect.Kind) float64 {
 	switch {
 	case isFloatKind(v.Kind()):
 		return v.Float()
 	case isIntKind(v.Kind()):
+		if target == reflect.Float32 {
+			return float64(float32(v.Int()))
+		}
 		return float64(v.Int())
 	case isUintKind(v.Kind()):
+		if target == reflect.Float32 {
+			return float64(float32(v.Uint()))
+		}
 		return float64(v.Uint())
 	}
 	return 0
