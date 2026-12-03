@@ -54,22 +54,13 @@ func (s *slot) snapshot() (slotState, any) {
 	return st, value
 }
 
-// bindTo 安装一个经过静态来源校验的绑定。绑定不是值到达，三态不增加第四种状态；
-// 先前已经等待本槽的调用者会被唤醒，继续等待真实来源，不能把 pending 读成 nil ready。
+// bindTo 安装一个只读绑定，将到达交给经过静态校验的真实来源。绑定本身不算到达；
+// 先前已经等待本槽的调用者会被唤醒，继续等待真实来源。
 func (s *slot) bindTo(target *slot) error {
-	if target == nil {
-		return fmt.Errorf("pulse: cannot bind a slot to nil")
-	}
 	slotBindMu.Lock()
 	defer slotBindMu.Unlock()
-	for at := target; at != nil; {
-		if at == s {
-			return fmt.Errorf("pulse: slot binding cycle: %w", ErrConflict)
-		}
-		at.mu.Lock()
-		next := at.target
-		at.mu.Unlock()
-		at = next
+	if err := s.checkBindingTarget(target, nil); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -84,10 +75,44 @@ func (s *slot) bindTo(target *slot) error {
 	return nil
 }
 
+// checkBindingTarget 在 slotBindMu 下检查已安装及本批拟安装的引用边。
+func (s *slot) checkBindingTarget(target *slot, planned map[*slot]*slot) error {
+	if target == nil {
+		return fmt.Errorf("pulse: cannot bind a slot to nil")
+	}
+	for at := target; at != nil; {
+		if at == s {
+			return fmt.Errorf("pulse: slot binding cycle: %w", ErrConflict)
+		}
+		if next := planned[at]; next != nil {
+			at = next
+			continue
+		}
+		at.mu.Lock()
+		next := at.target
+		at.mu.Unlock()
+		at = next
+	}
+	return nil
+}
+
 // isReady 报槽位是否已经就绪（有值）。只读一眼，不参与任何序列化。
 func (s *slot) isReady() bool {
 	st, _ := s.snapshot()
 	return st == slotReady
+}
+
+// hasSourceOrArrival 用于收尾：已绑定的槽即使仍在等值，也不需要补写。
+func (s *slot) hasSourceOrArrival() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.target != nil || s.state != slotPending
+}
+
+func (s *slot) isBound() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.target != nil
 }
 
 // resolveValue 幂等首写为就绪。已就绪：忽略。已跳过：冲突。
@@ -97,26 +122,32 @@ func (s *slot) resolveValue(v any) error { return s.resolve(slotReady, v) }
 func (s *slot) resolveSkip() error { return s.resolve(slotSkipped, nil) }
 
 func (s *slot) resolve(state slotState, value any) error {
-	for {
-		s.mu.Lock()
-		if next := s.target; next != nil {
-			s.mu.Unlock()
-			s = next
-			continue
-		}
-		if s.state == state {
-			s.mu.Unlock()
-			return nil
-		}
-		if s.state != slotPending {
-			s.mu.Unlock()
-			return ErrConflict
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.checkResolveLocked(state); err != nil {
+		return err
+	}
+	if s.target == nil && s.state == slotPending {
 		s.state, s.value = state, value
 		close(s.done)
-		s.mu.Unlock()
+	}
+	return nil
+}
+
+// checkResolveLocked 共用直接写入和暂存提交的冲突判据。绑定把写入权
+// 留给真实来源；来源已按同一状态到达时，重复表态仍是幂等的空操作。
+func (s *slot) checkResolveLocked(state slotState) error {
+	if s.target != nil {
+		current, _ := s.target.snapshot()
+		if current == state {
+			return nil
+		}
+		return ErrConflict
+	}
+	if s.state == slotPending || s.state == state {
 		return nil
 	}
+	return ErrConflict
 }
 
 // wait 阻塞到到达。值为 (v, nil)；跳过为 (zero, ErrSkipped)。
@@ -302,20 +333,20 @@ func (ws *writeSet) commit(e *Execution) error {
 // 外层留下任何痕迹）；执行槽位那条读的是这条键**本来就有**的槽（`prepareExecution` 已经为全图
 // 的 requires / provides 建过表，而能走到这里的键必然是这个节点的 Provide）。
 func checkCommitTarget(e *Execution, ws *writeSet, ref keyRef, st slotState) error {
-	var cur slotState
+	var s *slot
 	if ws.outer != nil {
-		s := ws.outer.peek(ref)
+		s = ws.outer.peek(ref)
 		if s == nil {
 			return nil // 外层没写过这条：这一次就是首写
 		}
-		cur, _ = s.snapshot()
 	} else {
-		cur, _ = e.slotOf(ref).snapshot()
+		s = e.slotOf(ref)
 	}
-	switch {
-	case cur == slotPending, cur == st:
-		return nil // 没到过 → 首写；同状态 → 幂等首写
-	default:
-		return fmt.Errorf("pulse: committing attempt output %s failed: %w", ref, ErrConflict)
+	s.mu.Lock()
+	err := s.checkResolveLocked(st)
+	s.mu.Unlock()
+	if err != nil {
+		return fmt.Errorf("pulse: committing attempt output %s failed: %w", ref, err)
 	}
+	return nil
 }

@@ -119,8 +119,8 @@ func OpenStream[T any](rc *RunCtx, key Key[Stream[T]], opts ...StreamOption) (*S
 	if err := rc.Context().Err(); err != nil {
 		return nil, err
 	}
-	if st, _ := rc.exec.slotOf(ref).snapshot(); st != slotPending {
-		return nil, fmt.Errorf("pulse: OpenStream %q: output already arrived; a stream has one writer: %w", ref.name, ErrConflict)
+	if rc.exec.slotOf(ref).hasSourceOrArrival() {
+		return nil, fmt.Errorf("pulse: OpenStream %q: output already has a source or has arrived; a stream has one writer: %w", ref.name, ErrConflict)
 	}
 	cfg := newStreamConfig(opts)
 	if len(cfg.aspects) != 0 {

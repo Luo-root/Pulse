@@ -417,6 +417,11 @@ func (e *Execution) Context() context.Context { return e.ctx }
 // 否则它会在节点还没提交时就从 `wg.Wait()` 返回、提前发出 finished（慢的
 // started 回调把窗口拉到几十毫秒量级，这不是理论竞态）。
 func (e *Execution) Start() error {
+	return e.start(nil)
+}
+
+// start 的内部提交点允许挂载在子执行验证成功后、任何节点启动前发布实时接线。
+func (e *Execution) start(bindOutputs func() error) error {
 	g := e.graph
 	// 开放定义的最终校验与封口仍在装配边界内；冻结树只需根锁，
 	// 宿主登记也取根锁，故检查期间本轮订阅事实不会变化。
@@ -474,6 +479,13 @@ func (e *Execution) Start() error {
 	// child.Start 另编一份脱离父侧读者环境的子树模型。
 	if !e.mounted {
 		g.freezeValidationLocked()
+	}
+	if bindOutputs != nil {
+		if err := bindOutputs(); err != nil {
+			e.mu.Unlock()
+			g.unlockValidation(assembly)
+			return err
+		}
 	}
 	nodes := append([]*Node(nil), g.nodes...)
 	hostReaders := make([]keyRef, 0, len(e.hostReaders))

@@ -492,6 +492,7 @@ func In[T any](parent, child Key[T]) SubBind {
 
 // Out 声明一条子 → 父的绑定：实时流 child 到达即向父侧 parent 可见；
 // 普通值在子执行成功完成后写回。绑定只传递端点身份，不消费或确认消息。
+// 实时绑定安装后由真实来源决定到达状态，挂载切面处理后续错误时仍保留这份绑定。
 //
 // 与 `In` 同一条箭头读法（来源在前、去向在后）：`Out(子, 父)`。
 func Out[T any](child, parent Key[T]) SubBind {
