@@ -87,7 +87,9 @@ ConsumeStream 回调返回精确 ErrStreamStopped 时先成功 Ack 当前条再 
 
 节点真实错误会锁存首错并取消执行，Wait 默认在所有节点结束后返回该原因。其他并发节点可能完成或取消，普通错误不覆盖已捕获首错。可靠模式有一条例外：Wait 会合登记的可靠流工作后，优先采用此时已锁存的树级 CheckpointError，并将图归为 failed；Err、GraphFinished、Snapshot 和并发/重复 Wait 复用这一最终结论，不重新遍历用户错误。各子执行按自己的收尾边界确定结果，已确定的终态不被其他执行稍后的失败改写。业务体 panic 会转换为节点错误。引擎错误分类期间，自定义错误的 Is/As/Unwrap 方法 panic 也会转为节点失败，并停止遍历该故障 error；这一保护不覆盖用户自建 goroutine 的 panic。
 
-Timeout 等内层退出后判断本层时限与父域取消：本层时限真正到期时返回包含节点名与时限的错误，状态为 failed，且不包装 context.DeadlineExceeded；两条结束路径同时就绪也遵守这一判据。内层局部 Cancel 清理不覆盖既得的成功、正常 skip 或真实失败；父域取消仍保留上下文取消原因。canceled 仍应结合宿主上下文、节点时限与实际错误原因判断。
+`Timeout` 等内层退出后，优先返回已捕获的 panic 或 `CheckpointError`。否则，本层计时器确实到期时返回包含节点名与时限的错误，归为 `failed`，且错误链不含 `context.DeadlineExceeded`。内层退出与到期同时就绪时也按这一规则处理。若本层计时器未到期而父域已经取消，则返回父域 `Context().Err()` 对应的标准取消或截止错误。其余情况保留内层结果。
+
+直接调用节点收到的 `rc.Cancel()` 可能取消同层 `Retry`，此时成功或正常跳过的返回也不能提交暂存输出。通过独立的 `rc.Fork()` 清理局部操作可保留 `Retry` 的提交资格。判断 `canceled` 时应结合宿主上下文、节点时限与实际错误原因。参见[重试、超时与取消](../guide/retry-cancellation.md)。
 
 宿主取消、宿主截止时间到期或执行首错导致的取消，也可以表现为 canceled。取消是协作式的，不响应上下文的业务体可能延迟 Wait 返回；Timeout 同样等内层退出，不会强制终止业务 goroutine。
 

@@ -47,7 +47,7 @@ Each Retry attempt has an independent output write set: a staging area for that 
 | Second attempt writes `"final"` and returns nil | Successful write set committed | `"final"` becomes visible |
 | Every attempt fails | Every write set discarded | Execution fails; hosts receive no partial result |
 
-A successful or normally skipped attempt commits its existing writes. Skipping does not withdraw values already produced. An inner Retry commits into the outer write set; publication proceeds only when the outer attempt succeeds. Writes by aspects outside Retry are outside its attempt boundary.
+A successful or normally skipped attempt commits its writes while its `Retry` layer's context is still active. If that context has already been canceled or has expired at the commit check, the staged `Set` and `Skip` writes are discarded. Cleaning up a separate inner `Fork` leaves the Retry layer's context active. An inner Retry commits into the outer write set. The outer attempt then applies the same commit rule. Writes by aspects outside Retry are outside its attempt boundary.
 
 All outputs are checked before a batch commits; if any conflicts, none of that batch is published. Publication itself still happens key by key, with no guarantee that all slots become visible at the same instant. Keep writes on the synchronous node and aspect call chain. Do not leave background goroutines writing after a node returns or write the same output concurrently.
 
@@ -65,7 +65,9 @@ An outbox must reliably commit business changes and messages together, retain st
 
 `Timeout(d)` sets an inner deadline. Expiry cancels that context, and the aspect always waits for the inner function to return. If the body ignores context and runs for 300 ms, a 40 ms limit may still return only after that body exits. Timeout limits permission to continue work; it does not forcibly terminate a goroutine. Waiting prevents node finalization from racing with a still-running body on the same outputs.
 
-After the inner function exits, Timeout checks its own time limit and parent cancellation. Actual expiry of that limit produces an error naming the node and limit, classified as `failed` without wrapping `context.DeadlineExceeded`. Inner code returning nil after observing expiry, or completion and expiry becoming ready together, cannot turn the timeout into success. An inner `rc.Cancel()` used to clean up its local context preserves an obtained success, normal skip, or real failure. Parent cancellation still returns the context cancellation cause.
+After the inner function exits, `Timeout` first preserves a captured panic or `CheckpointError`. Otherwise, if its own timer expired, it returns an error naming the node and limit, classified as `failed` without wrapping `context.DeadlineExceeded`. The same rule applies when inner code observes expiry and returns nil, or when completion and expiry become ready together. If its timer did not expire and the parent context ended, `Timeout` returns the standard cancellation or deadline error from the parent's `Context().Err()`. In all other cases it preserves the inner result.
+
+To clean up a local operation, derive a context with `rc.Fork()` and call `Cancel()` on that fork. In a chain where `Timeout` wraps `Retry`, canceling the `rc` passed to the node also cancels the Retry layer. Even if the node returns nil or `NoValue()`, `Retry` reports cancellation and discards its uncommitted outputs.
 
 Do not infer host interruption from a context sentinel or `canceled` status alone. Check the host context and the installed deadlines as well. `Timeout(0)` creates an already-expired deadline; it does not disable the timeout. Omit the aspect when no limit is needed.
 
