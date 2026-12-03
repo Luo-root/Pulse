@@ -184,7 +184,7 @@ func Timeout(d time.Duration) Aspect {
 //   - 尝试**失败**且还要重试 → 整条暂存**丢掉**：失败那一次的输出版本，下游从未见过；
 //     后续尝试的写也不会被幂等首写静默吞掉。旧的「重试安全的前提由调用方自己守」从
 //     这一版起由引擎接管。
-//   - 尝试**成功**（或以跳过收尾）→ 整条暂存交出去：外层还有一层暂存就交给外层
+//   - 尝试**成功**（或以跳过收尾）且本层 ctx 仍有效 → 整条暂存交出去：外层还有一层暂存就交给外层
 //     （嵌套 `Retry` 时内层的结果属于外层那一次尝试），否则逐条写进执行槽位。
 //     多 Key 是**逐条**发布的，不承诺严格原子可见（提交窗口里可能「一部分输出已就绪、
 //     其余仍 pending」，等这些输出的下游可能被先到的那一条先唤醒）。
@@ -208,6 +208,7 @@ func Timeout(d time.Duration) Aspect {
 // 总上限 `attempts` 包含首次调用，非正值按一次处理；继续尝试时，每次之间等待 `delay`。
 // 进 `Retry` 这一层拿到的 ctx 已经取消 / 到期时**不重试**（外层 `Timeout` 或父取消
 // 就是这样），而内层自己包的超时只是**这一次尝试**的普通失败，未触及上述停止条件时照常重试。
+// 提交前本层 ctx 已取消或到期，暂存的输出整批丢弃。内层独立 Fork 的清理不影响本层提交。
 //
 // 与推进闸的关系：一个节点在**同一次执行**里只允许成功推进一次，而 `Retry` 每次尝试都
 // 换一条新的写暂存——所以它的重入是「有边界的重入」、放行；用户自己写的重试切面开不了
@@ -242,9 +243,11 @@ func Retry(attempts int, delay time.Duration) Aspect {
 				err = next(rc)
 				rc.writes = prev
 
-				// 正常 skip 照常提交；可靠失败和 panic 不能降格成 skip。
+				// 成功或正常 skip 提交前，检查 Retry 本层的取消状态。
 				if err == nil || isSkipped(err) {
-					if cerr := ws.commit(rc.exec); cerr != nil {
+					if ctxErr := rc.ctx.Err(); ctxErr != nil {
+						err = &executionCancellation{cause: ctxErr}
+					} else if cerr := ws.commit(rc.exec); cerr != nil {
 						err = cerr
 					}
 					return o.attempt(AspectAttemptFinished, a, "", err, start)

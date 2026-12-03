@@ -47,7 +47,7 @@ Each Retry attempt has an independent output write set: a staging area for that 
 | Second attempt writes `"final"` and returns nil | Successful write set committed | `"final"` becomes visible |
 | Every attempt fails | Every write set discarded | Execution fails; hosts receive no partial result |
 
-A successful or normally skipped attempt commits its existing writes. Skipping does not withdraw values already produced. An inner Retry commits into the outer write set; publication proceeds only when the outer attempt succeeds. Writes by aspects outside Retry are outside its attempt boundary.
+A successful or normally skipped attempt commits its writes while its `Retry` layer's context is still active. If that context has already been canceled or has expired at the commit check, the staged `Set` and `Skip` writes are discarded. Cleaning up a separate inner `Fork` leaves the Retry layer's context active. An inner Retry commits into the outer write set. The outer attempt then applies the same commit rule. Writes by aspects outside Retry are outside its attempt boundary.
 
 All outputs are checked before a batch commits; if any conflicts, none of that batch is published. Publication itself still happens key by key, with no guarantee that all slots become visible at the same instant. Keep writes on the synchronous node and aspect call chain. Do not leave background goroutines writing after a node returns or write the same output concurrently.
 

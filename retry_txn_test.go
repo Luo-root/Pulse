@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -256,6 +257,91 @@ func TestRetryCtxJudgement(t *testing.T) {
 		}
 		if got := attempts.Load(); got != 2 {
 			t.Fatalf("attempts = %d, want 2", got)
+		}
+	})
+}
+
+func TestRetryDoesNotCommitAfterTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ret  error
+	}{
+		{name: "success"},
+		{name: "skip", ret: NoValue()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				out := NewKey[int]("value")
+				absent := NewKey[int]("absent")
+				var states [2]slotState
+				inspect := func(rc *RunCtx, next func(*RunCtx) error) error {
+					err := next(rc)
+					// 节点尚未收尾，此时的到达只能来自尝试提交。
+					states[0], _ = rc.exec.slotOf(out.asRef()).snapshot()
+					states[1], _ = rc.exec.slotOf(absent.asRef()).snapshot()
+					return err
+				}
+				ctx := t.Context()
+				g := mustNew(t, ctx, "retry-timeout-commit")
+				mustAdd(t, g, NewNode("slow", "", nil, Provides(out, absent), func(rc *RunCtx) error {
+					if err := Set(rc, out, 42); err != nil {
+						return err
+					}
+					if err := Skip(rc, absent); err != nil {
+						return err
+					}
+					<-rc.Context().Done()
+					return tc.ret
+				}, inspect, Timeout(time.Second), Retry(2, 0)))
+				var attempt AspectEvent
+				observer := ObserverFunc{Aspect: func(event AspectEvent) {
+					if event.Kind == AspectRetry && event.Phase == AspectAttemptFinished {
+						attempt = event
+					}
+				}}
+				err := g.Run(ctx, Inputs{}, WithExecObserver(observer))
+				if err == nil || err.Error() != "pulse: node slow timeout after 1s" {
+					t.Fatalf("Run = %v, want the outer Timeout error", err)
+				}
+				if states[0] != slotPending || states[1] != slotPending {
+					t.Fatalf("execution slots before node settlement = %v, want both pending", states)
+				}
+				if attempt.Attempt != 1 || attempt.Reason != NodeCanceled || !errors.Is(attempt.Err, context.DeadlineExceeded) {
+					t.Fatalf("Retry attempt finished = %+v, want attempt 1 canceled by deadline", attempt)
+				}
+			})
+		})
+	}
+}
+
+func TestRetryKeepsOutputCommittedBeforeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		out := NewKey[int]("value")
+		waitForDeadline := func(rc *RunCtx, next func(*RunCtx) error) error {
+			if err := next(rc); err != nil {
+				return err
+			}
+			<-rc.Context().Done()
+			return nil
+		}
+		withFork := func(rc *RunCtx, next func(*RunCtx) error) error {
+			child := rc.Fork()
+			defer child.Cancel()
+			return next(child)
+		}
+		ctx := t.Context()
+		g := mustNew(t, ctx, "retry-before-timeout")
+		mustAdd(t, g, NewNode("slow", "", nil, Provides(out), func(rc *RunCtx) error {
+			return Set(rc, out, 42)
+		}, Timeout(time.Second), waitForDeadline, Retry(1, 0), withFork))
+		e, err := g.NewExecution(ctx, Inputs{})
+		managedTestOK(t, err)
+		managedTestOK(t, e.Start())
+		if err := e.Wait(); err == nil || err.Error() != "pulse: node slow timeout after 1s" {
+			t.Fatalf("Wait = %v, want the outer Timeout error", err)
+		}
+		if st, value := e.slotOf(out.asRef()).snapshot(); st != slotReady || value != 42 {
+			t.Fatalf("previously committed output = (%v, %v), want (ready, 42)", st, value)
 		}
 	})
 }
