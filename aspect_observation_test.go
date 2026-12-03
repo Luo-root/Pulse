@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -633,7 +634,7 @@ func TestAspectObservationPreservesCancellationOrigins(t *testing.T) {
 	for _, checkpoint := range []bool{false, true} {
 		for _, kind := range []AspectKind{AspectRetry, AspectCustom} {
 			for _, origin := range []string{"host", "outer-timeout", "forwarded"} {
-				t.Run(fmt.Sprintf("checkpoint=%t/%s/%s", checkpoint, kind, origin), func(t *testing.T) {
+				verify := func(t *testing.T) {
 					ctx, cancel := context.WithCancel(checkpointTestContext(t))
 					defer cancel()
 					trace := &aspectTrace{}
@@ -682,6 +683,10 @@ func TestAspectObservationPreservesCancellationOrigins(t *testing.T) {
 					if terminals != want {
 						t.Fatalf("terminal event count=%d want=%d", terminals, want)
 					}
+				}
+				t.Run(fmt.Sprintf("checkpoint=%t/%s/%s", checkpoint, kind, origin), func(t *testing.T) {
+					// 等节点进入阻塞等待后再推进 Timeout 的计时器。
+					synctest.Test(t, verify)
 				})
 			}
 		}
