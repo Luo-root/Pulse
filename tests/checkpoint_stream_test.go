@@ -592,3 +592,138 @@ func TestCheckpointSubUnopenedStreamThroughLateRelay(t *testing.T) {
 		}
 	})
 }
+
+func TestCheckpointSubStreamCommitCycle(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		mounts    int
+		failed    int
+		restore   bool
+		wantCycle bool
+	}{
+		{name: "two-failed", mounts: 2, failed: 2, wantCycle: true},
+		{name: "three-failed", mounts: 3, failed: 3, wantCycle: true},
+		{name: "confirmed-failures", mounts: 2, failed: 2, restore: true, wantCycle: true},
+		{name: "explicit-skips", mounts: 2},
+		{name: "only-one-fails", mounts: 2, failed: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				testCheckpointSubStreamCommitCycle(t, tc.mounts, tc.failed, tc.restore, tc.wantCycle)
+			})
+		})
+	}
+}
+
+func testCheckpointSubStreamCommitCycle(t *testing.T, mounts, failed int, restore, wantCycle bool) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	root := managedPublicGraph(t, "root")
+	owned, outputs := make([]p.Key[p.Stream[int]], mounts), make([]p.Key[p.Stream[int]], mounts)
+	for i := range owned {
+		owned[i] = p.NewKey[p.Stream[int]](fmt.Sprintf("owned-%d", i))
+		outputs[i] = p.NewKey[p.Stream[int]](fmt.Sprintf("out-%d", i))
+		managedPublicOK(t, root.DeclareOutput(p.NewPort(outputs[i])))
+	}
+	business := errors.New("child failed before opening stream")
+	var sourceRuns atomic.Int32
+	for i, own := range owned {
+		id := fmt.Sprintf("mount-%d", i)
+		child := managedPublicGraph(t, "child-"+id)
+		inlet, stream := p.NewKey[p.Stream[int]]("inlet"), p.NewKey[p.Stream[int]]("stream")
+		managedPublicOK(t, child.DeclareInput(p.NewPort(inlet)))
+		managedPublicOK(t, child.DeclareOutput(p.NewPort(inlet), p.NewPort(stream)))
+		managedPublicOK(t, child.Add(p.NewNode("source", "", nil, p.Provides(stream), func(rc *p.RunCtx) error {
+			sourceRuns.Add(1)
+			if i < failed {
+				return business
+			}
+			return p.Skip(rc, stream)
+		})))
+		binds := []p.SubBind{p.In(owned[(i+1)%mounts], inlet), p.Out(stream, own), p.Out(inlet, outputs[i])}
+		managedPublicOK(t, p.Sub(root, id, "", binds, child, func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+			err := next(rc)
+			var confirmed *p.CheckpointScopeFailure
+			if errors.Is(err, business) || errors.As(err, &confirmed) {
+				return nil
+			}
+			return err
+		}))
+	}
+	hooks := publicCheckpointStreamHooks()
+	startLast := make(chan struct{})
+	last := fmt.Sprintf("mount-%d", mounts-1)
+	hooks.OpenChild = func(ctx context.Context, req p.CheckpointChild) ([]p.NodeCheckpoint, error) {
+		if req.NodeID == last {
+			select {
+			case <-startLast:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if restore {
+			return nil, req.ScopeFailureWithNestedPassThrough()
+		}
+		return nil, nil
+	}
+	var commits atomic.Int32
+	hooks.Commit = func(_ context.Context, req p.CheckpointCommit) error {
+		if req.Site.Path == "" {
+			commits.Add(1)
+		}
+		return nil
+	}
+	e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	subs := make([]*p.StreamSubscription[int], 0, mounts)
+	for _, output := range outputs {
+		sub, err := p.SubscribeStream(e, output)
+		managedPublicOK(t, err)
+		subs = append(subs, sub)
+	}
+	managedPublicOK(t, e.Start())
+	synctest.Wait() // 先让前面的挂载等在尚未接好的最后一条来源上。
+	if commits.Load() != 0 {
+		t.Fatalf("mounts committed before %s started: %d", last, commits.Load())
+	}
+	close(startLast)
+	err = e.Wait()
+	if wantCycle {
+		var checkpointErr *p.CheckpointError
+		if !errors.As(err, &checkpointErr) || !strings.Contains(err.Error(), "stream commit cycle") || ctx.Err() != nil || commits.Load() != 0 {
+			t.Fatalf("Wait=%v, context=%v, mount commits=%d, want a commit cycle before the deadline", err, ctx.Err(), commits.Load())
+		}
+		for i := range mounts {
+			edge := fmt.Sprintf("Sub \"mount-%d\" output \"out-%d\" waits for Sub \"mount-%d\"", i, i, (i+1)%mounts)
+			if !strings.Contains(err.Error(), edge) {
+				t.Errorf("cycle missing edge %q: %v", edge, err)
+			}
+		}
+		for _, node := range e.Snapshot().Nodes {
+			for _, output := range node.Outputs {
+				if output.State != p.SlotStatePending {
+					t.Errorf("unconfirmed output was published: %+v", output)
+				}
+			}
+		}
+	} else {
+		managedPublicOK(t, err)
+		if commits.Load() != int32(mounts) {
+			t.Fatalf("mount commits=%d, want %d", commits.Load(), mounts)
+		}
+		for _, sub := range subs {
+			if _, err := sub.Receive(ctx); !errors.Is(err, p.ErrSkipped) {
+				t.Fatalf("Receive=%v, want ErrSkipped", err)
+			}
+		}
+	}
+	wantSourceRuns := int32(mounts)
+	if restore {
+		wantSourceRuns = 0
+	}
+	if runs := sourceRuns.Load(); runs != wantSourceRuns {
+		t.Fatalf("source runs=%d, want %d", runs, wantSourceRuns)
+	}
+}
