@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -339,7 +340,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 	defer sub.Cancel()
 	rc.exec.recordChild(rc.node, sub)
 
-	// 先验整批输出可绑定。只有 child.Start 确认能运行后才发布别名。
+	// 预检整批实时输出。正常启动路径在子执行通过启动校验后发布绑定。
 	var outputs []liveSubOutput
 	for _, b := range binds {
 		if b.intoChild() || !isLiveStreamType(b.child.typ) {
@@ -357,6 +358,15 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		return err
 	}
 	if err := rc.prepareChildCheckpoint(sub); err != nil {
+		if _, confirmed := err.(*CheckpointScopeFailure); confirmed {
+			// 子执行不会启动。已经由 In 绑定的子槽仍可透传父侧来源。
+			outputs = slices.DeleteFunc(outputs, func(output liveSubOutput) bool {
+				return !output.child.isBound()
+			})
+			if bindErr := bindLiveSubOutputs(id, outputs, true); bindErr != nil {
+				return bindErr
+			}
+		}
 		return err
 	}
 
