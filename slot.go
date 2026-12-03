@@ -34,9 +34,12 @@ func newSlot() *slot {
 	return &slot{done: make(chan struct{})}
 }
 
-// view 同一眼取得最终来源的状态和值，以及等待这个状态变化的通知。
-func (s *slot) view() (slotState, any, <-chan struct{}) {
+// view 同一眼取得实际来源、状态和值，以及等待变化的通知。查找范围有边界时在边界前停下。
+func (s *slot) view(stopAt map[*slot]struct{}) (*slot, slotState, any, <-chan struct{}) {
 	for {
+		if _, stop := stopAt[s]; stop {
+			return nil, slotPending, nil, nil
+		}
 		s.mu.Lock()
 		if next := s.target; next != nil {
 			s.mu.Unlock()
@@ -45,12 +48,12 @@ func (s *slot) view() (slotState, any, <-chan struct{}) {
 		}
 		st, value, done := s.state, s.value, s.done
 		s.mu.Unlock()
-		return st, value, done
+		return s, st, value, done
 	}
 }
 
 func (s *slot) snapshot() (slotState, any) {
-	st, value, _ := s.view()
+	_, st, value, _ := s.view(nil)
 	return st, value
 }
 
@@ -162,25 +165,36 @@ func (s *slot) checkResolveLocked(state slotState) error {
 // （首错取消时 cancel 先于那条「解阻塞用的跳过」，所以窗口里到达的一定是
 // 跳过；值那条也一样让位给取消，与 done 分支同口径）。
 func (s *slot) wait(ctx context.Context) (any, error) {
+	value, _, err := s.waitArrival(ctx, nil)
+	return value, err
+}
+
+// waitArrival 也可在追到已确认无生产者的 pending 槽时返回该槽，留给检查点收尾暂存跳过。
+// 每次绑定唤醒都会重新追踪来源，涵盖父侧稍后才接好的中转。
+func (s *slot) waitArrival(ctx context.Context, unopened map[*slot]struct{}) (any, *slot, error) {
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		st, value, done := s.view()
-		if st != slotPending {
+		source, st, value, done := s.view(nil)
+		_, abandoned := unopened[source]
+		if st != slotPending || abandoned {
 			if err := ctx.Err(); err != nil { // 快照与入口检查之间被取消
-				return nil, err
+				return nil, nil, err
+			}
+			if st == slotPending {
+				return nil, source, nil
 			}
 			if st == slotSkipped {
-				return nil, ErrSkipped
+				return nil, nil, ErrSkipped
 			}
-			return value, nil
+			return value, nil, nil
 		}
 		select {
 		case <-done:
 			// 可能只确定了真实来源，尚未到达；重新解析绑定链，不能返回 pending。
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, nil, ctx.Err()
 		}
 	}
 }
@@ -207,6 +221,9 @@ type writeSet struct {
 
 	mu     sync.Mutex
 	staged map[string]*stagedWrite
+	// 由同一条完整挂载链顺序登记和读取。确认后，已有别名从同一个实际槽收到跳过。
+	unopenedSubSources map[*slot]struct{}
+	skipTargets        map[string]*slot
 }
 
 // stagedWrite 是暂存里的一条：键 + 那条槽（就绪或跳过）。
@@ -308,22 +325,24 @@ func (ws *writeSet) commit(e *Execution) error {
 		if st == slotPending {
 			continue
 		}
-		var err error
-		switch {
-		case ws.outer != nil && st == slotSkipped:
-			err = ws.outer.slotOf(en.ref).resolveSkip()
-		case ws.outer != nil:
-			err = ws.outer.slotOf(en.ref).resolveValue(v)
-		case st == slotSkipped:
-			err = e.slotOf(en.ref).resolveSkip()
-		default:
-			err = e.slotOf(en.ref).resolveValue(v)
+		var target *slot
+		if ws.outer != nil {
+			target = ws.outer.slotOf(en.ref)
+		} else {
+			target = ws.executionTarget(e, en.ref)
 		}
-		if err != nil {
+		if err := target.resolve(st, v); err != nil {
 			return fmt.Errorf("pulse: committing attempt output %s failed: %w", en.ref, err)
 		}
 	}
 	return nil
+}
+
+func (ws *writeSet) executionTarget(e *Execution, ref keyRef) *slot {
+	if target := ws.skipTargets[ref.name]; target != nil {
+		return target
+	}
+	return e.slotOf(ref)
 }
 
 // checkCommitTarget 判这一条交出去会不会撞上「已经以另一个状态到达」。
@@ -340,7 +359,7 @@ func checkCommitTarget(e *Execution, ws *writeSet, ref keyRef, st slotState) err
 			return nil // 外层没写过这条：这一次就是首写
 		}
 	} else {
-		s = e.slotOf(ref)
+		s = ws.executionTarget(e, ref)
 	}
 	s.mu.Lock()
 	err := s.checkResolveLocked(st)

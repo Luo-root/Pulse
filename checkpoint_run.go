@@ -372,18 +372,8 @@ func (e *Execution) finishCheckpointChain(n *Node, rc *RunCtx, ws *writeSet, roo
 		return err // 可靠失败或执行中断不再尝试新的确认。
 	}
 	if normal && n.sub {
-		for _, ref := range n.provides {
-			if !isManagedStreamType(ref.typ) {
-				continue
-			}
-			output := rc.readTarget(ref)
-			if output.isBound() {
-				// 挂载切面处理子图失败后，别名可能仍在等待上游。先等实际
-				// 状态到达，再锁流终结操作门并准备可靠输出。
-				if _, werr := output.wait(rc.ctx); werr != nil && werr != ErrSkipped {
-					return werr
-				}
-			}
+		if werr := e.settleCheckpointSubStreams(n, rc, ws); werr != nil {
+			return werr
 		}
 	}
 	finishRC := rc
@@ -481,6 +471,54 @@ func (e *Execution) finishCheckpointChain(n *Node, rc *RunCtx, ws *writeSet, roo
 	installCheckpointStreamFinishes(rc, nil)
 	*confirmed = reason
 	return err
+}
+
+// 子图已经会合，出口沿内部绑定遇到的未到达槽再无生产者。到 In 的父槽就停止，
+// 只登记本子树有权发布的来源。经父侧绕回的出口最终也会追到这里的某个来源。
+func (ws *writeSet) collectUnopenedSubSources(outputs []liveSubOutput, bound map[keyRef]*slot) {
+	external := make(map[*slot]struct{}, len(bound))
+	for _, source := range bound {
+		external[source] = struct{}{}
+	}
+	for _, output := range outputs {
+		source, state, _, _ := output.child.view(external)
+		if source == nil || state != slotPending {
+			continue
+		}
+		if ws.unopenedSubSources == nil {
+			ws.unopenedSubSources = make(map[*slot]struct{})
+		}
+		ws.unopenedSubSources[source] = struct{}{}
+	}
+}
+
+// 父切面正常返回后，实时流先等实际来源。已会合子树的空槽可以先暂存跳过，
+// 直到完整链经 Commit 确认才在原槽发布，以免同批别名互相等待。
+func (e *Execution) settleCheckpointSubStreams(n *Node, rc *RunCtx, ws *writeSet) error {
+	for _, ref := range n.provides {
+		if !isManagedStreamType(ref.typ) {
+			continue
+		}
+		output := rc.readTarget(ref)
+		if !output.isBound() {
+			continue
+		}
+		_, source, err := output.waitArrival(rc.ctx, ws.unopenedSubSources)
+		if err != nil && err != ErrSkipped {
+			return err
+		}
+		if source == nil {
+			continue
+		}
+		if err := ws.slotOf(ref).resolveSkip(); err != nil {
+			return e.stopCheckpoint("stage child stream skip", fmt.Errorf("pulse: stream output %s: %w", ref, err))
+		}
+		if ws.skipTargets == nil {
+			ws.skipTargets = make(map[string]*slot)
+		}
+		ws.skipTargets[ref.name] = source
+	}
+	return nil
 }
 
 func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) (bool, error) {
