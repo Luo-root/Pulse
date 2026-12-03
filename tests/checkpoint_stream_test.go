@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	p "github.com/Luo-root/pulse"
 )
@@ -374,4 +376,219 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 	} else if opens.Load() != 1 || mountOutput.State != p.SlotStateReady || mountOutput.Stream == nil || mountOutput.Stream.ID.Key != source.Name() {
 		t.Fatalf("opens=%d mount output=%+v, want the real source descriptor", opens.Load(), mountOutput)
 	}
+}
+
+func TestCheckpointSubUnopenedStream(t *testing.T) {
+	for _, mode := range []string{"direct", "nested", "commit-fails", "unhandled"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				testCheckpointSubUnopenedStream(t, mode)
+			})
+		})
+	}
+}
+
+func testCheckpointSubUnopenedStream(t *testing.T, mode string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	root := managedPublicGraph(t, "root")
+	child := managedPublicGraph(t, "child")
+	inside, outside := p.NewKey[p.Stream[int]]("inside"), p.NewKey[p.Stream[int]]("outside")
+	business := errors.New("failed before opening stream")
+	source := p.NewNode("source", "", nil, p.Provides(inside), func(*p.RunCtx) error { return business })
+	managedPublicOK(t, child.DeclareOutput(p.NewPort(inside)))
+	if mode == "nested" {
+		leaf := managedPublicGraph(t, "leaf")
+		managedPublicOK(t, leaf.Add(source))
+		managedPublicOK(t, leaf.DeclareOutput(p.NewPort(inside)))
+		managedPublicOK(t, p.Sub(child, "relay", "", []p.SubBind{p.Out(inside, inside)}, leaf))
+	} else {
+		managedPublicOK(t, child.Add(source))
+	}
+	managedPublicOK(t, root.DeclareOutput(p.NewPort(outside)))
+	catch := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+		err := next(rc)
+		if mode != "unhandled" && errors.Is(err, business) {
+			return nil
+		}
+		return err
+	}
+	managedPublicOK(t, p.Sub(root, "mount", "", []p.SubBind{p.Out(inside, outside)}, child, catch))
+
+	committing, confirm := make(chan p.CheckpointCommit, 1), make(chan error, 1)
+	storeErr := errors.New("commit failed")
+	hooks := publicCheckpointStreamHooks()
+	hooks.Commit = func(ctx context.Context, req p.CheckpointCommit) error {
+		if req.Node.NodeID != "mount" {
+			return fmt.Errorf("unexpected commit for %s", req.Node.NodeID)
+		}
+		committing <- req
+		select {
+		case err := <-confirm:
+			return err
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	sub, err := p.SubscribeStream(e, outside)
+	managedPublicOK(t, err)
+	managedPublicOK(t, e.Start())
+	received := make(chan error, 1)
+	go func() {
+		_, err := sub.Receive(ctx)
+		received <- err
+	}()
+	if mode == "unhandled" {
+		if err := e.Wait(); !errors.Is(err, business) || len(committing) != 0 || e.Snapshot().Nodes[0].Outputs[0].State != p.SlotStatePending {
+			t.Fatalf("unhandled child failure committed or published: Wait=%v commits=%d", err, len(committing))
+		}
+		<-received
+		return
+	}
+
+	synctest.Wait()
+	select {
+	case req := <-committing:
+		if len(req.Node.Outputs) != 1 || req.Node.Outputs[0].Key.Name != outside.Name() ||
+			req.Node.Outputs[0].State != p.SlotStateSkipped || req.Node.Outputs[0].Stream != nil || len(req.Streams) != 0 {
+			t.Fatalf("mount checkpoint = %+v, want one skipped outlet without a stream", req)
+		}
+	default:
+		t.Fatal("mount did not commit the unopened outlet after the child stopped")
+	}
+	select {
+	case err := <-received:
+		t.Fatalf("Receive returned %v before checkpoint confirmation", err)
+	default:
+	}
+	if got := e.Snapshot().Nodes[0].Outputs[0].State; got != p.SlotStatePending {
+		t.Fatalf("outlet = %s before checkpoint confirmation, want pending", got)
+	}
+
+	if mode == "commit-fails" {
+		confirm <- storeErr
+		if err := e.Wait(); !errors.Is(err, storeErr) || e.Snapshot().Nodes[0].Outputs[0].State != p.SlotStatePending {
+			t.Fatalf("failed store commit published the outlet: Wait=%v", err)
+		}
+		if err := <-received; err == nil || errors.Is(err, p.ErrSkipped) {
+			t.Fatalf("failed store commit exposed a skip: Receive=%v", err)
+		}
+		return
+	}
+	confirm <- nil
+	if err := <-received; !errors.Is(err, p.ErrSkipped) {
+		t.Fatalf("Receive=%v, want ErrSkipped", err)
+	}
+	managedPublicOK(t, e.Wait())
+	if _, state, err := p.ReadOutput(e, outside); err != nil || state != p.SlotStateSkipped {
+		t.Fatalf("ReadOutput state=%s err=%v, want skipped", state, err)
+	}
+}
+
+func TestCheckpointSubUnopenedStreamThroughLateRelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		root := managedPublicGraph(t, "root")
+		child := managedPublicGraph(t, "child")
+		relay := managedPublicGraph(t, "relay")
+		inside := p.NewKey[p.Stream[int]]("inside")
+		outside := p.NewKey[p.Stream[int]]("outside")
+		feed := p.NewKey[p.Stream[int]]("feed")
+		inlet := p.NewKey[p.Stream[int]]("inlet")
+		port := p.NewKey[p.Stream[int]]("port")
+		result := p.NewKey[p.Stream[int]]("result")
+		business := errors.New("failed before opening stream")
+		managedPublicOK(t, child.Add(p.NewNode("source", "", nil, p.Provides(inside), func(*p.RunCtx) error { return business })))
+		managedPublicOK(t, child.DeclareInput(p.NewPort(inlet)))
+		managedPublicOK(t, child.DeclareOutput(p.NewPort(inside), p.NewPort(inlet)))
+		managedPublicOK(t, relay.DeclareInput(p.NewPort(port)))
+		managedPublicOK(t, relay.DeclareOutput(p.NewPort(port)))
+		managedPublicOK(t, root.DeclareOutput(p.NewPort(result)))
+		managedPublicOK(t, p.Sub(root, "relay", "", []p.SubBind{p.In(outside, port), p.Out(port, feed)}, relay))
+		managedPublicOK(t, p.Sub(root, "mount", "", []p.SubBind{p.Out(inside, outside), p.In(feed, inlet), p.Out(inlet, result)}, child,
+			func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+				if err := next(rc); !errors.Is(err, business) {
+					return err
+				}
+				return nil
+			}))
+
+		startRelay := make(chan struct{})
+		committing, confirm := make(chan p.CheckpointCommit, 1), make(chan struct{})
+		hooks := publicCheckpointStreamHooks()
+		hooks.OpenChild = func(ctx context.Context, req p.CheckpointChild) ([]p.NodeCheckpoint, error) {
+			if req.NodeID == "relay" {
+				select {
+				case <-startRelay:
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				}
+			}
+			return nil, nil
+		}
+		hooks.Commit = func(ctx context.Context, req p.CheckpointCommit) error {
+			if req.Node.NodeID != "mount" {
+				return nil
+			}
+			committing <- req
+			select {
+			case <-confirm:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+		managedPublicOK(t, err)
+		defer e.Cancel()
+		sub, err := p.SubscribeStream(e, result)
+		managedPublicOK(t, err)
+		managedPublicOK(t, e.Start())
+		received := make(chan error, 1)
+		go func() {
+			_, err := sub.Receive(ctx)
+			received <- err
+		}()
+
+		// 先让挂载收尾等在尚未接线的 feed 上，再安装经父图绕回的别名。
+		synctest.Wait()
+		select {
+		case req := <-committing:
+			t.Fatalf("mount committed before the relay was bound: %+v", req)
+		default:
+		}
+		close(startRelay)
+		synctest.Wait()
+		select {
+		case req := <-committing:
+			if len(req.Node.Outputs) != 2 || len(req.Streams) != 0 {
+				t.Fatalf("mount checkpoint = %+v, want two skipped outlets without a stream", req)
+			}
+			for _, output := range req.Node.Outputs {
+				if output.State != p.SlotStateSkipped || output.Stream != nil {
+					t.Fatalf("mount output = %+v, want skipped without a stream", output)
+				}
+			}
+		default:
+			t.Fatal("mount is waiting for a source it must publish itself")
+		}
+		select {
+		case err := <-received:
+			t.Fatalf("Receive returned %v before checkpoint confirmation", err)
+		default:
+		}
+		close(confirm)
+		if err := <-received; !errors.Is(err, p.ErrSkipped) {
+			t.Fatalf("Receive=%v, want ErrSkipped", err)
+		}
+		managedPublicOK(t, e.Wait())
+		if _, state, err := p.ReadOutput(e, result); err != nil || state != p.SlotStateSkipped {
+			t.Fatalf("ReadOutput state=%s err=%v, want skipped", state, err)
+		}
+	})
 }

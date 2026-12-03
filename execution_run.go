@@ -370,6 +370,9 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		return err
 	}
 	if err := sub.Wait(); err != nil {
+		if rc.checkpointWrites != nil && len(outputs) != 0 {
+			rc.checkpointWrites.collectUnopenedSubSources(outputs, bound)
+		}
 		return err
 	}
 
