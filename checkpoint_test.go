@@ -117,7 +117,7 @@ func TestCheckpointScopeFailureReturnsToParentChain(t *testing.T) {
 }
 
 func TestCheckpointScopeFailureRejectsMisuse(t *testing.T) {
-	for _, shape := range []string{"wrong", "empty", "nil", "wrapped", "joined", "records", "panic", "other-hook"} {
+	for _, shape := range []string{"wrong", "empty", "nil", "wrapped", "joined", "records", "panic", "other-hook", "nested-wrong", "nested-wrapped", "nested-records"} {
 		t.Run(shape, func(t *testing.T) {
 			ctx := checkpointTestContext(t)
 			child := mustNew(t, ctx, "scope-misuse-child")
@@ -151,6 +151,13 @@ func TestCheckpointScopeFailureRejectsMisuse(t *testing.T) {
 					return []NodeCheckpoint{{NodeID: "body", Reason: NodeCompleted}}, failure
 				case "panic":
 					panic(failure)
+				case "nested-wrong":
+					req.Attempt = "another-scope"
+					return nil, req.ScopeFailureWithNestedPassThrough()
+				case "nested-wrapped":
+					return nil, fmt.Errorf("backend: %w", req.ScopeFailureWithNestedPassThrough())
+				case "nested-records":
+					return []NodeCheckpoint{{NodeID: "body", Reason: NodeCompleted}}, req.ScopeFailureWithNestedPassThrough()
 				}
 				return nil, failure
 			}
@@ -632,7 +639,8 @@ func TestCheckpointHookCancellationDomains(t *testing.T) {
 							return err
 						}
 						defer sub.Cancel()
-						return rc.prepareChildCheckpoint(sub)
+						_, err = rc.prepareChildCheckpoint(sub)
+						return err
 					case "commit", "finish stream":
 						var cause error
 						if operation == "finish stream" {

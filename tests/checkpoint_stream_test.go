@@ -173,16 +173,70 @@ func TestCheckpointManagedIORejectsOrdinaryRetryFrame(t *testing.T) {
 }
 
 func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		confirmedFailure bool
+		skipSource       bool
+		relay            string
+	}{
+		{name: "child-fails"},
+		{name: "confirmed-failure", confirmedFailure: true},
+		{name: "confirmed-failure-with-skipped-source", confirmedFailure: true, skipSource: true},
+		{name: "nested-confirmed-failure", confirmedFailure: true, relay: "plain"},
+		{name: "nested-with-skipped-source", confirmedFailure: true, skipSource: true, relay: "plain"},
+		{name: "nested-with-node-aspect", confirmedFailure: true, skipSource: true, relay: "node-aspect"},
+		{name: "nested-with-inherited-aspect", confirmedFailure: true, skipSource: true, relay: "inherited-aspect"},
+		{name: "nested-with-legacy-hook", confirmedFailure: true, skipSource: true, relay: "legacy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testCheckpointSubLiveOutputSource(t, tc.confirmedFailure, tc.skipSource, tc.relay)
+		})
+	}
+}
+
+func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSource bool, relay string) {
+	t.Helper()
 	root := managedPublicGraph(t, "root")
 	child := managedPublicGraph(t, "child")
 	source := p.NewKey[p.Stream[int]]("source")
 	port := p.NewKey[p.Stream[int]]("port")
 	out := p.NewKey[p.Stream[int]]("out")
+	childOutput := p.NewKey[p.Stream[int]]("child-output")
 	managedPublicOK(t, child.DeclareInput(p.NewPort(port)))
-	managedPublicOK(t, child.DeclareOutput(p.NewPort(port)))
+	childOut := port
+	transparent := relay == "" || relay == "plain"
+	if relay != "" {
+		// 同一份定义在不同位置中转，两次各自重命名入口和出口。
+		passthrough := managedPublicGraph(t, "passthrough")
+		inner := p.NewKey[p.Stream[int]]("inside")
+		between := p.NewKey[p.Stream[int]]("between")
+		childOut = p.NewKey[p.Stream[int]]("relayed")
+		managedPublicOK(t, passthrough.DeclareInput(p.NewPort(inner)))
+		managedPublicOK(t, passthrough.DeclareOutput(p.NewPort(inner)))
+		var aspects []p.Aspect
+		if relay == "node-aspect" {
+			aspects = append(aspects, func(rc *p.RunCtx, _ func(*p.RunCtx) error) error {
+				return p.Skip(rc, childOut)
+			})
+		}
+		managedPublicOK(t, p.Sub(child, "first", "", []p.SubBind{p.In(port, inner), p.Out(inner, between)}, passthrough))
+		managedPublicOK(t, p.Sub(child, "second", "", []p.SubBind{p.In(between, inner), p.Out(inner, childOut)}, passthrough, aspects...))
+	}
+	managedPublicOK(t, child.DeclareOutput(p.NewPort(childOut)))
 	managedPublicOK(t, root.DeclareOutput(p.NewPort(out)))
+	binds := []p.SubBind{p.In(source, port), p.Out(childOut, out)}
+	provides := p.Provides[p.Stream[int]]()
+	if confirmedFailure {
+		// 已确认失败时子图不启动，只有透传出口有父侧来源。
+		managedPublicOK(t, child.DeclareOutput(p.NewPort(childOutput)))
+		managedPublicOK(t, root.DeclareOutput(p.NewPort(childOutput)))
+		binds = append(binds, p.Out(childOutput, childOutput))
+		provides = p.Provides(childOutput)
+	}
 	childErr := errors.New("optional child failed")
-	managedPublicOK(t, child.Add(p.NewNode("optional", "", nil, nil, func(*p.RunCtx) error {
+	childRuns := 0
+	managedPublicOK(t, child.Add(p.NewNode("optional", "", nil, provides, func(*p.RunCtx) error {
+		childRuns++
 		return childErr
 	})))
 
@@ -193,6 +247,9 @@ func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
 		case <-rc.Context().Done():
 			return rc.Context().Err()
 		}
+		if skipSource {
+			return p.Skip(rc, source)
+		}
 		writer, err := p.OpenStream(rc, source, p.WithStreamSource("source", true))
 		if err != nil {
 			return err
@@ -200,8 +257,19 @@ func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
 		return writer.Send(42)
 	})))
 	recoverChild := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
-		if err := next(rc); err != childErr {
+		err := next(rc)
+		if confirmedFailure {
+			if _, ok := err.(*p.CheckpointScopeFailure); !ok {
+				return fmt.Errorf("mount returned %v, want confirmed child failure", err)
+			}
+		} else if err != childErr {
 			return err
+		}
+		if !transparent {
+			// 先在待到达的出口上验证未绑定，再放行真实来源的 Skip。
+			skipErr := p.Skip(rc, out)
+			close(release)
+			return skipErr
 		}
 		// 上游仍未打开，挂载切面也不能另开端点或将已绑定的出口写成 skipped。
 		_, openErr := p.OpenStream(rc, out, p.WithStreamSource("alias", true))
@@ -215,39 +283,95 @@ func TestCheckpointSubRecoveryKeepsLiveOutputSource(t *testing.T) {
 		}
 		return nil
 	}
-	managedPublicOK(t, p.Sub(root, "mount", "", []p.SubBind{p.In(source, port), p.Out(port, out)}, child, recoverChild))
+	managedPublicOK(t, p.Sub(root, "mount", "", binds, child, recoverChild))
 	hooks := publicCheckpointStreamHooks()
+	if confirmedFailure {
+		hooks.OpenChild = func(_ context.Context, req p.CheckpointChild) ([]p.NodeCheckpoint, error) {
+			if req.Site.Path != "mount" {
+				return nil, fmt.Errorf("unexpected checkpoint open for %s", req.Site.Path)
+			}
+			if relay != "" && relay != "legacy" {
+				return nil, req.ScopeFailureWithNestedPassThrough()
+			}
+			return nil, &p.CheckpointScopeFailure{Scope: req.Attempt}
+		}
+	}
 	var opens atomic.Int32
 	open := hooks.StreamHooks.Open
 	hooks.StreamHooks.Open = func(ctx context.Context, req p.CheckpointStreamOpen) (p.CheckpointStreamRecord, error) {
 		opens.Add(1)
 		return open(ctx, req)
 	}
-	var mountOutput p.CheckpointOutput
+	var mountOutput, mountChildOutput p.CheckpointOutput
 	hooks.Commit = func(_ context.Context, commit p.CheckpointCommit) error {
 		if commit.Node.NodeID == "mount" {
-			mountOutput = commit.Node.Outputs[0]
+			for _, output := range commit.Node.Outputs {
+				switch output.Key.Name {
+				case out.Name():
+					mountOutput = output
+				case childOutput.Name():
+					mountChildOutput = output
+				}
+			}
 		}
 		return nil
 	}
 	ctx := managedPublicContext(t)
-	e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+	opts := []p.ExecOption{p.WithExecCheckpoint("root", hooks)}
+	if relay == "inherited-aspect" {
+		opts = append(opts, p.WithExecAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+			if rc.NodeID() == "second" {
+				return p.Skip(rc, childOut)
+			}
+			return next(rc)
+		}))
+	}
+	e, err := root.NewExecution(ctx, p.Inputs{}, opts...)
 	managedPublicOK(t, err)
 	defer e.Cancel()
 	sub, err := p.SubscribeStream(e, out)
 	managedPublicOK(t, err)
+	var childSub *p.StreamSubscription[int]
+	if confirmedFailure {
+		childSub, err = p.SubscribeStream(e, childOutput)
+		managedPublicOK(t, err)
+	}
 	managedPublicOK(t, e.Start())
 	delivery, err := sub.Receive(ctx)
-	if err != nil {
-		e.Cancel()
-		t.Fatalf("Receive: %v; Wait: %v", err, e.Wait())
+	if skipSource {
+		if !errors.Is(err, p.ErrSkipped) {
+			e.Cancel()
+			t.Fatalf("Receive: %v, want ErrSkipped. Wait: %v", err, e.Wait())
+		}
+	} else {
+		if err != nil || delivery.Value != 42 {
+			e.Cancel()
+			t.Fatalf("Receive: (%d, %v), want 42 from the real source. Wait: %v", delivery.Value, err, e.Wait())
+		}
+		managedPublicOK(t, delivery.Ack())
 	}
-	if delivery.Value != 42 {
-		t.Fatalf("got %d, want 42 from the real source", delivery.Value)
+	if childSub != nil {
+		if _, err := childSub.Receive(ctx); !errors.Is(err, p.ErrSkipped) {
+			e.Cancel()
+			t.Fatalf("child-owned output: %v, want ErrSkipped. Wait: %v", err, e.Wait())
+		}
 	}
-	managedPublicOK(t, delivery.Ack())
 	managedPublicOK(t, e.Wait())
-	if opens.Load() != 1 || mountOutput.Stream == nil || mountOutput.Stream.ID.Key != source.Name() {
+	if confirmedFailure && (mountChildOutput.State != p.SlotStateSkipped || mountChildOutput.Stream != nil) {
+		t.Fatalf("child-owned output = %+v, want skipped with no stream", mountChildOutput)
+	}
+	wantChildRuns := 1
+	if confirmedFailure {
+		wantChildRuns = 0
+	}
+	if childRuns != wantChildRuns {
+		t.Fatalf("child ran %d times, want %d", childRuns, wantChildRuns)
+	}
+	if skipSource {
+		if opens.Load() != 0 || mountOutput.State != p.SlotStateSkipped || mountOutput.Stream != nil {
+			t.Fatalf("opens=%d mount output=%+v, want the skipped source", opens.Load(), mountOutput)
+		}
+	} else if opens.Load() != 1 || mountOutput.State != p.SlotStateReady || mountOutput.Stream == nil || mountOutput.Stream.ID.Key != source.Name() {
 		t.Fatalf("opens=%d mount output=%+v, want the real source descriptor", opens.Load(), mountOutput)
 	}
 }

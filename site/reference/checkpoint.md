@@ -47,7 +47,9 @@ type CheckpointHooks struct {
 
 四个钩子必须全部提供，并使用非空根 scope。它们在引擎锁外同步调用，可以并发，必须线程安全。OpenAttempt 返回持久 Scope、Index 与 Exhausted，active 完整节点根 attempt 还可带下文的 Values 子集；FailAttempt 先确认真实失败，才允许下一次尝试；OpenChild 核对实际子图及输入并返回该作用域的恢复成果；Commit 确认完整节点链成果。
 
-OpenChild 有一个严格的业务结果信号：桥在完整校验历史、可靠确认 scope 内已存在最终业务失败后，可直接返回 `*CheckpointScopeFailure{Scope: request.Attempt}`，且不返回成果。Core 在安装恢复计划之前将它交给父完整链，父 Retry 可按剩余预算推进，父切面也可接住它；不重新运行已确认别名或重开失败流。只有非 nil、非空且精确匹配请求的直接信号被接受；包装、错 scope、同时返回成果或其他钩子使用该类型仍是可靠失败。根 scope 由集成层在解码、恢复事件与 Start 之前返回相同业务失败；这时执行尚未启动，不应伪造完成状态。恢复不还原原业务错误文本或身份。
+桥在完整校验历史、可靠确认作用域的最终业务失败后，从 `OpenChild` 直接返回 `&pulse.CheckpointScopeFailure{Scope: request.Attempt}` 或 `request.ScopeFailureWithNestedPassThrough()` 生成的信号，同时返回空成果。Core 在安装恢复计划前把 `*CheckpointScopeFailure` 交给父完整链，父 Retry 可按剩余预算推进，父切面也可接住它。信号须匹配本次非空 Attempt。包装、错 Scope、同时返回成果或从其他钩子返回这些信号均属于可靠失败。集成层在根作用域的解码、恢复事件与 Start 前返回已确认失败。恢复不还原原业务错误文本或身份。
+
+挂载切面接住该失败并正常返回时，直接透传的实时流仍随父侧来源到达。集成层若能在内层挂载尚未创建持久作用域时校验并读取流引用，可用 `ScopeFailureWithNestedPassThrough()` 启用嵌套透传。每个中间挂载都须没有生效的切面，且 `In` / `Out` 接线须回到本次已绑定的父侧来源。挂载成果按来源保存流描述符或跳过状态。
 
 跨更深层 Sub 的已确认流别名还可恢复来源的已确认 failed descriptor，但只能建立不含消息、不会调用 Open 的本地只读失败端点；接收传播业务失败，不返回成功 EOF，不允许生产或确认。只有 Sub 别名可携带这种失败引用，普通来源节点不能以 failed descriptor 冒充成功成果；canceled 引用仍不作为已确认业务失败接受。集成层必须先核对历史身份、来源根 failed 和有效祖先，不得为了恢复放宽 Open/Send/Ack。
 

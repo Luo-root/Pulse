@@ -339,7 +339,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 	defer sub.Cancel()
 	rc.exec.recordChild(rc.node, sub)
 
-	// 先验整批输出可绑定。只有 child.Start 确认能运行后才发布别名。
+	// 预检整批实时输出。正常启动路径在子执行通过启动校验后发布绑定。
 	var outputs []liveSubOutput
 	for _, b := range binds {
 		if b.intoChild() || !isLiveStreamType(b.child.typ) {
@@ -351,12 +351,17 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		if rc.writes != nil && rc.writes.peek(b.parent) != nil {
 			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, ErrConflict)
 		}
-		outputs = append(outputs, liveSubOutput{b.parent.name, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
+		outputs = append(outputs, liveSubOutput{b.parent.name, b.child, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
 	}
 	if err := bindLiveSubOutputs(id, outputs, false); err != nil {
 		return err
 	}
-	if err := rc.prepareChildCheckpoint(sub); err != nil {
+	if nested, err := rc.prepareChildCheckpoint(sub); err != nil {
+		if _, confirmed := err.(*CheckpointScopeFailure); confirmed {
+			if bindErr := sub.bindCheckpointPassThrough(id, outputs, nested); bindErr != nil {
+				return bindErr
+			}
+		}
 		return err
 	}
 
@@ -374,6 +379,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 
 type liveSubOutput struct {
 	name          string
+	port          keyRef
 	parent, child *slot
 }
 
