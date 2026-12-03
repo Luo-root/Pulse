@@ -483,9 +483,9 @@ func (e *Execution) finishCheckpointChain(n *Node, rc *RunCtx, ws *writeSet, roo
 	return err
 }
 
-func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) error {
+func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) (bool, error) {
 	if rc.exec.checkpoint == nil {
-		return nil
+		return false, nil
 	}
 	c := *rc.exec.checkpoint
 	c.scope = rc.checkpointAttempt.Scope
@@ -501,7 +501,7 @@ func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) error {
 				}
 				output := checkpointOutput(ref, state, entry.value)
 				if err := checkCheckpointOutput(output); err != nil {
-					return rc.exec.stopCheckpoint("child fixed input", err)
+					return false, rc.exec.stopCheckpoint("child fixed input", err)
 				}
 				request.Inputs = append(request.Inputs, output)
 			}
@@ -516,27 +516,99 @@ func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) error {
 	sort.Slice(request.Inputs, func(i, j int) bool { return request.Inputs[i].Key.Name < request.Inputs[j].Key.Name })
 	var records []NodeCheckpoint
 	var scopeFailure *CheckpointScopeFailure
+	var nestedPassThrough bool
 	if err := rc.exec.callCheckpoint(rc.ctx, rc.controlCtx, "open child", func(ctx context.Context) error {
 		var err error
 		records, err = c.hooks.OpenChild(ctx, request)
-		// 只有本次请求的精确信号表示已确认业务失败；普通/包装错误与
-		// panic 仍由 callCheckpoint 锁存为可靠故障，不能让 Retry 吞掉。
-		if failure, ok := err.(*CheckpointScopeFailure); ok && failure != nil &&
-			failure.Scope != "" && failure.Scope == request.Attempt && len(records) == 0 {
+		// 只接受本次请求的精确信号。包装错误与 panic 仍锁存为可靠故障。
+		var failure *CheckpointScopeFailure
+		switch signal := err.(type) {
+		case *CheckpointScopeFailure:
+			failure = signal
+		case *checkpointNestedPassThroughFailure:
+			if signal != nil {
+				failure = &signal.CheckpointScopeFailure
+				nestedPassThrough = true
+			}
+		}
+		if failure != nil && failure.Scope != "" && failure.Scope == request.Attempt && len(records) == 0 {
 			scopeFailure = failure
 			return nil
 		}
 		return err
 	}); err != nil {
-		return err
+		return false, err
 	}
 	if scopeFailure != nil {
-		return scopeFailure // 父完整链作业务决策；不安装或运行这张已失败子图。
+		return nestedPassThrough, scopeFailure // 父完整链作业务决策；不安装或运行这张已失败子图。
 	}
 	if err := sub.RestoreNodes(records); err != nil {
-		return rc.exec.stopCheckpoint("restore child", err)
+		return false, rc.exec.stopCheckpoint("restore child", err)
 	}
-	return nil
+	return false, nil
+}
+
+// 子执行不会启动。直接 In 已接好；嵌套出口只沿无切面的中间挂载回溯到本次真实的 In 槽。
+func (e *Execution) bindCheckpointPassThrough(id string, outputs []liveSubOutput, nested bool) error {
+	var root *streamSite
+	var incoming map[*streamKey]*streamKey
+	var path []*streamKey
+	bound := outputs[:0]
+	for _, output := range outputs {
+		if !output.child.isBound() {
+			if !nested || len(e.aspects) != 0 {
+				continue // 这一层的任意切面都可能接管中间挂载的输出。
+			}
+			if root == nil {
+				// 根执行已完成整树校验并封口，复用同一份只读接线声明。
+				tree := streamTree{}
+				root = tree.collectValidation(e.graph.validationDefinition, "", &streamPool{}, nil, false)
+				incoming = tree.checkpointPassThroughBindings()
+			}
+			key := root.keys[output.port.name]
+			// 有向边已经过生命周期环校验。记下终点，多个出口共用的中转段只展开一次。
+			path = path[:0]
+			for upstream := incoming[key]; upstream != nil; upstream = incoming[key] {
+				path = append(path, key)
+				key = upstream
+			}
+			for _, alias := range path {
+				incoming[alias] = key
+			}
+			if key == nil || key.site != root {
+				continue
+			}
+			source := e.slotOf(key.ref)
+			if !source.isBound() {
+				continue
+			}
+			output.child = source
+		}
+		bound = append(bound, output)
+	}
+	return bindLiveSubOutputs(id, bound, true)
+}
+
+// 反向记录 In 和 Out 的来源。校验中的无向别名组也包含可能被切面改写的出口。
+func (t *streamTree) checkpointPassThroughBindings() map[*streamKey]*streamKey {
+	incoming := make(map[*streamKey]*streamKey)
+	for _, mount := range t.nodes {
+		if mount.child == nil || mount.site.hasAspects || len(mount.def.aspects) != 0 {
+			continue
+		}
+		for _, b := range mount.def.binds {
+			if b.fix != nil || !isLiveStreamType(b.child.typ) {
+				continue
+			}
+			parent, child := mount.site.keys[b.parent.name], mount.child.keys[b.child.name]
+			if b.in {
+				incoming[child] = parent
+			} else {
+				incoming[parent] = child
+			}
+		}
+	}
+	return incoming
 }
 
 // retryCheckpoint 使用 Store 的活跃游标，不按本次调用循环的次数重建历史身份。

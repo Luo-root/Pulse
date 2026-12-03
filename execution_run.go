@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 	"sync"
 	"sync/atomic"
 )
@@ -352,18 +351,14 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		if rc.writes != nil && rc.writes.peek(b.parent) != nil {
 			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, ErrConflict)
 		}
-		outputs = append(outputs, liveSubOutput{b.parent.name, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
+		outputs = append(outputs, liveSubOutput{b.parent.name, b.child, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
 	}
 	if err := bindLiveSubOutputs(id, outputs, false); err != nil {
 		return err
 	}
-	if err := rc.prepareChildCheckpoint(sub); err != nil {
+	if nested, err := rc.prepareChildCheckpoint(sub); err != nil {
 		if _, confirmed := err.(*CheckpointScopeFailure); confirmed {
-			// 子执行不会启动。已经由 In 绑定的子槽仍可透传父侧来源。
-			outputs = slices.DeleteFunc(outputs, func(output liveSubOutput) bool {
-				return !output.child.isBound()
-			})
-			if bindErr := bindLiveSubOutputs(id, outputs, true); bindErr != nil {
+			if bindErr := sub.bindCheckpointPassThrough(id, outputs, nested); bindErr != nil {
 				return bindErr
 			}
 		}
@@ -384,6 +379,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 
 type liveSubOutput struct {
 	name          string
+	port          keyRef
 	parent, child *slot
 }
 

@@ -87,13 +87,23 @@ type CheckpointChild struct {
 	Bindings               []CheckpointBinding
 }
 
+// ScopeFailureWithNestedPassThrough 返回本次请求的已确认失败信号。只有能校验和读取
+// 尚未创建内层作用域的嵌套透传引用的集成层，才在 OpenChild 中直接返回此信号和空成果。
+// 父切面仍收到同一 Scope 的 *CheckpointScopeFailure。
+func (r CheckpointChild) ScopeFailureWithNestedPassThrough() error {
+	return &checkpointNestedPassThroughFailure{CheckpointScopeFailure{Scope: r.Attempt}}
+}
+
+type checkpointNestedPassThroughFailure struct{ CheckpointScopeFailure }
+
 // CheckpointScopeFailure 表示桥已完整校验并可靠确认某图作用域的最终业务失败。
 // 不携带原错误或成果，不表示存储故障，也不能用来重开失败来源或刷新预算。
 //
-// 只有 OpenChild 直接返回非 nil *CheckpointScopeFailure、Scope 精确匹配请求 Attempt
-// 且没有返回成果时，Core 才在安装恢复计划前把它交回父完整链，由父切面/Retry 决定后续。
-// 经 In 透传的实时流出口保留父侧来源，挂载切面接住失败并正常返回时，出口随该来源到达。
-// 包装、空/错 Scope、同时返回成果，或其他钩子返回本类型，均仍是可靠检查点失败。
+// OpenChild 直接返回本类型的非 nil 指针或 [CheckpointChild.ScopeFailureWithNestedPassThrough]
+// 生成的信号，Scope 精确匹配请求 Attempt 且成果为空时，Core 在安装恢复计划前把失败
+// 交回父完整链，由父切面/Retry 决定后续。直接经 In 透传的流仍随实际父侧来源到达。
+// 后一种信号也恢复经过无有效切面的中间挂载的透传出口。
+// 包装、空/错 Scope、同时返回成果，或其他钩子返回上述信号，均仍是可靠检查点失败。
 // 根作用域由集成层在恢复解码/事件/Start 前识别并返回；此时尚未启动执行。
 // 原业务错误文本不持久化，因此恢复失败不承诺还原原错误身份。
 type CheckpointScopeFailure struct {

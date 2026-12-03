@@ -68,9 +68,9 @@ Store/Codec/恢复钩子的错误或 panic 是 CheckpointError。即使错误链
 
 更深层 Sub 的已确认流别名可携带经过集成层完整核验的 failed 来源 descriptor：Core 只恢复不含消息、不调用 Open 的本地失败端点，接收传播业务失败；不能生产/确认，也不视作成功 EOF。仅 Sub 别名允许这一引用，来源节点的完整成功成果和 canceled 来源仍拒绝。集成层须验证来源根已 failed、祖先有效、历史身份一致，不能放宽 failed source 的 Open/Send/Ack。
 
-唯一的显式业务恢复信号是 OpenChild 直接返回非 nil `*CheckpointScopeFailure`：Scope 非空且匹配本次 Attempt、成果集合为空，桥已完整校验并可靠确认该 scope 内的最终业务失败。Core 不安装恢复计划，将它交给父完整链处理；不替父 Retry/切面确认结论，不复活 failed 流或重跑 confirmed 别名。包装、错 scope、同时返回成果或其他 hook 使用该类型仍是可靠失败。根作用域由集成层在解码/恢复事件/Start 前返回相同业务失败，此时执行未启动；原错误文本/身份不恢复。
+OpenChild 确认作用域的最终业务失败后，直接返回非 nil `*CheckpointScopeFailure` 或 `request.ScopeFailureWithNestedPassThrough()` 生成的信号。两者都须精确匹配本次非空 Attempt，且成果集合为空。Core 在安装恢复计划前将同一作用域的 `*CheckpointScopeFailure` 交给父 Retry 或切面处理。包装、错 scope、同时返回成果或其他钩子返回这些信号仍是可靠失败。根作用域由集成层在解码、恢复事件和 Start 前返回业务失败，原错误文本与身份无法恢复。
 
-子图未启动时，经 `In` / `Out` 透传的实时流依然有父侧来源。Core 在交回失败信号前，批量安装这些透传出口的绑定。若挂载切面接住失败并正常返回，挂载成果按实到来源保存就绪描述符或跳过状态。由子图内部节点提供的出口在此路径上按常规的未写输出规则收尾。
+子图未启动时，Core 在交回失败信号前恢复直接来自 `In` 绑定的实时流出口。支持嵌套透传的集成层使用 `ScopeFailureWithNestedPassThrough()`，表明它能在内层挂载没有持久作用域时校验并读取流引用。Core 沿已封口的接线回溯，仅当中间挂载均没有生效的切面且接线回到本次已绑定的入口时，才批量安装嵌套出口。挂载切面接住失败并正常返回后，挂载成果按实际来源保存就绪描述符或跳过状态。内部写端、固定输入及受中间切面控制的出口沿用未写输出规则。
 
 桥在任何可靠操作尚未开始、调用域已取消时可直接返回 CheckpointNotStarted；Core 仅在本次调用适用的业务域或控制域已取消时保持为中断。同一父取消传到两域没有先后保证。包装信号、两域仍健康或普通 context 错误仍可靠失败，Store 已被调用后的错误绝不能标为未开始。
 
