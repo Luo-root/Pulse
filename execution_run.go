@@ -67,6 +67,17 @@ type executionCancellation struct{ cause error }
 func (e *executionCancellation) Error() string { return e.cause.Error() }
 func (e *executionCancellation) Unwrap() error { return e.cause }
 
+// 宿主原因用于图终态诊断。父节点仍按原子图结果进行错误归因和重试决策。
+type executionCancelCause struct {
+	result, status, cause error
+}
+
+func (e *executionCancelCause) Error() string {
+	return fmt.Sprintf("%v: %v", e.result, e.cause)
+}
+
+func (e *executionCancelCause) Unwrap() []error { return []error{e.result, e.status, e.cause} }
+
 func isExecutionCancellation(err error) bool {
 	if err == nil {
 		return false
@@ -373,6 +384,9 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 	if err := sub.Wait(); err != nil {
 		if rc.checkpointWrites != nil && len(outputs) != 0 {
 			rc.checkpointWrites.collectUnopenedSubSources(outputs, bound)
+		}
+		if canceled, ok := err.(*executionCancelCause); ok {
+			return canceled.result
 		}
 		return err
 	}

@@ -540,6 +540,7 @@ func (e *Execution) streamInputSkips() map[string]bool {
 // 可靠模式优先返回此时已锁存的树级可靠首错（CheckpointError），归为 failed；
 // 否则保留首个节点错误或真实取消。各子执行在自己的收尾边界采用同一规则，
 // 已确定的终态不会被随后另一执行的失败改写。
+// 宿主取消的终态错误同时保留标准取消判据和宿主设置的自定义原因。
 //
 // 返回前发出一次 `Observer.OnGraphFinished`（reason 取运行终态，err 即本次
 // 返回值）——在**全部**节点终止之后，所以它晚于本轮的全部节点事件。
@@ -576,6 +577,13 @@ func (e *Execution) Wait() error {
 			e.errReason = NodeCompleted
 			if e.err != nil {
 				e.errReason = NodeCanceled
+			}
+		}
+		if e.errReason == NodeCanceled {
+			if status := e.ctx.Err(); status != nil {
+				if cause := context.Cause(e.ctx); cause != nil && cause != status {
+					e.err = &executionCancelCause{result: e.err, status: status, cause: cause}
+				}
 			}
 		}
 		e.done = true
