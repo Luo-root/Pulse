@@ -45,7 +45,7 @@ func (w *streamWaitGraph) sendWait(from, to int, reason string) {
 	w.sends = append(w.sends, streamWaitEdge{from: from, to: to, reason: reason})
 }
 
-func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings map[string][]error) {
+func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
 	// 含 Sub 的层由这份展开图核真实依赖；普通简单图仍走既有 DAG 判据。
 	expanded := make(map[string]bool)
 	for _, n := range t.nodes {
@@ -253,7 +253,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 	}
 }
 
-func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int, warnings map[string][]error) {
+func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int, warnings *[]error) {
 	for _, e := range edges {
 		w.wait(e.from, e.to, e.reason)
 	}
@@ -277,8 +277,8 @@ func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponen
 		if hardFrom && hardTo && a == b {
 			continue
 		}
-		if at, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
-			warnings[at] = append(warnings[at], fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
+		if _, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
+			*warnings = append(*warnings, fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
 			reported[i] = true
 		}
 	}

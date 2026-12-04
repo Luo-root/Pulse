@@ -195,7 +195,11 @@ func TestTopologyProblemsAllAtOnce(t *testing.T) {
 	}
 
 	// 首条不变：两个入口都报它，逐字相同。
-	if err := g.Validate(); err == nil || err.Error() != wantSrc {
+	report := g.Validate()
+	if len(report.Errors) != 3 || report.Errors[1].Error() != wantSrc2 || report.Errors[2].Error() != wantCycle {
+		t.Fatalf("Validate errors = %v", report.Errors)
+	}
+	if err := report.Err(); err == nil || err.Error() != wantSrc {
 		t.Fatalf("Validate = %v", err)
 	}
 	if err := startOn(g); err == nil || err.Error() != wantSrc {
@@ -233,7 +237,7 @@ func TestTopologyEachCycleReported(t *testing.T) {
 	if len(top.Order) != 0 {
 		t.Fatalf("全是环，剥得掉的一批为空：%v", top.Order)
 	}
-	if err := g.Validate(); err == nil || err.Error() != want0 {
+	if err := g.Validate().Err(); err == nil || err.Error() != want0 {
 		t.Fatalf("Validate 报首条：%v", err)
 	}
 }
@@ -265,7 +269,7 @@ func TestTopologyCycleWitnessStaysInCycle(t *testing.T) {
 		t.Fatalf("Problems[0] = %q\nwant %q", got, want)
 	}
 	// 两个入口逐字相同；旁支 C 不被误报成环的一部分。
-	if err := g.Validate(); err == nil || err.Error() != want {
+	if err := g.Validate().Err(); err == nil || err.Error() != want {
 		t.Fatalf("Validate = %v\nwant %q", err, want)
 	}
 	if err := startOn(g); err == nil || err.Error() != want {
@@ -305,7 +309,7 @@ func TestTopologyOneWitnessPerSCC(t *testing.T) {
 	if got := top.Problems[0].Error(); got != want {
 		t.Fatalf("Problems[0] = %q\nwant %q", got, want)
 	}
-	if err := g.Validate(); err == nil || err.Error() != want {
+	if err := g.Validate().Err(); err == nil || err.Error() != want {
 		t.Fatalf("Validate = %v", err)
 	}
 }
@@ -440,7 +444,7 @@ func TestTopologyStreamProblems(t *testing.T) {
 	if got := top.Problems[1].Error(); got != wantNoConsumer {
 		t.Fatalf("Problems[1] = %q\nwant %q", got, wantNoConsumer)
 	}
-	if err := g.Validate(); err == nil || err.Error() != top.Problems[0].Error() {
+	if err := g.Validate().Err(); err == nil || err.Error() != top.Problems[0].Error() {
 		t.Fatalf("Validate 报首条：%v", err)
 	}
 	if err := startOn(g); err == nil || err.Error() != top.Problems[0].Error() {
@@ -774,7 +778,7 @@ func TestStaticSubtreeVisibility(t *testing.T) {
 		if err := Sub(d, "mount", "", []SubBind{In(dIn, lin), Out(lout, dOut)}, leaf); err != nil {
 			t.Fatalf("Sub = %v", err)
 		}
-		err := d.Validate()
+		err := d.Validate().Err()
 		if err == nil {
 			t.Fatal("子图里那个死节点该在父图上就被报出来——不必先跑")
 		}
@@ -1089,7 +1093,7 @@ func TestTopologyBindFailureKeepsUncheckedDiagnostics(t *testing.T) {
 				!reflect.DeepEqual(got.Problems, before.Problems) {
 				t.Fatalf("缺绑定祖先改变了子视图诊断：before=%v after=%+v", before.Problems, got)
 			}
-			if err := root.Validate(); err == nil || err.Error() != after.Problems[0].Error() {
+			if err := root.Validate().Err(); err == nil || err.Error() != after.Problems[0].Error() {
 				t.Fatalf("Validate 应继续拒绝缺绑定：%v", err)
 			}
 			if err := startOn(root); err == nil || err.Error() != after.Problems[0].Error() {
@@ -1194,7 +1198,7 @@ func TestTopologyBindFailureKeepsIncomingMountFacts(t *testing.T) {
 			if got := after.Nodes[mount].Sub.Problems; !reflect.DeepEqual(got, before) {
 				t.Fatalf("漏绑无关入口改变了进入子树的流事实：before=%v after=%v", before, got)
 			}
-			if err := root.Validate(); err == nil || err.Error() != after.Problems[0].Error() {
+			if err := root.Validate().Err(); err == nil || err.Error() != after.Problems[0].Error() {
 				t.Fatalf("Validate 应继续拒绝缺绑定：%v", err)
 			}
 			if err := startOn(root); err == nil || err.Error() != after.Problems[0].Error() {
@@ -1317,7 +1321,7 @@ func topologyDeepGraph(tb testing.TB, depth int) *Graph {
 		}
 		g = parent
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		tb.Fatal(err)
 	}
 	return g
@@ -1418,7 +1422,7 @@ func TestTopologyReportsForgedSubgraphCycle(t *testing.T) {
 	if !sawCycle {
 		t.Fatalf("环要报进 Problems（它的代价是爆栈 / 互等锁，不能就这么走下去）：%v", top.Problems)
 	}
-	if err := a.Validate(); err == nil || !strings.Contains(err.Error(), "subgraph cycle") {
+	if err := a.Validate().Err(); err == nil || !strings.Contains(err.Error(), "subgraph cycle") {
 		t.Fatalf("Validate 该报同一句，got %v", err)
 	}
 	// 环那一处**就地收住**：这一层的其它形状照旧（a 的两个节点都在，挂到 c 的那一步照样展开），

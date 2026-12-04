@@ -291,7 +291,7 @@ func TestRunLeavesDefinitionUntouched(t *testing.T) {
 	if after := fmt.Sprintf("%+v", child.Topology()); after != before {
 		t.Fatalf("跑完之后子图定义变了：\nbefore %s\nafter  %s", before, after)
 	}
-	if err := child.Validate(); err != nil {
+	if err := child.Validate().Err(); err != nil {
 		t.Fatalf("跑完之后子图自己的 Validate 该照旧通过：%v", err)
 	}
 

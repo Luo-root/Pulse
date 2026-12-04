@@ -223,7 +223,7 @@ func TestCheckpointStreamLifecycleRejectsOrdinaryOutputGate(t *testing.T) {
 			if problems := root.Topology().Problems; len(problems) != 0 {
 				t.Fatalf("run facts contaminated Topology: %v", problems)
 			}
-			if err := root.Validate(); err != nil {
+			if err := root.Validate().Err(); err != nil {
 				t.Fatalf("run facts contaminated Validate: %v", err)
 			}
 			if err := root.Run(ctx, Inputs{}, WithExecAspects(pass)); err != nil {
@@ -296,7 +296,7 @@ func TestCheckpointStreamLifecycleAllowsLivePipelines(t *testing.T) {
 					return Set(rc, finished, value)
 				}))
 			}
-			if err := root.Validate(); err != nil {
+			if err := root.Validate().Err(); err != nil {
 				t.Fatal(err)
 			}
 			probe := &checkpointProbe{}

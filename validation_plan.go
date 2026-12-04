@@ -2,6 +2,7 @@ package pulse
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -36,10 +37,13 @@ type validationPlan struct {
 }
 
 type validationFacts struct {
-	tree           *streamTree
-	outlets        map[*streamGroup][]string
-	lifecycle      map[string][]error
-	firstLifecycle error
+	tree            *streamTree
+	outlets         map[*streamGroup][]string
+	lifecycle       map[string][]error
+	firstLifecycle  error
+	lifecycleErrors []error // 仅报告模式需要，且仅在释放普通 Sub 工作树时保留。
+	warnings        []error
+	withWarnings    bool
 }
 
 // lockValidation 对开放定义仍先取 assemblyMu；封口后只取根图锁。
@@ -102,7 +106,8 @@ func (g *Graph) freezeValidationDefinitionLocked() *validationDefinition {
 			id: n.id, requires: append([]keyRef(nil), n.requires...),
 			provides:   append([]keyRef(nil), n.provides...),
 			streamKind: n.streamKind, compete: n.compete, sub: n.sub,
-			binds: append([]SubBind(nil), n.binds...),
+			managedStreamKind: n.managedStreamKind,
+			binds:             append([]SubBind(nil), n.binds...),
 		}
 		if len(n.aspects) != 0 {
 			dn.def.aspects = []Aspect{nil}
@@ -136,13 +141,23 @@ func (g *Graph) freezeValidationDefinitionLocked() *validationDefinition {
 }
 
 func (p *validationPlan) check(capacity int, known streamKnownInputs, definition bool) error {
+	return p.checkWithReport(capacity, known, definition, nil)
+}
+
+func (p *validationPlan) report(capacity int, known streamKnownInputs) ValidationReport {
+	var report ValidationReport
+	p.checkWithReport(capacity, known, true, &report)
+	return report
+}
+
+func (p *validationPlan) checkWithReport(capacity int, known streamKnownInputs, definition bool, report *ValidationReport) error {
 	if p.definition == nil || !p.definition.needsTree {
 		return nil // 已成功冻结的普通 DAG；本轮输入与 checkpoint 仍由 Start 核验。
 	}
 	var facts *validationFacts
 	if len(known.skipped) != 0 {
 		// 根 skip 是任意输入组合：只在私有副本上求值，完成即丢弃。
-		facts = p.evaluate(known)
+		facts = p.evaluate(known, report != nil)
 	} else {
 		mode := 0
 		if known.hasAspects {
@@ -152,12 +167,18 @@ func (p *validationPlan) check(capacity int, known streamKnownInputs, definition
 			mode |= 2
 		}
 		facts = p.modes[mode]
-		if facts == nil {
-			facts = p.evaluate(known)
+		if facts == nil || (report != nil && !facts.withWarnings) {
+			facts = p.evaluate(known, report != nil)
 			p.modes[mode] = facts
 		}
 	}
+	if report != nil {
+		report.Warnings = slices.Clone(facts.warnings)
+	}
 	if facts.tree == nil {
+		if report != nil {
+			report.Errors = slices.Clone(facts.lifecycleErrors)
+		}
 		return facts.firstLifecycle
 	}
 	out := make(map[string][]error)
@@ -176,15 +197,22 @@ func (p *validationPlan) check(capacity int, known streamKnownInputs, definition
 		t.problemsReader(out, &gr)
 	}
 	if len(out) == 0 {
+		if report != nil {
+			report.Errors = t.validationProblems(facts.lifecycle)
+		}
 		return facts.firstLifecycle
 	}
 	for at, problems := range facts.lifecycle {
 		out[at] = append(out[at], problems...)
 	}
+	if report != nil {
+		report.Errors = t.validationProblems(out)
+		return report.Err()
+	}
 	return t.firstValidationProblem(out)
 }
 
-func (p *validationPlan) evaluate(known streamKnownInputs) *validationFacts {
+func (p *validationPlan) evaluate(known streamKnownInputs, withWarnings bool) *validationFacts {
 	t := &streamTree{}
 	pool := &streamPool{capacity: p.definition.capacity}
 	t.pools = append(t.pools, pool)
@@ -195,11 +223,18 @@ func (p *validationPlan) evaluate(known streamKnownInputs) *validationFacts {
 	t.propagateSkips(known.skipped)
 	t.connectAliases()
 	t.collectReaders()
-	f := &validationFacts{tree: t, lifecycle: make(map[string][]error)}
-	t.problemsLifecycle(f.lifecycle, known.checkpoint, nil)
+	f := &validationFacts{tree: t, lifecycle: make(map[string][]error), withWarnings: withWarnings}
+	var warnings *[]error
+	if withWarnings {
+		warnings = &f.warnings
+	}
+	t.problemsLifecycle(f.lifecycle, known.checkpoint, warnings)
 	f.firstLifecycle = t.firstValidationProblem(f.lifecycle)
 	if len(t.groups) == 0 {
 		// 普通 Sub 的四种模式只保留生命周期结论，整棵展开工作树随即释放。
+		if withWarnings && f.firstLifecycle != nil {
+			f.lifecycleErrors = t.validationProblems(f.lifecycle)
+		}
 		f.tree = nil
 		f.lifecycle = nil
 	} else {
@@ -248,17 +283,32 @@ func (t *streamTree) collectValidation(d *validationDefinition, at string, pool 
 // 与 problemsSubAtLocked 相同的声明顺序和逐挂载包装；已冻结的局部
 // 来源/出口/接线问题为空，只有本次流事实可能带来新诊断。
 func (t *streamTree) firstValidationProblem(problems map[string][]error) error {
-	if len(problems) == 0 {
-		return nil
-	}
-	for _, site := range t.sites {
-		if local := problems[site.at]; len(local) != 0 {
-			err := local[0]
-			for s := site; s.mount != nil; s = s.mount.site {
-				err = fmt.Errorf("pulse: subgraph %q (mounted at %q): %w", s.graphID, s.at, err)
+	if len(problems) != 0 {
+		for _, site := range t.sites {
+			if local := problems[site.at]; len(local) != 0 {
+				return wrapValidationProblem(site, local[0])
 			}
-			return err
 		}
 	}
 	return nil
+}
+
+func (t *streamTree) validationProblems(problems map[string][]error) []error {
+	if len(problems) == 0 {
+		return nil
+	}
+	var out []error
+	for _, site := range t.sites {
+		for _, err := range problems[site.at] {
+			out = append(out, wrapValidationProblem(site, err))
+		}
+	}
+	return out
+}
+
+func wrapValidationProblem(site *streamSite, err error) error {
+	for s := site; s.mount != nil; s = s.mount.site {
+		err = fmt.Errorf("pulse: subgraph %q (mounted at %q): %w", s.graphID, s.at, err)
+	}
+	return err
 }

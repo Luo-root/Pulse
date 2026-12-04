@@ -156,7 +156,7 @@ func TestManagedRuntimeAliasReaderGroups(t *testing.T) {
 					}
 				})))
 			}
-			managedPublicOK(t, g.Validate())
+			managedPublicOK(t, g.Validate().Err())
 			exec, err := g.NewExecution(managedPublicContext(t), p.Inputs{})
 			managedPublicOK(t, err)
 			defer exec.Cancel()

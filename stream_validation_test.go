@@ -41,7 +41,7 @@ func streamTestReject(t *testing.T, g *Graph, in Inputs, wants ...string) {
 			t.Fatalf("unstable diagnostics: %s != %v", got, problems)
 		}
 	}
-	if err := g.Validate(); err == nil || err.Error() != first {
+	if err := g.Validate().Err(); err == nil || err.Error() != first {
 		t.Fatalf("Validate = %v; Topology first = %s", err, first)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
@@ -72,7 +72,7 @@ func streamTestRun(t *testing.T, g *Graph) {
 	if problems := g.Topology().Problems; len(problems) != 0 {
 		t.Fatalf("legal graph rejected: %v", problems)
 	}
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 	streamTestMust(t, g.Run(ctx, Inputs{}))
@@ -606,7 +606,7 @@ func TestStreamLifecyclePartialInputInterface(t *testing.T) {
 	in := NewKey[<-chan int]("external")
 	streamTestMust(t, g.DeclareInput(NewPort(in)))
 	streamTestConsume(t, g, "consume", in, &streamTestValues{}, "external")
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	ch := make(chan int, 1)
 	ch <- 1
 	close(ch)
@@ -884,7 +884,7 @@ func TestStreamHostReadersFollowActualAliases(t *testing.T) {
 					t.Fatalf("one actual host reader was rejected: %v", err)
 				}
 				// 定义接受稍后订阅的可能；不能把它当成本次已登记的真实读者。
-				if err := g.Validate(); err != nil {
+				if err := g.Validate().Err(); err != nil {
 					t.Fatalf("declared managed outlet could not be subscribed later: %v", err)
 				}
 				g.mu.Lock()

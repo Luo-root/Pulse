@@ -66,7 +66,7 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 					return nil
 				}))
 			}
-			sugarConstructionMust(t, g.Validate())
+			sugarConstructionMust(t, g.Validate().Err())
 			ids := []string{"worker-1", "worker-2", "join", "produce", "tee", "consume-a", "consume-b"}
 			top := g.Topology()
 			if len(top.Nodes) != len(ids) {
@@ -124,11 +124,11 @@ func TestJoinConstructionCopiesInputs(t *testing.T) {
 				}))
 				top := g.Topology()
 				if when == "after-validation" {
-					sugarConstructionMust(t, g.Validate())
+					sugarConstructionMust(t, g.Validate().Err())
 				}
 				keys := pulse.Keys(a, b, other)
 				ins[0], ins[1] = keys[change.order[0]], keys[change.order[1]]
-				sugarConstructionMust(t, g.Validate())
+				sugarConstructionMust(t, g.Validate().Err())
 				if got := g.Topology(); !reflect.DeepEqual(got, top) {
 					t.Fatalf("changing caller inputs changed topology: got %+v, want %+v", got.Nodes, top.Nodes)
 				}
@@ -176,11 +176,11 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 				}
 				top := g.Topology()
 				if when == "after-validation" {
-					sugarConstructionMust(t, g.Validate())
+					sugarConstructionMust(t, g.Validate().Err())
 				}
 				keys := pulse.Keys(a, b, other)
 				outs[0], outs[1] = keys[change.order[0]], keys[change.order[1]]
-				sugarConstructionMust(t, g.Validate())
+				sugarConstructionMust(t, g.Validate().Err())
 				if got := g.Topology(); !reflect.DeepEqual(got, top) {
 					t.Fatalf("changing caller outputs changed topology: got %+v, want %+v", got.Nodes, top.Nodes)
 				}

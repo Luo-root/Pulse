@@ -104,9 +104,9 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 					sugarSource(t, root, in, tc.values...)
 					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.In(in, in)}, g))
 				}
-				managedPublicOK(t, root.Validate())
-				top := root.Topology()
-				warnings := top.Warnings
+				report := root.Validate()
+				managedPublicOK(t, report.Err())
+				warnings := report.Warnings
 				if tc.gate && !tc.fixed {
 					if len(warnings) != 1 {
 						t.Fatalf("warnings = %v, want one conditional cycle", warnings)
@@ -116,24 +116,27 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 							t.Errorf("warning %q does not contain %q", warnings[0], text)
 						}
 					}
-					if tc.nested {
-						var local []error
-						for _, node := range top.Nodes {
-							if node.Sub != nil && node.Sub.Graph.Path == "pipeline" {
-								local = node.Sub.Warnings
-							}
-						}
-						if len(local) != 1 || local[0] != warnings[0] || !strings.Contains(local[0].Error(), "pipeline/child/drain") {
-							t.Fatalf("pipeline warnings = %v, root warnings = %v, want the same mounted warning", local, warnings)
-						}
+					if tc.nested && !strings.Contains(warnings[0].Error(), "pipeline/child/drain") {
+						t.Fatalf("warning %q lacks the mounted path", warnings[0])
 					}
 				} else if len(warnings) != 0 {
 					t.Fatalf("unexpected warnings: %v", warnings)
 				}
-				if problems := top.Problems; len(problems) != 0 {
+				if problems := root.Topology().Problems; len(problems) != 0 {
 					t.Fatalf("unexpected topology problems: %v", problems)
 				}
 				err := root.Run(ctx, p.Inputs{})
+				frozen := root.Validate()
+				managedPublicOK(t, frozen.Err())
+				if fmt.Sprint(frozen.Warnings) != fmt.Sprint(warnings) {
+					t.Fatalf("frozen warnings = %v, want %v", frozen.Warnings, warnings)
+				}
+				if len(frozen.Warnings) != 0 {
+					frozen.Warnings[0] = nil
+					if got := root.Validate().Warnings; fmt.Sprint(got) != fmt.Sprint(warnings) {
+						t.Fatalf("modifying report changed later warnings: %v", got)
+					}
+				}
 				if tc.timeout {
 					if !errors.Is(err, context.DeadlineExceeded) || leftCount != 1 || rightCount != 0 {
 						t.Fatalf("Run = %v, counts %d/%d, want blocked after first left message", err, leftCount, rightCount)

@@ -23,6 +23,22 @@ Benchmark tools now verify raw hashes and counts before resume writes, check act
 
 The [unified production comparison](production-comparison.md) retains original measurement dates, versions, and failure statuses; historical data are not relabeled as v0.5.2. See the [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2) for the complete changes.
 
+## Development validation report
+
+In development source containing this change, `(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.
+
+```go
+report := g.Validate()
+for _, warning := range report.Warnings {
+    log.Print(warning)
+}
+if err := report.Err(); err != nil {
+    return err
+}
+```
+
+With v0.5.2, use `if err := g.Validate(); err != nil { … }` to check validation. See [Installation](../guide/installation.md) to select the matching development source.
+
 ## Node sugar constructors gain a description
 
 `Join`, `FanOut`, `Produce`, `Consume`, and `Tee` now take `description string` after `g, id`. Add a business description or `""` after the node ID; shift the remaining arguments one position to the right. Callbacks, aspects, and stream options keep their meanings.

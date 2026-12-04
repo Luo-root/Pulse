@@ -45,7 +45,7 @@ func TestGraphDefaultsDoesNotCopyOrSealStructure(t *testing.T) {
 				t.Fatal(err)
 			}
 			if sealed {
-				if err := source.Validate(); err != nil {
+				if err := source.Validate().Err(); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -1037,7 +1037,7 @@ func TestSeedFailureLeavesNoTrace(t *testing.T) {
 	}
 
 	// 两次失败都不留痕迹：定义没被写脏，跑出来的还是节点自己那条值。
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		t.Fatalf("失败的喂值写脏了定义：%v", err)
 	}
 	if err := runOn(g); err != nil {

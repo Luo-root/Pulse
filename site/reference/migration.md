@@ -23,6 +23,22 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 [统一生产性能对比](production-comparison.md)保留原始测量日期、版本与失败状态；本次没有把历史数据重标为 v0.5.2。完整改动见 [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2)。
 
+## 开发版校验报告
+
+使用包含此变更的开发源码时，`(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。
+
+```go
+report := g.Validate()
+for _, warning := range report.Warnings {
+    log.Print(warning)
+}
+if err := report.Err(); err != nil {
+    return err
+}
+```
+
+v0.5.2 使用 `if err := g.Validate(); err != nil { … }` 判断校验结果。使用开发源码时按[安装页](../guide/installation.md)选择相应版本。
+
 ## 节点语法糖增加说明参数
 
 `Join`、`FanOut`、`Produce`、`Consume`、`Tee` 现在统一在 `g, id` 后接 `description string`。已有调用在节点 ID 后补业务说明或 `""`，原来的后续参数整体右移一位；回调、切面和流选项的含义不变。

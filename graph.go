@@ -384,8 +384,24 @@ func (g *Graph) sourceConflict(name string, owner source) error {
 	return fmt.Errorf("%w: %q already sourced by %s", ErrDuplicateSource, name, prev)
 }
 
-// Validate 校验这张图跑不跑得起来：判据与 `Execution.Start` 完全同一套（每个
-// `Requires` 都有来源 / 声明的出口都有人产出 / 依赖无环 / 流式名额与出口）。
+// ValidationReport 是图定义的校验结果。零值表示通过且没有告警。
+type ValidationReport struct {
+	// Errors 按校验顺序列出阻止通过的定义问题。
+	Errors []error
+	// Warnings 列出取决于消息量、缓冲和提前停止等运行条件的风险。
+	Warnings []error
+}
+
+// Err 返回首个阻断错误，通过时返回 nil。
+func (r ValidationReport) Err() error {
+	if len(r.Errors) != 0 {
+		return r.Errors[0]
+	}
+	return nil
+}
+
+// Validate 返回图定义的阻断错误和条件性告警。只有 Errors 非空才判定失败。
+// 阻断判据与 Execution.Start 共用，Start 还会核对本次运行的输入和有效名额。
 //
 // **通过即封口，封的是整棵子树**：这张定义连同它挂着的子图从此都不再变化——`Add` /
 // `DeclareInput` / `DeclareOutput` / 挂子图都被拒（`ErrGraphStarted`，见 errSealed）。
@@ -399,7 +415,7 @@ func (g *Graph) sourceConflict(name string, owner source) error {
 //
 // **两趟之间没有窗口**：改定义的入口与这里共用装配锁 `assemblyMu`，所以第二趟（封口）
 // 拿到的树一定是第一趟判过的那一棵——不是「大概率没变」，而是「别人改不动」。少了这把锁，
-// 窗口里给子图加一个「要一条没人提供的输入」的节点，`Validate()` 会返回 nil 却把带毛病的
+// 窗口里给子图加一个「要一条没人提供的输入」的节点，`Validate()` 会报告通过却把带毛病的
 // 子图封上（实测），随后既改不了、`Start()` 又重新报错。
 //
 // 封口之外它仍然是只读的：不建 goroutine、不碰槽位、不产生执行——所以校验完照样能
@@ -412,15 +428,23 @@ func (g *Graph) sourceConflict(name string, owner source) error {
 // 看不出病因的超时。
 //
 // 已冻结的声明复用结构模型；额度、skip、宿主读者与检查点仍按本轮事实判断。
-func (g *Graph) Validate() error {
+func (g *Graph) Validate() ValidationReport {
 	// 开放定义的最终检查与封口仍共享装配边界；冻结树不再占用装配锁。
 	assembly := g.lockValidation()
 	defer g.unlockValidation(assembly)
-	if err := g.validateLocked(g.declaredCapacity()); err != nil {
-		return err
+	capacity := g.declaredCapacity()
+	var report ValidationReport
+	if g.validation != nil {
+		report = g.validation.report(capacity, streamKnownInputs{hasAspects: len(g.aspects) != 0})
+	} else if !g.canReusePlainValidationLocked() {
+		chain := mountChain{g}
+		streams, _ := g.problemsStreamModelLocked("", chain, capacity, false, &report.Warnings)
+		report.Errors = g.problemsWithStreamsAtLocked("", chain, capacity, streams)
 	}
-	g.freezeValidationLocked()
-	return nil
+	if report.Err() == nil {
+		g.freezeValidationLocked()
+	}
+	return report
 }
 
 // sealTreeLocked 把**整棵子树**一起封口（自己 + 挂着的子图，递归）。调用方持 g.mu；
@@ -452,34 +476,10 @@ func (g *Graph) sealTree(chain mountChain) {
 	g.sealTreeLocked(chain)
 }
 
-// validateLocked 是 `Validate` 与 `Execution.Start` 共用的那一套判据：**一份判据，两个入口**，
-// 所以「装配期提前报的那句」与「启动时拒的那句」逐字相同。调用方持 g.mu。
-//
-// `capacity` 是**这一层**要用哪个名额上限去判流式（0 = 不限）。两个入口给的不是同一个值，
-// 而且这是有意的：`Validate()` 只有定义，给 `declaredCapacity()`；某次运行 `Start()` 给
-// **执行的有效名额**（本次运行可能 `WithExecMaxRunning` 改过、也可能继承父执行环境那一份）。
-// 「这一层的流节点数超过容量」正是那种「运行时表现为挂死」的病，判在真正要跑的那一刻最准。
-//
-// 判据本体在 problemsLocked（problems.go）：它一次给全，`Topology().Problems`
-// 拿的就是它；这里只取**第一条**，维持 `Validate` / `Start` 报首错的既有形状
-// 与文案（顺序也固定为来源 → 依赖环 → 流式，与旧实现一致）。
-func (g *Graph) validateLocked(capacity int) error {
-	if g.validation != nil {
-		return g.validation.check(capacity, streamKnownInputs{hasAspects: len(g.aspects) != 0}, true)
-	}
-	if g.canReusePlainValidationLocked() {
-		return nil
-	}
-	if p := g.problemsLocked(capacity); len(p) > 0 {
-		return p[0]
-	}
-	return nil
-}
-
 // declaredCapacity 是这张**定义自己声明**的名额上限（0 = 没声明 / 不限）。
 //
 // 装配期（`Validate` / `Topology`）只能知道这个：继承是运行期的事，那时还没有执行树。
-// 运行期问执行要（`Execution` 的有效名额），见 validateLocked。
+// 运行期问执行要（`Execution` 的有效名额），见 validateRunLocked。
 func (g *Graph) declaredCapacity() int {
 	if !g.limSet || g.maxRunning <= 0 {
 		return 0

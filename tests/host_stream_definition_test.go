@@ -12,7 +12,7 @@ func TestHostStreamDefinitionCanBeValidatedBeforeSubscription(t *testing.T) {
 	streamAspectsMust(t, p.ProduceStream(g, "source", "", key, func(_ *p.RunCtx, writer *p.StreamWriter[int]) error {
 		return writer.Send(42)
 	}))
-	streamAspectsMust(t, g.Validate())
+	streamAspectsMust(t, g.Validate().Err())
 	execution, err := g.NewExecution(ctx, p.Inputs{})
 	streamAspectsMust(t, err)
 	defer execution.Cancel()

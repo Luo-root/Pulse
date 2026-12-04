@@ -128,7 +128,7 @@ func TestStreamSkipFixedLifecycle(t *testing.T) {
 				skipStreamMust(t, p.Sub(root, "flow", "", []p.SubBind{p.FixSkip(src)}, flow))
 			}
 			skipStreamAssertTopology(t, root.Topology())
-			skipStreamMust(t, root.Validate())
+			skipStreamMust(t, root.Validate().Err())
 			e := skipStreamExecution(t, root, p.Inputs{})
 			if nested {
 				e = skipStreamChild(t, e, "middle")
@@ -141,7 +141,7 @@ func TestStreamSkipFixedLifecycle(t *testing.T) {
 func TestStreamSkipSeededRootStart(t *testing.T) {
 	flow, src, count := skipStreamFlow(t)
 	// 定义没有决定输入值，仍应报原来的 P1 环；本次明确 skip 才能运行。
-	if err := flow.Validate(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
+	if err := flow.Validate().Err(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
 		t.Fatalf("unknown input must retain the lifecycle rejection: %v", err)
 	}
 	var in p.Inputs
@@ -358,7 +358,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 					// 未给本轮输入的定义不能假定 root SkipSeed；仅执行级切面不在定义里。
 					definitionRejects := !hasReader && !outlet && (seed == "root-seed" || (effective && where != "execution"))
 					problems := root.Topology().Problems
-					validation := root.Validate()
+					validation := root.Validate().Err()
 					if definitionRejects {
 						if len(problems) != 1 || validation == nil || validation.Error() != problems[0].Error() || !strings.Contains(validation.Error(), "nothing consumes it") {
 							t.Fatalf("Topology=%v Validate=%v; want one missing-reader diagnostic", problems, validation)
@@ -496,7 +496,7 @@ func TestStreamSkipReaderNativeOutputFacts(t *testing.T) {
 					binds = append(binds, p.Out(output, output))
 				}
 				skipStreamMust(t, p.Sub(root, "mount", "", binds, child))
-				problems, validation := root.Topology().Problems, root.Validate()
+				problems, validation := root.Topology().Problems, root.Validate().Err()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
 				e, err := root.NewExecution(ctx, p.Inputs{})

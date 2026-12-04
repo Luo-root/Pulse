@@ -116,7 +116,7 @@ left=6 right=6
 
 `WithBuffer(n)` 控制**排队 + 已领取未确认**的总在途条数，受管流默认上限为 1；非正数不改变配置。Receive 不释放容量，Ack 才释放。ConsumeStream 不创建缓冲，传正数在装配期拒绝。TeeStream 为每个出口各设容量；慢支提供有界背压，不等待后代业务全部完成，也不承诺多分支同一瞬间可见。
 
-装配后可调用 `g.Topology().Warnings` 检查受管流的条件性等待环。例如，`TeeStream` 的一路在子图中由 `ConsumeStream` 读到 EOF，另一路的读者要等子图完成后才会发布的普通 `Out`。后一支的缓冲填满时，Tee 停在发送处，子图和读者可能一直互等。告警列出涉及的挂载路径和键。发送量能装进缓冲，或消费端及时停止时，同样的接线可以完成，所以 `Validate` 和 `Start` 允许这种拓扑。
+使用开发版的[校验报告 API](../reference/migration.md#开发版校验报告)时，装配完成后可通过 `g.Validate().Warnings` 检查受管流的条件性等待环。例如，`TeeStream` 的一路在子图中由 `ConsumeStream` 读到 EOF，另一路的读者要等子图完成后才会发布的普通 `Out`。后一支的缓冲填满时，Tee 停在发送处，子图和读者可能一直互等。告警列出涉及的挂载路径和键。发送量能装进缓冲，或消费端及时停止时，同样的接线可以完成，所以 `Validate` 和 `Start` 允许这种拓扑。
 
 `WithMessageHandling(pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))` 配置 ConsumeStream/TeeStream 的当前消息尝试；ProduceStream 没有输入消息，会拒绝非空消息配置。`WithStreamSource(id, resumable)` 声明来源续读能力，后文说明其责任。
 

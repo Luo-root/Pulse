@@ -94,7 +94,7 @@ func TestCheckGraphCarriesCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := roomy.Validate(); err != nil {
+	if err := roomy.Validate().Err(); err != nil {
 		t.Fatalf("额度 2 装得下这条流，不该拒：%v", err)
 	}
 
@@ -103,7 +103,7 @@ func TestCheckGraphCarriesCapacity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := free.Validate(); err != nil {
+	if err := free.Validate().Err(); err != nil {
 		t.Fatalf("不限额度时不该拒：%v", err)
 	}
 }

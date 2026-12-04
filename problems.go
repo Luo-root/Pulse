@@ -8,8 +8,8 @@ import (
 
 // 本文件是**静态校验**那一套的唯一实现：来源 → 出口 → 依赖环 → 流式，一次给全。
 //
-// 两个入口共用它：`Start` / `Validate` 只取第一条（`validateLocked`），
-// `Topology().Problems` 取全部。所以「装配期提前报的那句」与「启动时拒的那句」
+// `Validate().Errors` 和 `Topology().Problems` 取全部，`Start` 只取第一条。
+// 所以「装配期提前报的那句」与「启动时拒的那句」
 // 逐字同源——「一份判据」这条纪律在这里就是「一个函数」。
 
 // problemsLocked 返回这张图**全部**静态可判定的毛病，顺序固定为

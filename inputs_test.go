@@ -310,7 +310,7 @@ func TestCorePortsRejectZeroKeysAtomically(t *testing.T) {
 				// 换类型登记第一条，证明键表也没有半批痕迹；合法端口仍可用。
 				coreContractOK(t, g.DeclareInput(NewPort(NewKey[int](good.Name()))))
 				coreContractOK(t, g.DeclareOutput(NewPort(NewKey[int](good.Name()))))
-				coreContractOK(t, g.Validate())
+				coreContractOK(t, g.Validate().Err())
 			})
 		}
 	}
@@ -352,7 +352,7 @@ func TestDeclareInputPorts(t *testing.T) {
 		mustAdd(t, g, NewNode("n", "", Requires(in), Provides(out), func(rc *RunCtx) error {
 			return Set(rc, out, "v")
 		}))
-		err := g.Validate()
+		err := g.Validate().Err()
 		if err == nil || !strings.Contains(err.Error(), "nothing provides it") {
 			t.Fatalf("缺来源该被报，got %v", err)
 		}
@@ -366,7 +366,7 @@ func TestDeclareInputPorts(t *testing.T) {
 		mustAdd(t, g, NewNode("n", "", Requires(in), Provides(out), func(rc *RunCtx) error {
 			return Set(rc, out, "v")
 		}))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("声明过入口之后不该报缺来源：%v", err)
 		}
 
@@ -410,7 +410,7 @@ func TestDeclareInputPorts(t *testing.T) {
 			t.Fatalf("同名不同类型该被拒，got %v", err)
 		}
 		// 失败那次不留痕：图还能接着装配、接着校验
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("失败声明之后图该仍是可用的，got %v", err)
 		}
 	})
@@ -432,7 +432,7 @@ func TestDeclareInputPorts(t *testing.T) {
 			t.Fatalf("同一条键声明成出口（透传）该被接受，got %v", err)
 		}
 		mustAdd(t, g, NewNode("n", "", Requires(in), nil, func(rc *RunCtx) error { return nil }))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("Validate = %v", err)
 		}
 	})
@@ -442,7 +442,7 @@ func TestDeclareInputPorts(t *testing.T) {
 		mustAdd(t, g, NewNode("n", "", nil, Provides(other), func(rc *RunCtx) error {
 			return Set(rc, other, "v")
 		}))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("Validate = %v", err)
 		}
 		err := g.DeclareInput(NewPort(in))
@@ -550,7 +550,7 @@ func TestDeclareOutputNeedsProducer(t *testing.T) {
 		if err := g.DeclareOutput(NewPort(out)); err != nil {
 			t.Fatalf("DeclareOutput = %v", err)
 		}
-		err := g.Validate()
+		err := g.Validate().Err()
 		if err == nil || !strings.Contains(err.Error(), `declared output "op.none" is never produced`) {
 			t.Fatalf("声明的出口没人产出该在装配期报，got %v", err)
 		}
@@ -582,7 +582,7 @@ func TestDeclareOutputNeedsProducer(t *testing.T) {
 		mustAdd(t, g, NewNode("n", "", Requires(in), Provides(out), func(rc *RunCtx) error {
 			return Set(rc, out, "v")
 		}))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("有人产出就不该报：%v", err)
 		}
 	})
@@ -596,7 +596,7 @@ func TestDeclareOutputNeedsProducer(t *testing.T) {
 		if err := g.DeclareOutput(NewPort(through)); err != nil {
 			t.Fatalf("DeclareOutput = %v", err)
 		}
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("透传的出口有来源（就是那条入口），不该报：%v", err)
 		}
 	})
@@ -639,7 +639,7 @@ func TestDeclareOutputNeedsProducer(t *testing.T) {
 		if err := Sub(d, "mount", "", []SubBind{Out(out, sink)}, child); err != nil {
 			t.Fatalf("Sub = %v", err)
 		}
-		err := d.Validate()
+		err := d.Validate().Err()
 		if err == nil {
 			t.Fatal("子图声明了一条没人产出的出口，父图装配期就该报")
 		}
