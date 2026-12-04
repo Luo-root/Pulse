@@ -420,7 +420,7 @@ func checkCheckpointOutput(o CheckpointOutput) error {
 		return fmt.Errorf("checkpoint output %q: value type does not match %s", o.Key.Name, o.Key.Type)
 	}
 	if checkpointChannelType(o.Key.Type, nil) || checkpointChannelValue(reflect.ValueOf(o.Value), nil) {
-		return fmt.Errorf("checkpoint output %q contains a channel", o.Key.Name)
+		return fmt.Errorf("checkpoint output %q contains a channel or stream endpoint", o.Key.Name)
 	}
 	return nil
 }
@@ -441,6 +441,9 @@ func checkpointChannelType(t reflect.Type, seen map[reflect.Type]bool) bool {
 	case reflect.Map:
 		return checkpointChannelType(t.Key(), seen) || checkpointChannelType(t.Elem(), seen)
 	case reflect.Struct:
+		if isManagedStreamType(t) {
+			return true
+		}
 		for i := 0; i < t.NumField(); i++ {
 			if checkpointChannelType(t.Field(i).Type, seen) {
 				return true

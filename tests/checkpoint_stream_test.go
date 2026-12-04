@@ -65,6 +65,76 @@ func publicCheckpointStreamHooks() p.CheckpointHooks {
 	}
 }
 
+func TestCheckpointStreamDeclarationIdentity(t *testing.T) {
+	type pointerEnvelope struct{ *p.Stream[int] }
+	type valueEnvelope struct{ p.Stream[int] }
+	type alias = p.Stream[int]
+	checkCheckpointAggregateDeclaration[pointerEnvelope](t)
+	checkCheckpointAggregateDeclaration[valueEnvelope](t)
+	checkCheckpointAggregateDeclaration[*p.Stream[int]](t)
+
+	g := managedPublicGraph(t, "stream-alias")
+	key := p.NewKey[alias]("stream")
+	managedPublicOK(t, g.DeclareInput(p.NewPort(key)))
+	if got := g.CheckpointPorts()[0].Key.Element; got != reflect.TypeFor[int]() {
+		t.Fatalf("Stream alias element = %v, want int", got)
+	}
+	hooks := publicCheckpointStreamHooks()
+	hooks.StreamHooks = nil
+	e, err := g.NewExecution(t.Context(), p.Inputs{}, p.WithExecCheckpoint("root", hooks))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	if err := e.Start(); err == nil || !strings.Contains(err.Error(), "requires complete StreamHooks") {
+		t.Fatalf("Start = %v, want missing stream hooks", err)
+	}
+}
+
+func checkCheckpointAggregateDeclaration[T any](t *testing.T) {
+	t.Helper()
+	child := managedPublicGraph(t, "child")
+	key := p.NewKey[T]("envelope")
+	managedPublicOK(t, child.DeclareInput(p.NewPort(key)))
+	managedPublicOK(t, child.Add(p.NewNode("reader", "", p.Requires(key), nil, nil)))
+	root := managedPublicGraph(t, "root")
+	managedPublicOK(t, p.Sub(root, "mount", "", []p.SubBind{p.FixSkip(key)}, child))
+	if got := root.CheckpointPorts()[0].Key.Element; got != nil {
+		t.Fatalf("port of %v has stream element %v", reflect.TypeFor[T](), got)
+	}
+	if got := root.CheckpointNodes()[1].Requires[0].Element; got != nil {
+		t.Fatalf("node input of %v has stream element %v", reflect.TypeFor[T](), got)
+	}
+	var started bool
+	e, err := root.NewExecution(t.Context(), p.Inputs{}, p.WithExecCheckpoint("root", publicCheckpointStreamHooks()),
+		p.WithExecObserver(p.ObserverFunc{GraphStarted: func(p.Site) { started = true }}))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	if err := e.Start(); err == nil || !strings.Contains(err.Error(), `"envelope"`) || !strings.Contains(err.Error(), "stream endpoint") {
+		t.Fatalf("Start for %v = %v, want key-specific rejection", reflect.TypeFor[T](), err)
+	}
+	if started || !errors.Is(e.Wait(), p.ErrGraphNotStarted) {
+		t.Fatal("rejected execution started")
+	}
+	managedPublicOK(t, root.Add(p.NewNode("after-root", "", nil, nil, nil)))
+	managedPublicOK(t, child.Add(p.NewNode("after-child", "", nil, nil, nil)))
+	other := managedPublicGraph(t, "other")
+	managedPublicOK(t, other.Add(p.NewNode("unrelated", "", nil, nil, nil)))
+	managedPublicOK(t, other.Validate())
+}
+
+func TestCheckpointRejectsEndpointHiddenInInterface(t *testing.T) {
+	g := managedPublicGraph(t, "hidden-stream")
+	key := p.NewKey[any]("envelope")
+	managedPublicOK(t, g.DeclareInput(p.NewPort(key)))
+	var inputs p.Inputs
+	managedPublicOK(t, p.Seed(&inputs, key, any(struct{ Value any }{Value: p.Stream[int]{}})))
+	e, err := g.NewExecution(t.Context(), inputs, p.WithExecCheckpoint("root", publicCheckpointStreamHooks()))
+	managedPublicOK(t, err)
+	defer e.Cancel()
+	if err := e.Start(); err == nil || !strings.Contains(err.Error(), `"envelope"`) || !strings.Contains(err.Error(), "stream endpoint") {
+		t.Fatalf("Start = %v, want hidden endpoint rejection", err)
+	}
+}
+
 func TestCheckpointFourHooksStillSupportOrdinaryNodes(t *testing.T) {
 	g := managedPublicGraph(t, "ordinary-checkpoint")
 	key := p.NewKey[int]("result")
