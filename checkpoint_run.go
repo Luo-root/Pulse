@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// CheckpointError 是可靠钩子或恢复协议的失败，不是正常业务跳过。
+// CheckpointError 是可靠提交、钩子或恢复协议的失败，不是正常业务跳过。
 // errors.Is/As 保留原原因，即使原原因含 ErrSkipped，引擎仍按失败处理。
 type CheckpointError struct {
 	Operation string
@@ -39,11 +39,12 @@ type checkpointConfig struct {
 
 // 整棵执行树共享可靠失败，不受 Aspect 的错误吞并、Retry 或子图取消域截断。
 type checkpointFailure struct {
-	mu      sync.Mutex
-	err     error
-	root    *Execution
-	streams map[CheckpointStreamID]*checkpointStreamCache // 索引只用逻辑身份，Generation 由权威记录核验。
-	values  map[*writeSet]map[string]bool                 // 完整节点帧中已随消息确认的普通键。
+	mu       sync.Mutex
+	err      error
+	root     *Execution
+	streams  map[CheckpointStreamID]*checkpointStreamCache // 索引只用逻辑身份，Generation 由权威记录核验。
+	values   map[*writeSet]map[string]bool                 // 完整节点帧中已随消息确认的普通键。
+	subWaits checkpointSubWaits
 }
 
 func (e *Execution) checkpointErr() error {
@@ -495,6 +496,13 @@ func (ws *writeSet) collectUnopenedSubSources(outputs []liveSubOutput, bound map
 // 父切面正常返回后，实时流先等实际来源。已会合子树的空槽可以先暂存跳过，
 // 直到完整链经 Commit 确认才在原槽发布，以免同批别名互相等待。
 func (e *Execution) settleCheckpointSubStreams(n *Node, rc *RunCtx, ws *writeSet) error {
+	waits := &e.checkpoint.failure.subWaits
+	var wait *checkpointSubWait
+	defer func() {
+		if wait != nil {
+			waits.remove(wait)
+		}
+	}()
 	for _, ref := range n.provides {
 		if !isManagedStreamType(ref.typ) {
 			continue
@@ -503,7 +511,19 @@ func (e *Execution) settleCheckpointSubStreams(n *Node, rc *RunCtx, ws *writeSet
 		if !output.isBound() {
 			continue
 		}
-		_, source, err := output.waitArrival(rc.ctx, ws.unopenedSubSources)
+		_, source, err := output.waitArrival(rc.ctx, ws.unopenedSubSources, func(source *slot, done <-chan struct{}) error {
+			if wait == nil {
+				wait = &checkpointSubWait{ctx: rc.ctx, path: joinPath(e.site.Path, n.id)}
+				waits.add(wait, rc, ws)
+			}
+			if cycle := waits.block(wait, ref.name, source, done); cycle != nil {
+				if err := rc.ctx.Err(); err != nil {
+					return err
+				}
+				return e.stopCheckpoint("settle sub streams", cycle)
+			}
+			return nil
+		})
 		if err != nil && err != ErrSkipped {
 			return err
 		}

@@ -165,13 +165,13 @@ func (s *slot) checkResolveLocked(state slotState) error {
 // （首错取消时 cancel 先于那条「解阻塞用的跳过」，所以窗口里到达的一定是
 // 跳过；值那条也一样让位给取消，与 done 分支同口径）。
 func (s *slot) wait(ctx context.Context) (any, error) {
-	value, _, err := s.waitArrival(ctx, nil)
+	value, _, err := s.waitArrival(ctx, nil, nil)
 	return value, err
 }
 
 // waitArrival 也可在追到已确认无生产者的 pending 槽时返回该槽，留给检查点收尾暂存跳过。
-// 每次绑定唤醒都会重新追踪来源，涵盖父侧稍后才接好的中转。
-func (s *slot) waitArrival(ctx context.Context, unopened map[*slot]struct{}) (any, *slot, error) {
+// 每次绑定唤醒都会重新追踪来源，等挂载提交的关系随本次实际阻塞的槽更新。
+func (s *slot) waitArrival(ctx context.Context, unopened map[*slot]struct{}, beforeWait func(*slot, <-chan struct{}) error) (any, *slot, error) {
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -189,6 +189,11 @@ func (s *slot) waitArrival(ctx context.Context, unopened map[*slot]struct{}) (an
 				return nil, nil, ErrSkipped
 			}
 			return value, nil, nil
+		}
+		if beforeWait != nil {
+			if err := beforeWait(source, done); err != nil {
+				return nil, nil, err
+			}
 		}
 		select {
 		case <-done:
