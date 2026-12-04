@@ -8,6 +8,13 @@ import (
 	"sync/atomic"
 )
 
+type managedStreamKind uint8
+
+const (
+	managedStreamConsume managedStreamKind = iota + 1
+	managedStreamTee
+)
+
 // Node 是图中的一个计算单元：声明读哪些 Key、写哪些 Key，以及到达后做什么。
 type Node struct {
 	id string
@@ -24,7 +31,8 @@ type Node struct {
 	// streamKind 非空表示这个节点是流式糖装出来的（"produce" / "consume" /
 	// "tee"）。Start 的流式校验要按它认流节点：名额是**同时活着**的约束，
 	// 而糖在装配那一刻看不全整张图。手写节点为空串。
-	streamKind string
+	streamKind        string
+	managedStreamKind managedStreamKind // 供拓扑分析内置受管流的条件等待。
 	// compete 非空表示这个节点是某次 `FanOut` 的 worker（值 = 那次调用的 id）。
 	// 一条流出口只喂一个下游；**同一组** worker 共读一条出口是显式声明的
 	// 「抢」（FanOut 本来就是这么用的），不算静默瓜分——见 Graph.problemsStreamLocked。

@@ -253,6 +253,17 @@ func (g *Graph) Topology() *Topology {
 	return g.topologyAtLocked("", chain, capacity, streams)
 }
 
+// TopologyWarnings 返回定义中的条件性等待环，诊断包含涉及的挂载路径。
+// 受管流的实际发送量、缓冲是否填满和提前停止由本次执行决定。
+// 调用只读，警告不会令 Validate 或 Start 拒绝这张图。
+func (g *Graph) TopologyWarnings() []error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var warnings []error
+	g.problemsStreamModelLocked("", mountChain{g}, g.declaredCapacity(), false, &warnings)
+	return warnings
+}
+
 // topologyAt 是递归的**入口**：自己加锁，再交给递归体（与 problemsWithStreamsAt 同一形状、同一理由：
 // 父图持着自己的锁，子图那把锁由子图自己取）。`capacity` 是这一层继承下来的有效名额上限。
 func (g *Graph) topologyAt(at string, chain mountChain, capacity int, streams map[string][]error) *Topology {

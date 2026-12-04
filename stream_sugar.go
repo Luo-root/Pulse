@@ -117,7 +117,7 @@ func ConsumeStream[T any](g *Graph, id, description string, in Key[Stream[T]],
 		return fmt.Errorf("pulse: ConsumeStream %q: WithBuffer(%d) is only supported by ProduceStream / TeeStream; ConsumeStream does not create a buffer", id, cfg.buf)
 	}
 	cfg.messageOptions = append([]MessageOption(nil), cfg.messageOptions...)
-	return g.Add(NewNode(id, description, Requires(in), nil, func(rc *RunCtx) error {
+	node := NewNode(id, description, Requires(in), nil, func(rc *RunCtx) error {
 		stream, err := Get(rc, in)
 		if err != nil {
 			return err
@@ -145,7 +145,9 @@ func ConsumeStream[T any](g *Graph, id, description string, in Key[Stream[T]],
 				return stream.Stop(rc)
 			}
 		}
-	}, cfg.aspects...))
+	}, cfg.aspects...)
+	node.managedStreamKind = managedStreamConsume
+	return g.Add(node)
 }
 
 // TeeStream 把每条受管输入复制到显式列出的分支，每个分支收到完整同序的数据。
@@ -172,7 +174,7 @@ func TeeStream[T any](g *Graph, id, description string, in Key[Stream[T]], outs 
 	outs = append([]Key[Stream[T]](nil), outs...)
 	cfg := newStreamConfig(opts)
 	cfg.messageOptions = append([]MessageOption(nil), cfg.messageOptions...)
-	return g.Add(NewNode(id, description, Requires(in), Provides(outs...), func(rc *RunCtx) error {
+	node := NewNode(id, description, Requires(in), Provides(outs...), func(rc *RunCtx) error {
 		stream, err := Get(rc, in)
 		if err != nil {
 			return err
@@ -222,5 +224,7 @@ func TeeStream[T any](g *Graph, id, description string, in Key[Stream[T]], outs 
 				return err
 			}
 		}
-	}, cfg.aspects...))
+	}, cfg.aspects...)
+	node.managedStreamKind = managedStreamTee
+	return g.Add(node)
 }

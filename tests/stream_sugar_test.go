@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	p "github.com/Luo-root/pulse"
 )
@@ -25,6 +27,114 @@ func sugarSource(t *testing.T, g *p.Graph, key p.Key[p.Stream[int]], values ...i
 		}
 		return nil
 	}, p.WithBuffer(1)))
+}
+
+func TestManagedStreamCompletionWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		values  []int
+		gate    bool
+		early   bool
+		fixed   bool
+		timeout bool
+	}{
+		{name: "backpressure", values: []int{1, 2, 3}, gate: true, timeout: true},
+		{name: "fits-buffer", values: []int{1}, gate: true},
+		{name: "early-stop", values: []int{1, 2, 3}, gate: true, early: true},
+		{name: "independent-reader", values: []int{1, 2, 3}},
+		{name: "fixed-skip", gate: true, fixed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				root := managedPublicGraph(t, "root", p.WithMaxRunning(1))
+				g := root
+				if tc.fixed {
+					g = managedPublicGraph(t, "pipeline")
+				}
+				child := managedPublicGraph(t, "child")
+				in, left, right := p.NewKey[p.Stream[int]]("input"), p.NewKey[p.Stream[int]]("left"), p.NewKey[p.Stream[int]]("right")
+				summary := p.NewKey[int]("summary")
+				managedPublicOK(t, child.DeclareInput(p.NewPort(left)))
+				managedPublicOK(t, child.DeclareOutput(p.NewPort(summary)))
+				var leftCount, rightCount int
+				managedPublicOK(t, p.ConsumeStream(child, "drain", "", left, func(*p.RunCtx, int) error {
+					leftCount++
+					if tc.early {
+						return p.ErrStreamStopped
+					}
+					return nil
+				}))
+				managedPublicOK(t, child.Add(p.NewNode("summary", "", nil, p.Provides(summary), func(rc *p.RunCtx) error { return p.Set(rc, summary, 1) })))
+				if tc.fixed {
+					managedPublicOK(t, g.DeclareInput(p.NewPort(in)))
+				} else {
+					sugarSource(t, g, in, tc.values...)
+				}
+				managedPublicOK(t, p.TeeStream(g, "tee", "", in, p.Keys(left, right), p.WithBuffer(1)))
+				managedPublicOK(t, p.Sub(g, "child", "", []p.SubBind{p.In(left, left), p.Out(summary, summary)}, child))
+				requires := p.Requires(right)
+				if tc.gate {
+					requires = p.Deps(requires, p.Requires(summary))
+				}
+				managedPublicOK(t, g.Add(p.NewNode("right-reader", "", requires, nil, func(rc *p.RunCtx) error {
+					stream, err := p.Get(rc, right)
+					if err != nil {
+						return err
+					}
+					for {
+						delivery, err := stream.Receive(rc)
+						if err == io.EOF {
+							return nil
+						}
+						if err != nil {
+							return err
+						}
+						rightCount++
+						if err := delivery.Ack(); err != nil {
+							return err
+						}
+					}
+				})))
+				if tc.fixed {
+					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.FixSkip(in)}, g))
+				}
+				managedPublicOK(t, root.Validate())
+				warnings := root.TopologyWarnings()
+				if tc.gate && !tc.fixed {
+					if len(warnings) != 1 {
+						t.Fatalf("warnings = %v, want one conditional cycle", warnings)
+					}
+					for _, text := range []string{"child/drain", "right-reader", "summary", "depends on runtime behavior", "EOF"} {
+						if !strings.Contains(warnings[0].Error(), text) {
+							t.Errorf("warning %q does not contain %q", warnings[0], text)
+						}
+					}
+				} else if len(warnings) != 0 {
+					t.Fatalf("unexpected warnings: %v", warnings)
+				}
+				if problems := root.Topology().Problems; len(problems) != 0 {
+					t.Fatalf("unexpected topology problems: %v", problems)
+				}
+				err := root.Run(ctx, p.Inputs{})
+				if tc.timeout {
+					if !errors.Is(err, context.DeadlineExceeded) || leftCount != 1 || rightCount != 0 {
+						t.Fatalf("Run = %v, counts %d/%d, want blocked after first left message", err, leftCount, rightCount)
+					}
+					return
+				}
+				managedPublicOK(t, err)
+				wantLeft := len(tc.values)
+				if tc.early {
+					wantLeft = 1
+				}
+				if leftCount != wantLeft || rightCount != len(tc.values) {
+					t.Fatalf("counts %d/%d, want %d/%d", leftCount, rightCount, wantLeft, len(tc.values))
+				}
+			})
+		})
+	}
 }
 
 func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {

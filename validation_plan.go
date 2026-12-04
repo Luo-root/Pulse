@@ -196,7 +196,7 @@ func (p *validationPlan) evaluate(known streamKnownInputs) *validationFacts {
 	t.connectAliases()
 	t.collectReaders()
 	f := &validationFacts{tree: t, lifecycle: make(map[string][]error)}
-	t.problemsLifecycle(f.lifecycle, known.checkpoint)
+	t.problemsLifecycle(f.lifecycle, known.checkpoint, nil)
 	f.firstLifecycle = t.firstValidationProblem(f.lifecycle)
 	if len(t.groups) == 0 {
 		// 普通 Sub 的四种模式只保留生命周期结论，整棵展开工作树随即释放。

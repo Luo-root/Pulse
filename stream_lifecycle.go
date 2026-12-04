@@ -45,7 +45,7 @@ func (w *streamWaitGraph) sendWait(from, to int, reason string) {
 	w.sends = append(w.sends, streamWaitEdge{from: from, to: to, reason: reason})
 }
 
-func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) {
+func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
 	// 含 Sub 的层由这份展开图核真实依赖；普通简单图仍走既有 DAG 判据。
 	expanded := make(map[string]bool)
 	for _, n := range t.nodes {
@@ -58,6 +58,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 	arrivals, completed := make(map[*streamKey]int), make(map[*streamSite]int)
 	closed, sent := make(map[*streamGroup]int), make(map[*streamNode]int)
 	bridged := make(map[*streamNode]int)
+	var conditional []streamWaitEdge
 	for _, n := range t.nodes {
 		starts[n] = w.event(fmt.Sprintf("node %q start", n.at), n.site.at)
 		finishes[n] = w.event(fmt.Sprintf("node %q finish", n.at), n.site.at)
@@ -155,6 +156,18 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 				}
 			}
 		}
+		if warnings != nil && n.def.managedStreamKind != 0 {
+			from := finish
+			if n.def.managedStreamKind == managedStreamTee {
+				from = sent[n]
+			}
+			for _, ref := range n.def.requires {
+				key := n.site.keys[ref.name]
+				if closeEvent, ok := closed[key.group]; ok && !key.skipped {
+					conditional = append(conditional, streamWaitEdge{from, closeEvent, "managed stream reader may wait for input EOF"})
+				}
+			}
+		}
 		if !streamSender(n) {
 			continue
 		}
@@ -235,6 +248,42 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 			}
 		}
 	}
+	if len(conditional) != 0 {
+		*warnings = w.conditionalCycles(conditional, component)
+	}
+}
+
+func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int) []error {
+	for _, e := range edges {
+		w.wait(e.from, e.to, e.reason)
+	}
+	comps := w.dep.cyclicSCCs()
+	membership := make(map[int]int)
+	for i, comp := range comps {
+		for _, v := range comp {
+			membership[v] = i
+		}
+	}
+	// 同一个条件环分量只给一条见证。已有硬环内部的条件边不重复报告。
+	reported := make([]bool, len(comps))
+	var warnings []error
+	for _, e := range edges {
+		i, from := membership[e.from]
+		j, to := membership[e.to]
+		if !from || !to || i != j || reported[i] {
+			continue
+		}
+		a, hardFrom := hardComponents[e.from]
+		b, hardTo := hardComponents[e.to]
+		if hardFrom && hardTo && a == b {
+			continue
+		}
+		if _, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
+			warnings = append(warnings, fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
+			reported[i] = true
+		}
+	}
+	return warnings
 }
 
 // 每个环分量一条具体见证，在分量内找锚点的真实回程。

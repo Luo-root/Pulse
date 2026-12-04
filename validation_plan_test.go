@@ -431,7 +431,7 @@ func validationPlanReference(g *Graph, capacity int, known streamKnownInputs, de
 	streams := make(map[string][]error)
 	tree.problemsSlots(streams)
 	tree.problemsReaders(streams)
-	tree.problemsLifecycle(streams, known.checkpoint)
+	tree.problemsLifecycle(streams, known.checkpoint, nil)
 	if problems := g.problemsWithStreamsAtLocked("", mountChain{g}, capacity, streams); len(problems) != 0 {
 		return problems[0]
 	}

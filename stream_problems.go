@@ -69,18 +69,18 @@ type streamGroup struct {
 // 来源 → 出口 → 普通依赖环 → 流式 → 子树的既有顺序。根 capacity 已解析
 // ExecOption > 定义声明；子层有声明就新建池，否则继承同一池（不能按数值合并）。
 func (g *Graph) problemsStreamLocked(at string, chain mountChain, capacity int, known ...streamKnownInputs) map[string][]error {
-	out, _ := g.problemsStreamModelLocked(at, chain, capacity, false, known...)
+	out, _ := g.problemsStreamModelLocked(at, chain, capacity, false, nil, known...)
 	return out
 }
 
 // problemsTopologyStreamsLocked 保留正常检查的诊断与顺序，只为未覆盖的子视图补齐事实。
 // 补充检查仍从真实根展开，不能把子图的出口当根出口，或丢失进入子图的 skip、别名、池与切面。
 func (g *Graph) problemsTopologyStreamsLocked(at string, chain mountChain, capacity int) map[string][]error {
-	out, unbound := g.problemsStreamModelLocked(at, chain, capacity, false)
+	out, unbound := g.problemsStreamModelLocked(at, chain, capacity, false, nil)
 	if !unbound {
 		return out
 	}
-	complete, _ := g.problemsStreamModelLocked(at, chain, capacity, true)
+	complete, _ := g.problemsStreamModelLocked(at, chain, capacity, true, nil)
 	for site, problems := range complete {
 		if _, checked := out[site]; !checked {
 			out[site] = problems
@@ -91,7 +91,7 @@ func (g *Graph) problemsTopologyStreamsLocked(at string, chain mountChain, capac
 
 // problemsStreamModelLocked 的第二个返回值表示有子树因绑定失败而未纳入正常检查。
 // 只在 Topology 的例外路径展开这些子树；Validate / Start 始终使用正常模型。
-func (g *Graph) problemsStreamModelLocked(at string, chain mountChain, capacity int, includeUnbound bool, known ...streamKnownInputs) (map[string][]error, bool) {
+func (g *Graph) problemsStreamModelLocked(at string, chain mountChain, capacity int, includeUnbound bool, warnings *[]error, known ...streamKnownInputs) (map[string][]error, bool) {
 	if !g.needsWaitTreeLocked() {
 		return nil, false
 	}
@@ -127,7 +127,7 @@ func (g *Graph) problemsStreamModelLocked(at string, chain mountChain, capacity 
 	}
 	t.problemsSlots(out)
 	t.problemsReaders(out)
-	t.problemsLifecycle(out, facts.checkpoint)
+	t.problemsLifecycle(out, facts.checkpoint, warnings)
 	return out, t.unbound
 }
 
