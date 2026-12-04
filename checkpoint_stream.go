@@ -239,27 +239,24 @@ type checkpointStream struct {
 }
 
 func checkCheckpointDeclaration(config *checkpointConfig, ref keyRef) error {
-	if isManagedStreamType(ref.typ) {
+	if element := checkpointKey(ref).Element; element != nil {
 		if !config.hooks.StreamHooks.complete() {
 			return fmt.Errorf("checkpoint stream key %q requires complete StreamHooks", ref.name)
 		}
-		if checkpointKey(ref).Element == nil {
-			return fmt.Errorf("checkpoint stream key %q must use a Stream value endpoint", ref.name)
-		}
-		if checkpointChannelType(checkpointKey(ref).Element, nil) {
+		if checkpointChannelType(element, nil) {
 			return fmt.Errorf("checkpoint stream key %q element contains a channel", ref.name)
 		}
 		return nil
 	}
 	if checkpointChannelType(ref.typ, nil) {
-		return fmt.Errorf("checkpoint mode does not support channel key %q", ref.name)
+		return fmt.Errorf("checkpoint mode does not support key %q containing a channel or stream endpoint", ref.name)
 	}
 	return nil
 }
 
 func checkpointKey(ref keyRef) CheckpointKey {
 	key := CheckpointKey{Name: ref.name, Type: ref.typ}
-	if isManagedStreamType(ref.typ) && ref.typ.Kind() == reflect.Struct {
+	if isManagedStreamType(ref.typ) {
 		key.Element = reflect.Zero(ref.typ).Interface().(managedStreamDeclaration).pulseStreamElement()
 	}
 	return key

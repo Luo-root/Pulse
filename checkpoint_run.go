@@ -130,9 +130,11 @@ func (g *Graph) checkCheckpointLocked(c *checkpointConfig, chain mountChain) err
 			}
 		}
 		if n.child != nil && !chain.has(n.child) {
-			n.child.mu.Lock()
-			err := n.child.checkCheckpointLocked(c, chain.push(n.child))
-			n.child.mu.Unlock()
+			err := func() error {
+				n.child.mu.Lock()
+				defer n.child.mu.Unlock()
+				return n.child.checkCheckpointLocked(c, chain.push(n.child))
+			}()
 			if err != nil {
 				return err
 			}
@@ -743,7 +745,7 @@ func checkpointChannelValue(v reflect.Value, seen map[checkpointValueVisit]bool)
 	if !v.IsValid() {
 		return false
 	}
-	if v.Kind() == reflect.Chan {
+	if v.Kind() == reflect.Chan || isManagedStreamType(v.Type()) {
 		return true
 	}
 	if v.Kind() == reflect.Interface {

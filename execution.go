@@ -422,81 +422,10 @@ func (e *Execution) Start() error {
 
 // start 的内部提交点允许挂载在子执行验证成功后、任何节点启动前发布实时接线。
 func (e *Execution) start(bindOutputs func() error) error {
-	g := e.graph
-	// 开放定义的最终校验与封口仍在装配边界内；冻结树只需根锁，
-	// 宿主登记也取根锁，故检查期间本轮订阅事实不会变化。
-	assembly := g.lockValidation()
-	known := streamKnownInputs{
-		skipped: e.streamInputSkips(), hasAspects: len(e.aspects) != 0,
-		hostReads: e.hostStreamReads(), checkpoint: e.checkpoint != nil,
-	}
-	// 子执行来自已通过整树检查并封口的挂载位置。流的父侧消费者和兄弟池都属于
-	// 那次检查的上下文，不能在这里把子树当作独立根重新判。每次运行的输入仍在下方核验。
-	if !e.mounted {
-		if err := g.validateRunLocked(e.lim.capacity(), known); err != nil {
-			g.unlockValidation(assembly)
-			return err
-		}
-	}
-	// 启动条件再判一眼（与创建那一刻同一份判据、同一句报文）：这份执行的输入是**创建时**
-	// 按当时那张定义收下的，而从那之后定义还长得进去——这一眼之后紧接着就是封口，于是
-	// 「判过的定义」与「封上的定义」是同一个版本（见 checkStartInputsLocked）。
-	if err := g.checkStartInputsLocked(e.seeded); err != nil {
-		g.unlockValidation(assembly)
+	nodes, hostReaders, err := e.prepareStart(bindOutputs)
+	if err != nil {
 		return err
 	}
-	if err := e.checkHostStreamInputsLocked(); err != nil {
-		g.unlockValidation(assembly)
-		return err
-	}
-	e.mu.Lock()
-	if e.started {
-		e.mu.Unlock()
-		g.unlockValidation(assembly)
-		return ErrGraphStarted
-	}
-	if e.checkpoint != nil {
-		// 整批恢复与声明按即将封口的同一版本核验，失败零灌槽、零事件、零封口。
-		err := g.checkCheckpointLocked(e.checkpoint, mountChain{g})
-		if err == nil {
-			err = e.checkCheckpointInputsLocked()
-		}
-		if err == nil {
-			err = g.checkRestoreLocked(e.restore)
-		}
-		if err != nil {
-			e.mu.Unlock()
-			g.unlockValidation(assembly)
-			return err
-		}
-		if err := e.applyRestoreLocked(); err != nil {
-			e.mu.Unlock()
-			g.unlockValidation(assembly)
-			return e.stopCheckpoint("restore streams", err)
-		}
-	}
-	// 全部校验通过才封整棵树；挂载执行已由根检查并冻结，不为每个
-	// child.Start 另编一份脱离父侧读者环境的子树模型。
-	if !e.mounted {
-		g.freezeValidationLocked()
-	}
-	if bindOutputs != nil {
-		if err := bindOutputs(); err != nil {
-			e.mu.Unlock()
-			g.unlockValidation(assembly)
-			return err
-		}
-	}
-	nodes := append([]*Node(nil), g.nodes...)
-	hostReaders := make([]keyRef, 0, len(e.hostReaders))
-	for _, ref := range e.hostReaders {
-		hostReaders = append(hostReaders, ref)
-	}
-	e.started = true
-	// 宿主读取组的必需义务也属于执行终态；尾部未确认时不能提前成功并关闭持久会话。
-	e.wg.Add(len(nodes) + len(hostReaders) + 1) // +1：started 那一发落地前，Wait 不该溜过去
-	e.mu.Unlock()
-	g.unlockValidation(assembly)
 
 	e.notify(func(o Observer) { o.OnGraphStarted(e.site) })
 	e.wg.Done()
@@ -509,6 +438,82 @@ func (e *Execution) start(bindOutputs func() error) error {
 		go e.runNode(n)
 	}
 	return nil
+}
+
+// prepareStart 在同一装配边界内验证并登记本次启动。
+func (e *Execution) prepareStart(bindOutputs func() error) (nodes []*Node, hostReaders []keyRef, err error) {
+	var restoreErr error
+	defer func() {
+		if restoreErr != nil {
+			// 先释放执行锁和装配锁，再终止执行树。
+			err = e.stopCheckpoint("restore streams", restoreErr)
+		}
+	}()
+	g := e.graph
+	// 开放定义的最终校验与封口仍在装配边界内；冻结树只需根锁，
+	// 宿主登记也取根锁，故检查期间本轮订阅事实不会变化。
+	assembly := g.lockValidation()
+	defer g.unlockValidation(assembly)
+	known := streamKnownInputs{
+		skipped: e.streamInputSkips(), hasAspects: len(e.aspects) != 0,
+		hostReads: e.hostStreamReads(), checkpoint: e.checkpoint != nil,
+	}
+	// 子执行来自已通过整树检查并封口的挂载位置。流的父侧消费者和兄弟池都属于
+	// 那次检查的上下文，不能在这里把子树当作独立根重新判。每次运行的输入仍在下方核验。
+	if !e.mounted {
+		if err := g.validateRunLocked(e.lim.capacity(), known); err != nil {
+			return nil, nil, err
+		}
+	}
+	// 启动条件再判一眼（与创建那一刻同一份判据、同一句报文）：这份执行的输入是**创建时**
+	// 按当时那张定义收下的，而从那之后定义还长得进去——这一眼之后紧接着就是封口，于是
+	// 「判过的定义」与「封上的定义」是同一个版本（见 checkStartInputsLocked）。
+	if err := g.checkStartInputsLocked(e.seeded); err != nil {
+		return nil, nil, err
+	}
+	if err := e.checkHostStreamInputsLocked(); err != nil {
+		return nil, nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.started {
+		return nil, nil, ErrGraphStarted
+	}
+	if e.checkpoint != nil {
+		// 整批恢复与声明按即将封口的同一版本核验，失败零灌槽、零事件、零封口。
+		err := g.checkCheckpointLocked(e.checkpoint, mountChain{g})
+		if err == nil {
+			err = e.checkCheckpointInputsLocked()
+		}
+		if err == nil {
+			err = g.checkRestoreLocked(e.restore)
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		if restoreErr = e.applyRestoreLocked(); restoreErr != nil {
+			return nil, nil, restoreErr
+		}
+	}
+	// 全部校验通过才封整棵树；挂载执行已由根检查并冻结，不为每个
+	// child.Start 另编一份脱离父侧读者环境的子树模型。
+	if !e.mounted {
+		g.freezeValidationLocked()
+	}
+	if bindOutputs != nil {
+		if err := bindOutputs(); err != nil {
+			return nil, nil, err
+		}
+	}
+	nodes = append([]*Node(nil), g.nodes...)
+	hostReaders = make([]keyRef, 0, len(e.hostReaders))
+	for _, ref := range e.hostReaders {
+		hostReaders = append(hostReaders, ref)
+	}
+	e.started = true
+	// 宿主读取组的必需义务也属于执行终态；尾部未确认时不能提前成功并关闭持久会话。
+	e.wg.Add(len(nodes) + len(hostReaders) + 1) // +1：started 那一发落地前，Wait 不该溜过去
+	return nodes, hostReaders, nil
 }
 
 // streamInputSkips 只读创建时供给的外部输入，不采信节点运行留下的输出。

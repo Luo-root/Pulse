@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -692,10 +693,12 @@ type managedStreamDeclaration interface {
 	pulseStreamElement() reflect.Type
 }
 
-var managedStreamDeclarationType = reflect.TypeOf((*managedStreamDeclaration)(nil)).Elem()
+var managedStreamTypePackage = reflect.TypeFor[Stream[struct{}]]().PkgPath()
 
 func isManagedStreamType(t reflect.Type) bool {
-	return t != nil && t.Implements(managedStreamDeclarationType)
+	// Go 的实例化类型名含类型实参。包路径和声明名共同标识 Stream，
+	// 外层结构体提升了方法也仍使用它自己的类型名。
+	return t != nil && t.Kind() == reflect.Struct && t.PkgPath() == managedStreamTypePackage && strings.HasPrefix(t.Name(), "Stream[")
 }
 
 func isLiveStreamType(t reflect.Type) bool {
