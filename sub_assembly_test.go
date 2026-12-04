@@ -108,7 +108,7 @@ func hookupRace(t *testing.T, read func(*Graph) error) {
 
 // TestSubHookupRaceWithReadOnlyEntry 走 `Validate()` 这条读路（它递归读子图、并算声明名额）。
 func TestSubHookupRaceWithReadOnlyEntry(t *testing.T) {
-	hookupRace(t, func(child *Graph) error { return child.Validate() })
+	hookupRace(t, func(child *Graph) error { return child.Validate().Err() })
 }
 
 // TestSubHookupRaceWithTopology 走 `Topology()` 这条读路——#308 新加的「任何时候可调」
@@ -469,7 +469,7 @@ func TestLateChildProviderIsRejectedAtAssembly(t *testing.T) {
 		}
 	}
 	// 失败的那次 Add 不留痕：整棵树照旧校验通过、跑得通，父侧那条值照旧桥回。
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		t.Fatalf("失败的 Add 写脏了定义：%v", err)
 	}
 	if err := runOn(g); err != nil {

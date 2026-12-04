@@ -27,7 +27,7 @@ func TestValidationPlanFixedSkipModes(t *testing.T) {
 				return nil
 			})))
 			streamTestMust(t, Sub(root, "child", "", []SubBind{FixSkip(trigger)}, child))
-			streamTestMust(t, root.Validate())
+			streamTestMust(t, root.Validate().Err())
 			plan := root.validation
 			pass := func(rc *RunCtx, next func(*RunCtx) error) error { return next(rc) }
 			for _, aspects := range []bool{false, true, false, true} {
@@ -77,7 +77,7 @@ func TestValidationPlanCheckpointModeAndRestore(t *testing.T) {
 	streamTestMust(t, leaf.DeclareOutput(NewPort(value)))
 	root := streamTestGraph(t, "mixed-root")
 	streamTestMust(t, Sub(root, "child", "", []SubBind{Out(value, value)}, leaf))
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	for _, reliable := range []bool{false, true, false, true} {
 		probe := &checkpointProbe{}
 		var opts []ExecOption
@@ -114,7 +114,7 @@ func TestValidationPlanCheckpointModeAndRestore(t *testing.T) {
 	defer e.Cancel()
 	streamTestMust(t, e.RestoreNodes([]NodeCheckpoint{{NodeID: "target", Reason: NodeCompleted, Outputs: []CheckpointOutput{{Key: CheckpointKey{Name: "y", Type: reflect.TypeFor[int]()}, State: SlotStateReady, Value: 2}}}}))
 	streamTestMust(t, g.Add(NewNode("source", "", nil, Provides(x), nil)))
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	if err := e.Start(); err == nil || !strings.Contains(err.Error(), "required producer") {
 		t.Fatalf("frozen validation bypassed restore recheck: %v", err)
 	}
@@ -155,12 +155,12 @@ func TestValidationPlanFailureInstallsNothing(t *testing.T) {
 	}
 	assertOpen()
 	streamTestMust(t, child.Add(NewNode("missing", "", Requires(missing), nil, nil)))
-	if err := root.Validate(); err == nil {
+	if err := root.Validate().Err(); err == nil {
 		t.Fatal("invalid child accepted")
 	}
 	assertOpen()
 	streamTestMust(t, child.Add(NewNode("repair", "", nil, Provides(missing), nil)))
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	if !root.sealed || !child.sealed || root.validation == nil {
 		t.Fatal("repaired tree was not frozen")
 	}
@@ -180,7 +180,7 @@ func TestValidationPlanMountPoolsRemainDistinct(t *testing.T) {
 	for _, mount := range []string{"left", "right"} {
 		streamTestMust(t, Sub(root, mount, "", []SubBind{Fix(optional, 1)}, child))
 	}
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	for _, capacity := range []int{2, 1, 0, 2} {
 		streamTestMust(t, root.Run(t.Context(), Inputs{}, WithExecMaxRunning(capacity)))
 	}
@@ -217,11 +217,11 @@ func validationPlanOrdinarySub(tb testing.TB, size int) (*Graph, *Graph) {
 
 func TestValidationPlanReuseWorkAndLocks(t *testing.T) {
 	root, child := validationPlanOrdinarySub(t, 1000)
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	plan := root.validation
-	streamTestMust(t, root.Validate()) // 固定模式求值一次，后续只读既有事实。
+	streamTestMust(t, root.Validate().Err()) // 固定模式求值一次，后续只读既有事实。
 	if allocs := testing.AllocsPerRun(20, func() {
-		if err := root.Validate(); err != nil {
+		if err := root.Validate().Err(); err != nil {
 			panic(err)
 		}
 	}); allocs != 0 {
@@ -233,7 +233,7 @@ func TestValidationPlanReuseWorkAndLocks(t *testing.T) {
 	assemblyMu.Lock()
 	child.mu.Lock()
 	done := make(chan error, 2)
-	go func() { done <- root.Validate(); done <- e.Start() }()
+	go func() { done <- root.Validate().Err(); done <- e.Start() }()
 	var results []error
 	timedOut := false
 	for range 2 {
@@ -267,17 +267,17 @@ func TestValidationPlanSharedDefinitionsAcrossRoots(t *testing.T) {
 	leaf := streamTestGraph(t, "shared-leaf")
 	streamTestMust(t, leaf.DeclareInput(NewPort(port)))
 	streamTestMust(t, leaf.Add(NewNode("body", "", nil, nil, func(*RunCtx) error { return nil })))
-	streamTestMust(t, leaf.Validate())
+	streamTestMust(t, leaf.Validate().Err())
 	graphs := []*Graph{leaf}
 	for i := range 32 {
 		parent := streamTestGraph(t, fmt.Sprint("shared-", i))
 		streamTestMust(t, parent.DeclareInput(NewPort(port)))
 		streamTestMust(t, Sub(parent, "mount", "", []SubBind{In(port, port)}, graphs[len(graphs)-1]))
-		streamTestMust(t, parent.Validate())
+		streamTestMust(t, parent.Validate().Err())
 		graphs = append(graphs, parent)
 	}
 	for i, g := range graphs {
-		streamTestMust(t, g.Validate())
+		streamTestMust(t, g.Validate().Err())
 		if g.validationDefinition == nil || len(g.validationDefinition.nodes) != 1 {
 			t.Fatal("root retained declarations outside its own layer")
 		}
@@ -299,13 +299,13 @@ func TestValidationPlanPlainRootAvoidsUnusedDeclarations(t *testing.T) {
 		key := NewKey[int](fmt.Sprint("value", i))
 		streamTestMust(t, g.Add(NewNode(fmt.Sprint("source", i), "", nil, Provides(key), nil)))
 	}
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	if g.validationDefinition != nil || g.validation.definition != nil {
 		t.Fatal("standalone ordinary validation retained an unused declaration tree")
 	}
 	assemblyMu.Lock()
 	done := make(chan error, 1)
-	go func() { done <- g.Validate() }()
+	go func() { done <- g.Validate().Err() }()
 	var err error
 	select {
 	case err = <-done:
@@ -324,14 +324,14 @@ func TestValidationPlanSealedChildFirstRootUsesDeclarations(t *testing.T) {
 	port := NewKey[int]("optional")
 	streamTestMust(t, middle.DeclareInput(NewPort(port)))
 	streamTestMust(t, Sub(root, "middle", "", []SubBind{Fix(port, 1)}, middle))
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	if middle.validation != nil || leaf.validation != nil {
 		t.Fatal("mounting eagerly installed an independent root plan")
 	}
 	assemblyMu.Lock()
 	leaf.mu.Lock()
 	done := make(chan error, 1)
-	go func() { done <- middle.Validate() }()
+	go func() { done <- middle.Validate().Err() }()
 	var err error
 	timedOut := false
 	select {
@@ -400,7 +400,7 @@ func validationPlanComparisonGraph(t *testing.T, native, cut, own, gated, consum
 		}
 		streamTestMust(t, Sub(root, mount, "", binds, child))
 	}
-	streamTestMust(t, root.Validate())
+	streamTestMust(t, root.Validate().Err())
 	return root
 }
 
@@ -431,7 +431,7 @@ func validationPlanReference(g *Graph, capacity int, known streamKnownInputs, de
 	streams := make(map[string][]error)
 	tree.problemsSlots(streams)
 	tree.problemsReaders(streams)
-	tree.problemsLifecycle(streams, known.checkpoint)
+	tree.problemsLifecycle(streams, known.checkpoint, nil)
 	if problems := g.problemsWithStreamsAtLocked("", mountChain{g}, capacity, streams); len(problems) != 0 {
 		return problems[0]
 	}
@@ -496,7 +496,7 @@ func TestValidationPlanSealedChildFailureDiscardsCandidate(t *testing.T) {
 	if child.validation != nil || child.validationDefinition != declaration || e.started {
 		t.Fatal("failed independent root check published a candidate or changed the shared declarations")
 	}
-	streamTestMust(t, child.Validate()) // 自身受管出口允许稍后登记宿主。
+	streamTestMust(t, child.Validate().Err()) // 自身受管出口允许稍后登记宿主。
 	if child.validation.definition != declaration || child.validation.pending {
 		t.Fatal("successful independent root check did not publish its complete candidate")
 	}
@@ -508,7 +508,7 @@ func TestValidationPlanSharedModesConcurrentAndDisposable(t *testing.T) {
 	other := streamTestGraph(t, "other-root", WithAspects(func(rc *RunCtx, next func(*RunCtx) error) error { return next(rc) }))
 	trigger, value := NewKey[int]("trigger"), NewKey[int]("value")
 	streamTestMust(t, Sub(other, "fixed", "", []SubBind{FixSkip(trigger), Out(value, value)}, shared))
-	streamTestMust(t, other.Validate())
+	streamTestMust(t, other.Validate().Err())
 	if g.validation.definition.nodes[0].child != other.validation.definition.nodes[0].child || shared.validation != nil {
 		t.Fatal("multiple roots did not share the sealed child's pure declarations")
 	}
@@ -572,7 +572,7 @@ func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	if err := root.Validate(); err != nil {
+	if err := root.Validate().Err(); err != nil {
 		b.Fatal(err)
 	}
 	b.Run("first-mode", func(b *testing.B) {
@@ -597,16 +597,16 @@ func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
 
 func BenchmarkValidationPlanOrdinarySub(b *testing.B) {
 	g, _ := validationPlanOrdinarySub(b, 1000)
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		b.Fatal(err)
 	}
 	b.Run("frozen", func(b *testing.B) {
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			b.Fatal(err)
 		}
 		b.ReportAllocs()
 		for b.Loop() {
-			if err := g.Validate(); err != nil {
+			if err := g.Validate().Err(); err != nil {
 				b.Fatal(err)
 			}
 		}

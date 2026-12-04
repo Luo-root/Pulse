@@ -201,7 +201,7 @@ func ExampleProduceStream() {
 		}); err != nil {
 		panic(err)
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		panic(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

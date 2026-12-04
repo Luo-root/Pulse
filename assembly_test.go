@@ -113,7 +113,7 @@ func TestSubRejectsSealedDefinitionAtItsOwnEntry(t *testing.T) {
 			coreContractOK(t, child.DeclareInput(NewPort(in)))
 			coreContractOK(t, child.DeclareOutput(NewPort(in)))
 			if seal == "Validate" {
-				coreContractOK(t, parent.Validate())
+				coreContractOK(t, parent.Validate().Err())
 			} else {
 				coreContractRun(t, parent, Inputs{})
 			}
@@ -616,7 +616,7 @@ func TestZeroSourceInTableCountsAsMissing(t *testing.T) {
 	if _, ok := g.producer[k.name]; ok {
 		t.Fatal("没声明过的 Key 不该出现在来源表里")
 	}
-	if err := g.Validate(); err == nil || !strings.Contains(err.Error(), "nothing provides it") {
+	if err := g.Validate().Err(); err == nil || !strings.Contains(err.Error(), "nothing provides it") {
 		t.Fatalf("没有来源的 Key 必须被拒：%v", err)
 	}
 
@@ -624,7 +624,7 @@ func TestZeroSourceInTableCountsAsMissing(t *testing.T) {
 	g.mu.Lock()
 	g.producer[k.name] = source{}
 	g.mu.Unlock()
-	if err := g.Validate(); err == nil || !strings.Contains(err.Error(), "nothing provides it") {
+	if err := g.Validate().Err(); err == nil || !strings.Contains(err.Error(), "nothing provides it") {
 		t.Fatalf("零值来源必须按「没有来源」拒：%v", err)
 	}
 
@@ -650,7 +650,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 		mustAdd(t, g, NewNode("A", "", Requires(y), Provides(x), func(rc *RunCtx) error { return nil }))
 		mustAdd(t, g, NewNode("B", "", Requires(x), Provides(y), func(rc *RunCtx) error { return nil }))
 
-		verr := g.Validate()
+		verr := g.Validate().Err()
 		if verr == nil {
 			t.Fatal("Validate 放行了一张含环的图")
 		}
@@ -671,7 +671,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 	t.Run("无来源的 Requires", func(t *testing.T) {
 		g := mustNew(t, context.Background(), "test")
 		mustAdd(t, g, NewNode("waiter", "", Requires(kA), nil, func(rc *RunCtx) error { return nil }))
-		err := g.Validate()
+		err := g.Validate().Err()
 		if err == nil {
 			t.Fatal("Validate 放行了一张等不到值的图")
 		}
@@ -683,7 +683,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 		if err := seedOn(g, kA, "seeded"); err != nil {
 			t.Fatalf("Validate 之后补 Seed 被拒：%v（说明它改了状态）", err)
 		}
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("补上来源后应通过：%v", err)
 		}
 	})
@@ -701,7 +701,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 			}
 			return Set(rc, kB, v)
 		}))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("干净的图不该被 Validate 拒：%v", err)
 		}
 		// 封口 = 定义不再变化：补节点被拒，而且是 ErrGraphStarted 这个哨兵
@@ -721,7 +721,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 			t.Fatalf("封口之后照常跑：%v", err)
 		}
 		// 已经启动的图直接通过：它在 Start 那一刻就过了同一套判据
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("已跑完的图 Validate = %v, want nil", err)
 		}
 	})
@@ -729,14 +729,14 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 	t.Run("校验失败不封口：补上缺的那块再校验正是要支持的用法", func(t *testing.T) {
 		g := mustNew(t, context.Background(), "test")
 		mustAdd(t, g, NewNode("waiter", "", Requires(kA), nil, func(rc *RunCtx) error { return nil }))
-		if err := g.Validate(); err == nil {
+		if err := g.Validate().Err(); err == nil {
 			t.Fatal("缺来源的图不该过校验")
 		}
 		// 失败之后**没有**封口：补一个提供者就能接着装、接着校验
 		mustAdd(t, g, NewNode("feeder", "", nil, Provides(kA), func(rc *RunCtx) error {
 			return Set(rc, kA, "v")
 		}))
-		if err := g.Validate(); err != nil {
+		if err := g.Validate().Err(); err != nil {
 			t.Fatalf("补上提供者后应通过：%v", err)
 		}
 	})
@@ -792,7 +792,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 
 	t.Run("通过即封口：整棵子树一起封（挂上去的子图也是这张定义的一部分）", func(t *testing.T) {
 		root, mid, leaf, keys := passThrough(t)
-		if err := root.Validate(); err != nil {
+		if err := root.Validate().Err(); err != nil {
 			t.Fatalf("干净的图树不该被 Validate 拒：%v", err)
 		}
 		for _, g := range []*Graph{root, mid, leaf} {
@@ -828,7 +828,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 		}, leaf); err != nil {
 			t.Fatalf("已封口的子图照样能被别处挂：%v", err)
 		}
-		if err := other.Validate(); err != nil {
+		if err := other.Validate().Err(); err != nil {
 			t.Fatalf("other.Validate = %v", err)
 		}
 	})
@@ -900,7 +900,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 			t.Fatalf("Sub = %v", err)
 		}
 
-		err := root.Validate()
+		err := root.Validate().Err()
 		if err == nil || !strings.Contains(err.Error(), "sealfail.ghost") {
 			t.Fatalf("子图里那条缺来源该从根图报出来，got %v", err)
 		}
@@ -919,7 +919,7 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 		mustAdd(t, child, NewNode("feeder", "", nil, Provides(ghost), func(rc *RunCtx) error {
 			return Set(rc, ghost, "v")
 		}))
-		if err := root.Validate(); err != nil {
+		if err := root.Validate().Err(); err != nil {
 			t.Fatalf("补上来源之后该通过：%v", err)
 		}
 		for _, g := range []*Graph{root, child} {
@@ -936,10 +936,10 @@ func TestValidateReportsWhatStartWouldReject(t *testing.T) {
 // 那棵树在封口那一刻不可能已经被改过。
 //
 // 少了这把锁会怎样（实测）：窗口里给挂着的子图加一个「要一条没人提供的输入」的节点，
-// `Validate()` 返回 nil，却把**没校验过**的那份封上了——此后既改不了（坏节点留在里面），
+// `Validate().Err()` 返回 nil，却把**没校验过**的那份封上了——此后既改不了（坏节点留在里面），
 // `Start()` 又重新报错。
 //
-// 判据是那条不变式：**`Validate()` 返回 nil ⇒ 刚封住的那棵树没有静态毛病**。
+// 判据是那条不变式：**`Validate().Err()` 返回 nil ⇒ 刚封住的那棵树没有静态毛病**。
 // 窗口靠 C2 那段大子图撑开：第一趟走到 C2 要花掉一整个校验的时间，而 C1 的锁在这段时间里
 // 是空的，动刀几乎必然落进窗口（实测：改前第 0 轮就中；改后全部轮次干净）。
 func TestValidateSealsOnlyWhatItChecked(t *testing.T) {
@@ -996,14 +996,14 @@ func TestValidateSealsOnlyWhatItChecked(t *testing.T) {
 			attacked <- c1.Add(bad)
 		}()
 
-		err := root.Validate()
+		err := root.Validate().Err()
 		aerr := <-attacked // 先等动刀落地：下面那句读的是它的结果
 		if err != nil {
 			continue // 这轮动刀抢在了校验之前（判的时候子图已经有毛病）——窗口没被碰到
 		}
 		if aerr == nil {
 			if probs := c1.Topology().Problems; len(probs) > 0 {
-				t.Fatalf("第 %d 轮：Validate() 返回 nil，却把带毛病的子图封上了（%v）", trial, probs[0])
+				t.Fatalf("第 %d 轮：Validate().Err() 返回 nil，却把带毛病的子图封上了（%v）", trial, probs[0])
 			}
 		}
 	}
@@ -1026,7 +1026,7 @@ func TestPlainValidationReuseKeepsEachRunsInputsAndSkip(t *testing.T) {
 		}
 		return Set(rc, output, value*2)
 	})))
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	if _, err := g.NewExecution(ctx, Inputs{}); err == nil || !strings.Contains(err.Error(), "has no value for this run") {
 		t.Fatalf("sealed graph forgot the next run's required input: %v", err)
 	}
@@ -1051,7 +1051,7 @@ func TestPlainValidationReuseKeepsEachRunsInputsAndSkip(t *testing.T) {
 		} else if state != SlotStateReady || got != value*2 {
 			t.Fatalf("run %d: (%d,%s), want (%d,ready)", i, got, state, value*2)
 		}
-		streamTestMust(t, g.Validate())
+		streamTestMust(t, g.Validate().Err())
 	}
 	if ran.Load() != 2 {
 		t.Fatalf("body executions=%d, want 2", ran.Load())
@@ -1074,7 +1074,7 @@ func TestSealedValidationStillChecksNativeQuota(t *testing.T) {
 			} else {
 				g, _ = streamTestBroadcastSub(t, 4, nil, shape == "nested-child", 0, 2)
 			}
-			streamTestMust(t, g.Validate())
+			streamTestMust(t, g.Validate().Err())
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			e, err := g.NewExecution(ctx, Inputs{}, WithExecMaxRunning(3))
@@ -1101,7 +1101,7 @@ func TestSealedValidationStillRequiresManagedHostReader(t *testing.T) {
 	})))
 	streamTestMust(t, g.DeclareOutput(NewPort(out)))
 	// 定义允许宿主稍后订阅；封口不是登记了本轮真实读者。
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	e, err := g.NewExecution(t.Context(), Inputs{})
 	streamTestMust(t, err)
 	defer e.Cancel()
@@ -1123,7 +1123,7 @@ func TestPlainValidationReuseStillChecksCheckpointInputs(t *testing.T) {
 		_, err := Get(rc, input)
 		return err
 	})))
-	streamTestMust(t, g.Validate())
+	streamTestMust(t, g.Validate().Err())
 	var in Inputs
 	streamTestMust(t, Seed(&in, input, any(make(chan int))))
 	probe := &checkpointProbe{}

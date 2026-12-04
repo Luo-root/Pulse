@@ -412,7 +412,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 				t.Fatalf("Analyze keeps labels without guessing Go stream types or calling observers: top=%v err=%v calls=%d", top, err, observerCalls)
 			}
 			g, plan, loadErr := pulseyaml.Load([]byte(doc), reg, opts)
-			goErr := root.Validate()
+			goErr := root.Validate().Err()
 			if !skip {
 				for _, err := range []error{loadErr, goErr} {
 					if err == nil || !strings.Contains(err.Error(), `provides "stream" but nothing consumes it`) || !strings.Contains(err.Error(), `mounted at "mount"`) {
@@ -437,7 +437,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 			if err := g.Add(pulse.NewNode("extra", "", nil, nil, func(*pulse.RunCtx) error { return nil })); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Validate(); err != nil {
+			if err := g.Validate().Err(); err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

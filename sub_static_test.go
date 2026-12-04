@@ -165,7 +165,7 @@ func TestStaticSub(t *testing.T) {
 			t.Fatalf("第二处桥回父侧的是 %q，want child(two)", v2)
 		}
 		// 定义也不该被这两次运行写脏。
-		if err := child.Validate(); err != nil {
+		if err := child.Validate().Err(); err != nil {
 			t.Fatalf("跑完之后子图自己的定义该原样：%v", err)
 		}
 	})
@@ -332,7 +332,7 @@ func TestSubPassThroughPort(t *testing.T) {
 		if err := seedOn(root, in, "hello"); err != nil {
 			t.Fatal(err)
 		}
-		if err := root.Validate(); err != nil {
+		if err := root.Validate().Err(); err != nil {
 			t.Fatalf("Validate = %v", err)
 		}
 		if err := runOn(root); err != nil {
@@ -614,7 +614,7 @@ func TestSealedChildCanBeReusedElsewhere(t *testing.T) {
 	if err := Sub(first, "step", "", []SubBind{In(firstIn, cin), Out(cout, firstOut)}, child); err != nil {
 		t.Fatalf("Sub = %v", err)
 	}
-	if err := first.Validate(); err != nil {
+	if err := first.Validate().Err(); err != nil {
 		t.Fatalf("Validate = %v", err)
 	}
 	if err := child.Add(NewNode("late", "", nil, nil, func(rc *RunCtx) error { return nil })); !errors.Is(err, ErrGraphStarted) {
@@ -876,7 +876,7 @@ func TestSubInheritsEffectiveQuota(t *testing.T) {
 		if err := Sub(parent, "step", "", []SubBind{Out(cout, pout)}, child); err != nil {
 			t.Fatal(err)
 		}
-		err := parent.Validate()
+		err := parent.Validate().Err()
 		if err == nil {
 			t.Fatal("子图没声明限额，就该按继承来的 2 判：整树校验该拒")
 		}
@@ -898,7 +898,7 @@ func TestSubInheritsEffectiveQuota(t *testing.T) {
 		if err := Sub(parent, "step", "", []SubBind{Out(cout, pout)}, child); err != nil {
 			t.Fatal(err)
 		}
-		if err := parent.Validate(); err != nil {
+		if err := parent.Validate().Err(); err != nil {
 			t.Fatalf("这一支退出父表、自己按 4 算：%v", err)
 		}
 		var in Inputs
@@ -914,7 +914,7 @@ func TestSubInheritsEffectiveQuota(t *testing.T) {
 		if err := Sub(parent, "step", "", []SubBind{Out(cout, pout)}, child); err != nil {
 			t.Fatal(err)
 		}
-		if err := parent.Validate(); err != nil {
+		if err := parent.Validate().Err(); err != nil {
 			t.Fatalf("定义谁都没声明限额，Validate 只读定义、不该拒：%v", err)
 		}
 		err := parent.Run(ctx, Inputs{}, WithExecMaxRunning(2))

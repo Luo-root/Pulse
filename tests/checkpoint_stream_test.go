@@ -118,7 +118,7 @@ func checkCheckpointAggregateDeclaration[T any](t *testing.T) {
 	managedPublicOK(t, child.Add(p.NewNode("after-child", "", nil, nil, nil)))
 	other := managedPublicGraph(t, "other")
 	managedPublicOK(t, other.Add(p.NewNode("unrelated", "", nil, nil, nil)))
-	managedPublicOK(t, other.Validate())
+	managedPublicOK(t, other.Validate().Err())
 }
 
 func TestCheckpointRejectsEndpointHiddenInInterface(t *testing.T) {

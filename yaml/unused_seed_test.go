@@ -255,7 +255,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 					if err := g.DeclareInput(pulse.NewPort(pulse.NewKey[int]("future"))); err != nil {
 						t.Fatal(err)
 					}
-					if err := g.Validate(); err != nil {
+					if err := g.Validate().Err(); err != nil {
 						t.Fatal(err)
 					}
 					in, err := plan.Inputs(nil)

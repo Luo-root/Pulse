@@ -9,8 +9,8 @@ import (
 // 普通执行的 Set 最早可在 start 后发生；checkpoint 的普通输出须等完整链
 // Commit，按 finish 建模，实时端点仍可在 start 后到达。Sub 的普通值 Out
 // 还须等 child.Wait，实时 Out 只等子出口到达，挂载本身没有整体输入门。
-// Produce / Tee 活着同步发送；Tee 所有出口的关闭都等所有下游能开始读取，
-// 并且等输入关闭。Consume 正常完成要等输入关闭。缓冲不消除这些结构约束。
+// 原生 Produce / Tee 的同步发送等待及读到关闭的约束进入硬校验。
+// 受管 Tee 的下游启动等待取决于是否耗尽缓冲，和受管读者的 EOF 等待一起用于告警。
 // 业务 callback / Aspect 内的隐藏等待、手写 channel 的关闭时机均不推断。
 type streamWaitEvent struct {
 	label string
@@ -45,7 +45,7 @@ func (w *streamWaitGraph) sendWait(from, to int, reason string) {
 	w.sends = append(w.sends, streamWaitEdge{from: from, to: to, reason: reason})
 }
 
-func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) {
+func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
 	// 含 Sub 的层由这份展开图核真实依赖；普通简单图仍走既有 DAG 判据。
 	expanded := make(map[string]bool)
 	for _, n := range t.nodes {
@@ -58,6 +58,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 	arrivals, completed := make(map[*streamKey]int), make(map[*streamSite]int)
 	closed, sent := make(map[*streamGroup]int), make(map[*streamNode]int)
 	bridged := make(map[*streamNode]int)
+	var conditional []streamWaitEdge
 	for _, n := range t.nodes {
 		starts[n] = w.event(fmt.Sprintf("node %q start", n.at), n.site.at)
 		finishes[n] = w.event(fmt.Sprintf("node %q finish", n.at), n.site.at)
@@ -155,12 +156,22 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 				}
 			}
 		}
+		if warnings != nil && n.def.managedStreamKind != 0 {
+			from := finish
+			if n.def.managedStreamKind == managedStreamTee {
+				from = sent[n]
+			}
+			for _, ref := range n.def.requires {
+				key := n.site.keys[ref.name]
+				if closeEvent, ok := closed[key.group]; ok && !key.skipped {
+					conditional = append(conditional, streamWaitEdge{from, closeEvent, "managed stream reader may wait for input EOF"})
+				}
+			}
+		}
 		if !streamSender(n) {
 			continue
 		}
-		// Tee 的每个出口是不同 channel，但同一次发送循环持有全部出口直到
-		// 输入耗尽；B 出口不能在 A 尚未开始消费时先关闭。共用 sends 事件，
-		// 避免为 N 个出口各复制 N 份等待边。
+		// Tee 的发送循环共用一个完成事件，每个出口的关闭都等它完成。
 		w.wait(sent[n], start, "sending begins after the sender starts")
 		for _, ref := range n.def.provides {
 			key := n.site.keys[ref.name]
@@ -177,6 +188,13 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 				readers = readers[:1]
 			}
 			for _, r := range readers {
+				if n.def.managedStreamKind == managedStreamTee {
+					if warnings != nil {
+						reason := fmt.Sprintf("backpressure on managed stream %q may require reader %q to start", ref.name, r.at)
+						conditional = append(conditional, streamWaitEdge{sent[n], starts[r], reason})
+					}
+					continue
+				}
 				w.sendWait(sent[n], starts[r], fmt.Sprintf("synchronous send on %q needs reader %q to start", ref.name, r.at))
 			}
 		}
@@ -233,6 +251,40 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool) 
 			if at, err := w.witness(comp, anchors[i], kind); err != nil {
 				out[at] = append(out[at], err)
 			}
+		}
+	}
+	if len(conditional) != 0 {
+		w.conditionalCycles(conditional, component, warnings)
+	}
+}
+
+func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int, warnings *[]error) {
+	for _, e := range edges {
+		w.wait(e.from, e.to, e.reason)
+	}
+	comps := w.dep.cyclicSCCs()
+	membership := make(map[int]int)
+	for i, comp := range comps {
+		for _, v := range comp {
+			membership[v] = i
+		}
+	}
+	// 同一个条件环分量只给一条见证。已有硬环内部的条件边不重复报告。
+	reported := make([]bool, len(comps))
+	for _, e := range edges {
+		i, from := membership[e.from]
+		j, to := membership[e.to]
+		if !from || !to || i != j || reported[i] {
+			continue
+		}
+		a, hardFrom := hardComponents[e.from]
+		b, hardTo := hardComponents[e.to]
+		if hardFrom && hardTo && a == b {
+			continue
+		}
+		if _, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
+			*warnings = append(*warnings, fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
+			reported[i] = true
 		}
 	}
 }

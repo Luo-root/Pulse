@@ -116,6 +116,8 @@ All take `g, id, description, ...` and use the ordinary `NewNode` chain. `WithSt
 
 `WithBuffer(n)` limits **queued + received but unacknowledged** messages. Managed streams default to 1; nonpositive sizes leave configuration unchanged. Receive does not release capacity; Ack does. ConsumeStream creates no buffer and rejects a positive size during assembly. TeeStream gives each output its own capacity. A slow branch applies bounded backpressure; it does not wait for every descendant's business work to finish or promise simultaneous visibility across outputs.
 
+When using the development [validation report API](../reference/migration.md#development-validation-report), read `g.Validate().Warnings` after assembly to check for conditional managed-stream wait cycles. A `ConsumeStream` in a child graph can read one `TeeStream` branch to EOF while the other branch's reader waits for an ordinary `Out` that is published after the child finishes. If the second branch fills its buffer, the Tee can stall and leave the child and reader waiting for each other. The warning lists the mount paths and keys involved. The same wiring can complete when the messages fit in the buffer or a consumer stops early enough, so `Validate` and `Start` allow this topology.
+
 `WithMessageHandling(pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))` configures the current-message attempts of ConsumeStream/TeeStream. ProduceStream has no input message and rejects nonempty message configuration. `WithStreamSource(id, resumable)` declares source continuation capability, with the responsibilities described below.
 
 ## Manual NewNode, Receive, and Ack

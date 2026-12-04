@@ -40,7 +40,7 @@ nodes:
 	if len(loaded.Problems) == 0 || !strings.Contains(fmt.Sprint(loaded.Problems), `provides "stream" but nothing consumes it`) {
 		t.Fatalf("有真实类型的 Topology 应报告缺失读取者：%v", loaded.Problems)
 	}
-	if err := g.Validate(); err == nil || !strings.Contains(err.Error(), `provides "stream" but nothing consumes it`) {
+	if err := g.Validate().Err(); err == nil || !strings.Contains(err.Error(), `provides "stream" but nothing consumes it`) {
 		t.Fatalf("Validate 应拒绝无读取者的流：%v", err)
 	}
 	if calls != 0 {
