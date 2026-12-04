@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -661,6 +662,84 @@ func TestWaitLatchesCancellation(t *testing.T) {
 				t.Fatalf("收尾 callbacks=%d err=%v", callbacks, e.Err())
 			}
 		})
+	}
+}
+
+func TestWaitPreservesContextCauseAcrossFinalResults(t *testing.T) {
+	for _, base := range []error{context.Canceled, context.DeadlineExceeded} {
+		for _, withNode := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%v/node=%t", base, withNode), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					cause := errors.New("host stopped this execution for maintenance")
+					var ctx context.Context
+					var trigger func()
+					if base == context.DeadlineExceeded {
+						var cancel context.CancelFunc
+						ctx, cancel = context.WithDeadlineCause(t.Context(), time.Now().Add(time.Second), cause)
+						defer cancel()
+						trigger = func() { <-ctx.Done() }
+					} else {
+						var cancel context.CancelCauseFunc
+						ctx, cancel = context.WithCancelCause(t.Context())
+						defer cancel(nil)
+						trigger = func() { cancel(cause) }
+					}
+
+					g := mustNew(t, ctx, "final-cause")
+					out := NewKey[int]("out")
+					declareIn(t, g, NewPort(out))
+					if err := g.DeclareOutput(NewPort(out)); err != nil {
+						t.Fatal(err)
+					}
+					entered := make(chan struct{})
+					if withNode {
+						mustAdd(t, g, NewNode("wait", "", nil, nil, func(rc *RunCtx) error {
+							close(entered)
+							<-rc.Context().Done()
+							return rc.Context().Err()
+						}))
+					}
+					var callbackErr error
+					var callbackReason NodeFinishReason
+					var callbackCount int
+					e, err := g.NewExecution(ctx, Inputs{}, WithExecObserver(ObserverFunc{
+						GraphFinished: func(_ Site, reason NodeFinishReason, err error) {
+							callbackCount++
+							callbackReason, callbackErr = reason, err
+						},
+					}))
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer e.Cancel()
+					if err := e.Start(); err != nil {
+						t.Fatal(err)
+					}
+					if withNode {
+						<-entered
+					}
+					trigger()
+
+					waitErr := e.Wait()
+					_, _, outputErr := ReadOutput(e, out)
+					snapshot := e.Snapshot().Graph
+					if callbackCount != 1 || callbackReason != NodeCanceled || snapshot.Status != GraphStatusCanceled {
+						t.Fatalf("callbacks=%d reason=%s snapshot=%s, want one canceled result", callbackCount, callbackReason, snapshot.Status)
+					}
+					for _, result := range []struct {
+						name string
+						err  error
+					}{
+						{"Wait", waitErr}, {"repeat Wait", e.Wait()}, {"Err", e.Err()},
+						{"ReadOutput", outputErr}, {"Snapshot", snapshot.Err}, {"GraphFinished", callbackErr},
+					} {
+						if !errors.Is(result.err, base) || !errors.Is(result.err, cause) {
+							t.Errorf("%s = %v, want %v and %v in error chain", result.name, result.err, base, cause)
+						}
+					}
+				})
+			})
+		}
 	}
 }
 
