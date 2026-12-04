@@ -172,6 +172,18 @@ func TestCheckpointScopeFailureRejectsMisuse(t *testing.T) {
 	}
 }
 
+func TestCheckpointNestedPassThroughUnwrapsScopeFailure(t *testing.T) {
+	req := CheckpointChild{Attempt: "attempt-1"}
+	err := req.ScopeFailureWithNestedPassThrough()
+	var failure *CheckpointScopeFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("errors.As(%T) = false, want CheckpointScopeFailure", err)
+	}
+	if failure == nil || failure.Scope != req.Attempt {
+		t.Fatalf("failure = %#v, want scope %q", failure, req.Attempt)
+	}
+}
+
 func TestCheckpointFailedAliasRestoresReadOnly(t *testing.T) {
 	for _, terminal := range []StreamTerminal{StreamFailed, StreamCanceled} {
 		t.Run(string(terminal), func(t *testing.T) {

@@ -96,6 +96,15 @@ func (r CheckpointChild) ScopeFailureWithNestedPassThrough() error {
 
 type checkpointNestedPassThroughFailure struct{ CheckpointScopeFailure }
 
+// Unwrap exposes the public scope failure to integrations that classify the
+// signal with errors.As while preserving the private pass-through marker.
+func (e *checkpointNestedPassThroughFailure) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return &e.CheckpointScopeFailure
+}
+
 // CheckpointScopeFailure 表示桥已完整校验并可靠确认某图作用域的最终业务失败。
 // 不携带原错误或成果，不表示存储故障，也不能用来重开失败来源或刷新预算。
 //
