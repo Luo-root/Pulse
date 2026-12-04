@@ -217,6 +217,8 @@ type Topology struct {
 	// 它覆盖的是引擎能从**已装入的图**推导出来的那部分；声明式装配（YAML）的
 	// 结构 / 绑定诊断归 `pulse/yaml`，不在这里重复。
 	Problems []error
+	// Warnings 汇总本视图及子视图中取决于运行条件的等待环。
+	Warnings []error
 }
 
 // sourceOfLocked 是「这条键的来源是什么」的**唯一**判据（调用方持 g.mu）：
@@ -237,7 +239,7 @@ func (g *Graph) sourceOfLocked(k keyRef) source {
 // 一路 `.Sub.Sub…` 就是整棵树（无需运行、也不改任何定义）。
 //
 // 只读、加锁、任何时候可调；返回的是副本（`Nodes` / `Edges` / `Order` /
-// `Problems` / `Sub` 全是新对象），改它不会碰图。
+// `Problems` / `Warnings` / `Sub` 全是新对象），改它不会碰图。
 //
 // 视图里那张图的 `Graph.Path` 是**它在这次视图里的位置**（根为空串、一层子图是挂载它的
 // 节点 id、再深是 `outer/inner`），由挂载位置**推导**——不读运行期盖章的那个字段：同一张
@@ -249,27 +251,17 @@ func (g *Graph) Topology() *Topology {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	chain, capacity := mountChain{g}, g.declaredCapacity()
-	streams := g.problemsTopologyStreamsLocked("", chain, capacity)
-	return g.topologyAtLocked("", chain, capacity, streams)
-}
-
-// TopologyWarnings 返回定义中的条件性等待环，诊断包含涉及的挂载路径。
-// 受管流的实际发送量、缓冲是否填满和提前停止由本次执行决定。
-// 调用只读，警告不会令 Validate 或 Start 拒绝这张图。
-func (g *Graph) TopologyWarnings() []error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	var warnings []error
-	g.problemsStreamModelLocked("", mountChain{g}, g.declaredCapacity(), false, &warnings)
-	return warnings
+	warnings := make(map[string][]error)
+	streams := g.problemsTopologyStreamsLocked("", chain, capacity, warnings)
+	return g.topologyAtLocked("", chain, capacity, streams, warnings)
 }
 
 // topologyAt 是递归的**入口**：自己加锁，再交给递归体（与 problemsWithStreamsAt 同一形状、同一理由：
 // 父图持着自己的锁，子图那把锁由子图自己取）。`capacity` 是这一层继承下来的有效名额上限。
-func (g *Graph) topologyAt(at string, chain mountChain, capacity int, streams map[string][]error) *Topology {
+func (g *Graph) topologyAt(at string, chain mountChain, capacity int, streams, warnings map[string][]error) *Topology {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	return g.topologyAtLocked(at, chain, capacity, streams)
+	return g.topologyAtLocked(at, chain, capacity, streams, warnings)
 }
 
 // topologyAtLocked 是递归主体：`at` 是这张图**在本视图里**的位置，`chain` 是从根挂到这张图
@@ -281,7 +273,7 @@ func (g *Graph) topologyAt(at string, chain mountChain, capacity int, streams ma
 // 兜底判环在 `chain` 上——真成了环就地收住，不再往下展开（见 problemsSubAtLocked）。
 // streams 是本次根检查的诊断，保留挂载点 FixSkip / 别名 / 额度池的上下文；
 // 子层不能再把已经确定的输入当成未知。定义字段仍逐层加锁采样。
-func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, streams map[string][]error) *Topology {
+func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, streams, warnings map[string][]error) *Topology {
 	d := g.depGraphLocked()
 	inDeg := make([]int, len(g.nodes))
 	outDeg := make([]int, len(g.nodes))
@@ -316,7 +308,7 @@ func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, stre
 			// 定义自己的字段一个字都不改——路径是这次视图里现推的，从不上定义。
 			// 环那一处**就地收住**（`Sub` 之后没有了）：展开不完，报由 Problems 出。
 			if !chain.has(n.child) {
-				ns.Sub = n.child.topologyAt(joinPath(at, n.id), chain.push(n.child), n.child.effectiveCapacity(capacity), streams)
+				ns.Sub = n.child.topologyAt(joinPath(at, n.id), chain.push(n.child), n.child.effectiveCapacity(capacity), streams, warnings)
 			}
 		}
 		t.Nodes = append(t.Nodes, ns)
@@ -331,6 +323,7 @@ func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, stre
 		}
 	}
 	t.Problems = g.problemsLocalWithStreamsAtLocked(at, streams)
+	t.Warnings = append(t.Warnings, warnings[at]...)
 	for i, n := range g.nodes {
 		if n.child == nil {
 			continue
@@ -349,6 +342,7 @@ func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, stre
 			continue
 		}
 		// 子层在自己的锁内已经采样，不再重走它的整棵子树。
+		t.Warnings = append(t.Warnings, t.Nodes[i].Sub.Warnings...)
 		for _, err := range t.Nodes[i].Sub.Problems {
 			t.Problems = append(t.Problems, fmt.Errorf("pulse: subgraph %q (mounted at %q): %w",
 				n.child.id, here, err))

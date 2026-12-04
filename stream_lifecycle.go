@@ -45,7 +45,7 @@ func (w *streamWaitGraph) sendWait(from, to int, reason string) {
 	w.sends = append(w.sends, streamWaitEdge{from: from, to: to, reason: reason})
 }
 
-func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
+func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings map[string][]error) {
 	// 含 Sub 的层由这份展开图核真实依赖；普通简单图仍走既有 DAG 判据。
 	expanded := make(map[string]bool)
 	for _, n := range t.nodes {
@@ -249,11 +249,11 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 		}
 	}
 	if len(conditional) != 0 {
-		*warnings = w.conditionalCycles(conditional, component)
+		w.conditionalCycles(conditional, component, warnings)
 	}
 }
 
-func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int) []error {
+func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponents map[int]int, warnings map[string][]error) {
 	for _, e := range edges {
 		w.wait(e.from, e.to, e.reason)
 	}
@@ -266,7 +266,6 @@ func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponen
 	}
 	// 同一个条件环分量只给一条见证。已有硬环内部的条件边不重复报告。
 	reported := make([]bool, len(comps))
-	var warnings []error
 	for _, e := range edges {
 		i, from := membership[e.from]
 		j, to := membership[e.to]
@@ -278,12 +277,11 @@ func (w *streamWaitGraph) conditionalCycles(edges []streamWaitEdge, hardComponen
 		if hardFrom && hardTo && a == b {
 			continue
 		}
-		if _, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
-			warnings = append(warnings, fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
+		if at, err := w.witness(comps[i], &e, "potential managed stream lifecycle"); err != nil {
+			warnings[at] = append(warnings[at], fmt.Errorf("%w. Whether this blocks depends on runtime behavior such as message counts, buffering, and early stops", err))
 			reported[i] = true
 		}
 	}
-	return warnings
 }
 
 // 每个环分量一条具体见证，在分量内找锚点的真实回程。

@@ -36,10 +36,11 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 		gate    bool
 		early   bool
 		fixed   bool
+		nested  bool
 		timeout bool
 	}{
 		{name: "backpressure", values: []int{1, 2, 3}, gate: true, timeout: true},
-		{name: "fits-buffer", values: []int{1}, gate: true},
+		{name: "fits-buffer", values: []int{1}, gate: true, nested: true},
 		{name: "early-stop", values: []int{1, 2, 3}, gate: true, early: true},
 		{name: "independent-reader", values: []int{1, 2, 3}},
 		{name: "fixed-skip", gate: true, fixed: true},
@@ -50,7 +51,7 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 				defer cancel()
 				root := managedPublicGraph(t, "root", p.WithMaxRunning(1))
 				g := root
-				if tc.fixed {
+				if tc.fixed || tc.nested {
 					g = managedPublicGraph(t, "pipeline")
 				}
 				child := managedPublicGraph(t, "child")
@@ -67,7 +68,7 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 					return nil
 				}))
 				managedPublicOK(t, child.Add(p.NewNode("summary", "", nil, p.Provides(summary), func(rc *p.RunCtx) error { return p.Set(rc, summary, 1) })))
-				if tc.fixed {
+				if tc.fixed || tc.nested {
 					managedPublicOK(t, g.DeclareInput(p.NewPort(in)))
 				} else {
 					sugarSource(t, g, in, tc.values...)
@@ -99,9 +100,13 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 				})))
 				if tc.fixed {
 					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.FixSkip(in)}, g))
+				} else if tc.nested {
+					sugarSource(t, root, in, tc.values...)
+					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.In(in, in)}, g))
 				}
 				managedPublicOK(t, root.Validate())
-				warnings := root.TopologyWarnings()
+				top := root.Topology()
+				warnings := top.Warnings
 				if tc.gate && !tc.fixed {
 					if len(warnings) != 1 {
 						t.Fatalf("warnings = %v, want one conditional cycle", warnings)
@@ -111,10 +116,21 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 							t.Errorf("warning %q does not contain %q", warnings[0], text)
 						}
 					}
+					if tc.nested {
+						var local []error
+						for _, node := range top.Nodes {
+							if node.Sub != nil && node.Sub.Graph.Path == "pipeline" {
+								local = node.Sub.Warnings
+							}
+						}
+						if len(local) != 1 || local[0] != warnings[0] || !strings.Contains(local[0].Error(), "pipeline/child/drain") {
+							t.Fatalf("pipeline warnings = %v, root warnings = %v, want the same mounted warning", local, warnings)
+						}
+					}
 				} else if len(warnings) != 0 {
 					t.Fatalf("unexpected warnings: %v", warnings)
 				}
-				if problems := root.Topology().Problems; len(problems) != 0 {
+				if problems := top.Problems; len(problems) != 0 {
 					t.Fatalf("unexpected topology problems: %v", problems)
 				}
 				err := root.Run(ctx, p.Inputs{})
