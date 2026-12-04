@@ -156,6 +156,84 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 	}
 }
 
+func TestManagedTeeChildBackpressureWarning(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		values       []int
+		wantDeadline bool
+	}{
+		{name: "empty"},
+		{name: "fits-buffer", values: []int{1}},
+		{name: "backpressure", values: []int{1, 2, 3}, wantDeadline: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				defer cancel()
+				root := managedPublicGraph(t, "root")
+				child := managedPublicGraph(t, "child")
+				input, left, right := p.NewKey[p.Stream[int]]("input"), p.NewKey[p.Stream[int]]("left"), p.NewKey[p.Stream[int]]("right")
+				gate := p.NewKey[int]("gate")
+				sugarSource(t, root, input, tc.values...)
+				managedPublicOK(t, child.DeclareInput(p.NewPort(input)))
+				managedPublicOK(t, child.DeclareOutput(p.NewPort(right), p.NewPort(gate)))
+				managedPublicOK(t, p.TeeStream(child, "tee", "", input, p.Keys(left, right), p.WithBuffer(1)))
+				var leftValues, rightValues []int
+				managedPublicOK(t, p.ConsumeStream(child, "left-reader", "", left, func(_ *p.RunCtx, value int) error {
+					leftValues = append(leftValues, value)
+					return nil
+				}))
+				managedPublicOK(t, child.Add(p.NewNode("gate", "", nil, p.Provides(gate), func(rc *p.RunCtx) error {
+					return p.Set(rc, gate, 1)
+				})))
+				managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.In(input, input), p.Out(right, right), p.Out(gate, gate)}, child))
+				managedPublicOK(t, root.Add(p.NewNode("right-reader", "", p.Deps(p.Requires(right), p.Requires(gate)), nil, func(rc *p.RunCtx) error {
+					stream, err := p.Get(rc, right)
+					if err != nil {
+						return err
+					}
+					for {
+						delivery, err := stream.Receive(rc)
+						if err == io.EOF {
+							return nil
+						}
+						if err != nil {
+							return err
+						}
+						rightValues = append(rightValues, delivery.Value)
+						if err := delivery.Ack(); err != nil {
+							return err
+						}
+					}
+				})))
+				report := root.Validate()
+				if len(report.Errors) != 0 || len(report.Warnings) != 1 {
+					t.Fatalf("Validate errors = %v, warnings = %v, want one warning and no errors", report.Errors, report.Warnings)
+				}
+				for _, text := range []string{"pipeline/tee", "right-reader", "gate", "depends on runtime behavior"} {
+					if !strings.Contains(report.Warnings[0].Error(), text) {
+						t.Errorf("warning %q does not contain %q", report.Warnings[0], text)
+					}
+				}
+				if problems := root.Topology().Problems; len(problems) != 0 {
+					t.Fatalf("unexpected topology problems: %v", problems)
+				}
+				err := root.Run(ctx, p.Inputs{})
+				if tc.wantDeadline {
+					if !errors.Is(err, context.DeadlineExceeded) || len(rightValues) != 0 {
+						t.Fatalf("Run = %v, right delivered %v, want blocked parent reader", err, rightValues)
+					}
+					return
+				}
+				managedPublicOK(t, err)
+				if !reflect.DeepEqual(leftValues, tc.values) || !reflect.DeepEqual(rightValues, tc.values) {
+					t.Fatalf("left = %v, right = %v, want %v on both", leftValues, rightValues, tc.values)
+				}
+			})
+		})
+	}
+}
+
 func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {
 	var trace streamAspectTrace
 	observer := p.ObserverFunc{
