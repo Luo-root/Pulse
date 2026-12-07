@@ -1620,6 +1620,23 @@ func BenchmarkCheckpointDeclarationsDeep(b *testing.B) {
 	}
 }
 
+func BenchmarkCheckpointStartDeep(b *testing.B) {
+	for _, depth := range []int{16, 64, 256} {
+		b.Run(fmt.Sprint(depth), func(b *testing.B) {
+			root := checkpointDeclarationChain(b, depth)
+			if err := root.Validate().Err(); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := root.Run(b.Context(), Inputs{}, WithExecCheckpoint("root", (&checkpointProbe{}).hooks())); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func TestCheckpointDeclarationsAndChannelBoundaries(t *testing.T) {
 	ctx := checkpointTestContext(t)
 	child, parent := mustNew(t, ctx, "child-ports"), mustNew(t, ctx, "parent-ports")
