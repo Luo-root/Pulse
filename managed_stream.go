@@ -224,7 +224,8 @@ func (w *StreamWriter[T]) Send(value T) error {
 // Receive 取得当前读取组的一次交付。成功后由调用方 Ack 或 Nack。
 // 取消只打断尚未完成的等待，不确认消息。取得交付后即保留成功，
 // 包括恢复额度期间取消；调用方可明确 Nack，不能将已取得改报成未取得。
-// 仅生产正常结束且义务已确认，或显式 Stop 后返回 io.EOF；生产失败返回原因。
+// 仅生产正常结束且义务已确认，或显式 Stop 后返回精确的 io.EOF。
+// 生产失败若恰为 io.EOF，返回包装后的错误，errors.Is 仍可追溯原因。
 func (s Stream[T]) Receive(rc *RunCtx) (Delivery[T], error) {
 	return s.receive(rc, nil)
 }
@@ -254,7 +255,7 @@ func (s Stream[T]) receive(rc *RunCtx, changes []<-chan struct{}) (Delivery[T], 
 		if !received && s.state.err != nil {
 			err := s.state.err
 			s.state.mu.Unlock()
-			return Delivery[T]{}, err
+			return Delivery[T]{}, managedReceiveFailure(err)
 		}
 		changed := s.state.changed
 		s.state.mu.Unlock()
@@ -695,9 +696,16 @@ func (s *managedStream[T]) receiveError(fallback error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.err != nil {
-		return s.err
+		return managedReceiveFailure(s.err)
 	}
 	return fallback
+}
+
+func managedReceiveFailure(err error) error {
+	if err == io.EOF {
+		return fmt.Errorf("pulse: stream producer failed: %w", err)
+	}
+	return err
 }
 
 // streamOperation 串行化会作废交付或可靠提交的操作。它与状态锁不同：
