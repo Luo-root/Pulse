@@ -853,6 +853,62 @@ func TestWaitKeepsFirstFailure(t *testing.T) {
 	}
 }
 
+type cancellationWithDetail struct{ detail error }
+
+func (e cancellationWithDetail) Error() string     { return e.detail.Error() }
+func (e cancellationWithDetail) Is(err error) bool { return err == context.Canceled }
+func (e cancellationWithDetail) Unwrap() error     { return e.detail }
+
+func TestHostCancellationPreservesMixedBusinessFailure(t *testing.T) {
+	business := errors.New("business failed")
+	for _, tc := range []struct {
+		name   string
+		cancel bool
+		result error
+		status GraphStatus
+		reason NodeFinishReason
+	}{
+		{"mixed after host cancel", true, errors.Join(context.Canceled, business), GraphStatusFailed, NodeFailed},
+		{"pure host cancel", true, errors.Join(context.Canceled, context.DeadlineExceeded), GraphStatusCanceled, NodeCanceled},
+		{"custom cancellation", true, cancellationWithDetail{business}, GraphStatusCanceled, NodeCanceled},
+		{"wrapped mixed branches", true, cancellationWithDetail{errors.Join(context.Canceled, business)}, GraphStatusFailed, NodeFailed},
+		{"independent RPC error", false, context.Canceled, GraphStatusFailed, NodeFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			entered := make(chan struct{})
+			g := mustNew(t, ctx, "mixed-cancel")
+			mustAdd(t, g, NewNode("work", "", nil, nil, func(*RunCtx) error {
+				close(entered)
+				if tc.cancel {
+					<-ctx.Done()
+				}
+				return tc.result
+			}))
+			var nodeReason, graphReason NodeFinishReason
+			e, err := g.NewExecution(ctx, Inputs{}, WithExecObserver(ObserverFunc{
+				Finished:      func(_ Site, _ string, reason NodeFinishReason, _ error) { nodeReason = reason },
+				GraphFinished: func(_ Site, reason NodeFinishReason, _ error) { graphReason = reason },
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := e.Start(); err != nil {
+				t.Fatal(err)
+			}
+			<-entered
+			if tc.cancel {
+				cancel()
+			}
+			err = e.Wait()
+			if !errors.Is(err, tc.result) || nodeReason != tc.reason || graphReason != tc.reason || e.Snapshot().Graph.Status != tc.status {
+				t.Fatalf("Wait=%v, node=%s, graph=%s, snapshot=%s", err, nodeReason, graphReason, e.Snapshot().Graph.Status)
+			}
+		})
+	}
+}
+
 func TestEmptyGraphStartWait(t *testing.T) {
 	g := mustNew(t, context.Background(), "test")
 	if err := startOn(g); err != nil {

@@ -568,6 +568,9 @@ func TestAsyncSinkCloseCancellationDuringSharedFlushDropsRemainder(t *testing.T)
 	if err := waitAsyncTestValue(t, closed); !errors.Is(err, context.Canceled) {
 		t.Fatalf("Close = %v, want context.Canceled", err)
 	}
+	if got := as.Dropped(); got != 2 {
+		t.Errorf("Dropped before inner Flush returned = %d, want 2", got)
+	}
 	if err := as.Close(context.Background()); !errors.Is(err, context.Canceled) {
 		t.Fatalf("repeated Close = %v, want first cancellation", err)
 	}

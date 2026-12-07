@@ -330,8 +330,8 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 				return 7, nil
 			})
 			if tc.duplicate {
-				if err == nil || !strings.Contains(err.Error(), "already set") || factoryCalls.Load() != 0 {
-					t.Fatalf("duplicate root seeds must still fail only at Inputs: %v", err)
+				if err == nil || !strings.Contains(err.Error(), `seeds[1]: duplicate key "value"`) || resolved != 0 || factoryCalls.Load() != 0 {
+					t.Fatalf("duplicate root seeds must fail at Inputs before resolving values: calls=%d err=%v", resolved, err)
 				}
 				return
 			}

@@ -99,12 +99,20 @@ type SeedPlan struct {
 
 // Inputs 把计划解析成一次运行的输入。resolve 负责 literal 以外的取值。
 //
+// 取值前按键名预检整份计划，重复声明时返回两处条目的位置。
 // 每条条目按登记表解析键名与类型记号（`reg.ResolveKey`），值再按目标类型做形状对齐
 // ——与 `pulse.SeedByName` 同一条判据。
 func (p *SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (pulse.Inputs, error) {
 	var in pulse.Inputs
 	if p == nil {
 		return in, nil
+	}
+	firstByName := make(map[string]int, len(p.Entries))
+	for i, e := range p.Entries {
+		if first, duplicate := firstByName[e.Name]; duplicate {
+			return in, fmt.Errorf("pulse/yaml: seeds[%d]: duplicate key %q (first declared at seeds[%d])", i, e.Name, first)
+		}
+		firstByName[e.Name] = i
 	}
 	for _, e := range p.Entries {
 		if e.Skip {
