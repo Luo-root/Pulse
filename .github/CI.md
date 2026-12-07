@@ -9,6 +9,7 @@
 | [`test`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu，仓库根目录；必需。 | 用 `go.mod` 声明的工具链、`GOWORK=off`、`GOFLAGS=-mod=readonly` 跑构建、`vet`、跟踪 Go 文件格式与全量 `go test -race -count=1 ./...`。仅对根包运行标准库依赖断言；最后确认 `go.mod`、`go.sum` 未变化。 |
 | [`benchmark-correctness`](workflows/ci.yml) | 同上；Ubuntu，`benchmarks/dag`；非必需。 | `GOWORK=off`，运行该模块的构建、`vet`、`go test -race -count=1 -timeout=180s ./...` 和 `python ../tools/test_tools.py`。 |
 | [`production-correctness`](workflows/ci.yml) | 同上；Ubuntu 与 Windows，`benchmarks/production`；非必需。 | `GOWORK=off`，运行构建、`vet`、`go test -mod=readonly -race -count=1 -timeout=180s ./...`，以及工作流中的采样和汇总测试。 |
+| [`durable-contract`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu 与 Windows；非必需。 | 以工作流固定的 Durable 兼容提交 `b928c729` 检出配对源码，用 `go.work` 绑定当前 Pulse、Durable 和 SQLite 模块。日志必须显示两个检出的提交和三个模块的实际 `Dir`，并运行两个进程恢复用例及 `TestSQLiteRuntimeRecovery`。 |
 | [`coverage-report`](workflows/core-coverage.yml) | 目标为 `main` 的 PR，或手动运行；Ubuntu，根目录；非必需。 | 使用显式跨包插桩收集根模块语句覆盖，不替代全量 `-race`。`pulse-coverage-` 工件（`coverage.out`、`functions.txt`、`summary.md`）上传成功后才显示任务摘要；工件保留 7 天。 |
 | [`docs-check`](workflows/docs.yml) | 目标为 `main` 的 PR，不限路径；Ubuntu；必需。 | 根目录跑 `GOWORK=off go test -mod=readonly -count=1 -run '^TestDocsExample' .`，在 `site/` 用 Node 22 跑 `npm ci`、`npm run build`。看签名或站点构建步骤，不生成发布工件。 |
 | [`windows-core`](workflows/core-windows.yml) | 目标为 `main` 的 PR；Windows，根目录；非必需。 | 设置 `GOWORK=off`、`GOFLAGS=-mod=readonly` 后跑 `go test -v -count=1 ./...`；从步骤日志核对 Go 版本及实际用例，不等同于 Windows 生产适配器检查或 Ubuntu 全量竞态。 |
