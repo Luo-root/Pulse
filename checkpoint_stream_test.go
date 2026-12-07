@@ -743,6 +743,120 @@ func TestCheckpointOldExecutionDeliveryCannotConfirmRestoredGeneration(t *testin
 	}
 }
 
+func TestCheckpointMessageCallbackCannotMakeStandaloneAckCommit(t *testing.T) {
+	ctx := checkpointTestContext(t)
+	g := mustNew(t, ctx, "message-manual-ack")
+	key := NewKey[Stream[int]]("input")
+	cause := errors.New("business failed after Ack")
+	var input Stream[int]
+	var manualAck error
+	mustAdd(t, g, NewNode("source", "发送输入", nil, Provides(key), func(rc *RunCtx) error {
+		writer, err := OpenStream(rc, key, WithStreamSource("input", true))
+		if err != nil {
+			return err
+		}
+		return writer.Send(1)
+	}))
+	mustAdd(t, g, NewNode("sink", "确认归消息提交", Requires(key), nil, func(rc *RunCtx) error {
+		var err error
+		input, err = Get(rc, key)
+		if err != nil {
+			return err
+		}
+		delivery, err := input.Receive(rc)
+		if err != nil {
+			return err
+		}
+		return HandleMessage(rc, delivery, func(*RunCtx, int) error {
+			manualAck = delivery.Ack()
+			return cause
+		})
+	}))
+	hooks := checkpointStreamTestHooks(&checkpointProbe{})
+	var commits, failures atomic.Int32
+	hooks.StreamHooks.Commit = func(_ context.Context, event CheckpointMessageCommit) error {
+		if len(event.Inputs) != 0 {
+			commits.Add(1)
+		}
+		return nil
+	}
+	hooks.StreamHooks.FailMessage = func(context.Context, string) error {
+		failures.Add(1)
+		return nil
+	}
+	err := g.Run(ctx, Inputs{}, WithExecCheckpoint("root", hooks))
+	if manualAck == nil || !errors.Is(err, cause) || commits.Load() != 0 || failures.Load() != 1 {
+		t.Fatalf("Ack = %v, Run = %v, input commits = %d, failed attempts = %d", manualAck, err, commits.Load(), failures.Load())
+	}
+	if got := input.Snapshot(); got.AckedThrough != 0 || got.InFlight != 1 {
+		t.Fatalf("failed callback confirmed the input: %+v", got)
+	}
+}
+
+func TestCheckpointMessageCallbackCanRunDuringNextAppend(t *testing.T) {
+	ctx := checkpointTestContext(t)
+	g := mustNew(t, ctx, "message-during-append")
+	key := NewKey[Stream[int]]("input")
+	firstReceived := make(chan struct{})
+	appendStarted := make(chan struct{})
+	callbackStarted := make(chan struct{})
+	wait := func(ctx context.Context, signal <-chan struct{}) error {
+		select {
+		case <-signal:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	mustAdd(t, g, NewNode("source", "连续发送", nil, Provides(key), func(rc *RunCtx) error {
+		writer, err := OpenStream(rc, key, WithStreamSource("input", true), WithBuffer(2))
+		if err != nil {
+			return err
+		}
+		if err := writer.Send(1); err != nil {
+			return err
+		}
+		if err := wait(rc.Context(), firstReceived); err != nil {
+			return err
+		}
+		return writer.Send(2)
+	}))
+	mustAdd(t, g, NewNode("sink", "重叠处理第一条输入和第二条写入", Requires(key), nil, func(rc *RunCtx) error {
+		input, err := Get(rc, key)
+		if err != nil {
+			return err
+		}
+		first, err := input.Receive(rc)
+		if err != nil {
+			return err
+		}
+		close(firstReceived)
+		if err := wait(rc.Context(), appendStarted); err != nil {
+			return err
+		}
+		if err := HandleMessage(rc, first, func(*RunCtx, int) error {
+			close(callbackStarted)
+			return nil
+		}); err != nil {
+			return err
+		}
+		second, err := input.Receive(rc)
+		if err != nil {
+			return err
+		}
+		return second.Ack()
+	}))
+	hooks := checkpointStreamTestHooks(&checkpointProbe{})
+	hooks.StreamHooks.Append = func(ctx context.Context, event CheckpointStreamAppend) error {
+		if event.Message.Sequence == 2 {
+			close(appendStarted)
+			return wait(ctx, callbackStarted)
+		}
+		return nil
+	}
+	messageTestOK(t, g.Run(ctx, Inputs{}, WithExecCheckpoint("root", hooks)))
+}
+
 func TestCheckpointStreamMessageBudgetIsReadBeforeCallbackAndSurvivesResume(t *testing.T) {
 	ctx := checkpointTestContext(t)
 	g := mustNew(t, ctx, "message-budget")

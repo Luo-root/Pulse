@@ -89,6 +89,30 @@ func messageTestNoCommit(t *testing.T, f *messageTestFixture) {
 	}
 }
 
+func TestMessageCallbackCannotManuallyAcknowledgeItsInput(t *testing.T) {
+	f := newMessageTestFixture(t, 1)
+	delivery := f.delivery(t, 42)
+	cause := errors.New("business failed")
+	var calls int
+	err := HandleMessage(f.rc, delivery, func(rc *RunCtx, value int) error {
+		calls++
+		messageTestOK(t, Set(rc, f.value, value))
+		messageTestOK(t, f.writer.Send(value))
+		if err := delivery.Ack(); err == nil || !strings.Contains(err.Error(), "active HandleMessage callback") {
+			t.Errorf("Ack inside callback = %v", err)
+		}
+		return cause
+	}, WithMessageRetry(2, 0))
+	if !errors.Is(err, cause) || calls != 2 {
+		t.Fatalf("HandleMessage = %v, calls = %d, want business failure after two attempts", err, calls)
+	}
+	messageTestNoCommit(t, f)
+	messageTestOK(t, delivery.Ack())
+	if got := f.input.Snapshot(); got.AckedThrough != 1 || got.InFlight != 0 {
+		t.Fatalf("Ack after callback failed to confirm the input: %+v", got)
+	}
+}
+
 func TestMessageRetryKeepsDeliveryAndIsolatesEveryAttempt(t *testing.T) {
 	f := newMessageTestFixture(t, 3)
 	for _, value := range []int{1, 2, 3} {

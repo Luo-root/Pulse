@@ -126,7 +126,13 @@ func HandleMessage[T any](rc *RunCtx, delivery Delivery[T], fn func(*RunCtx, T) 
 		// 回调返回的业务错误与完整节点链采用同一个执行域判据。
 		// 回调的 defer Cancel 已经执行，不能把它当成 RPC 失败的来源；
 		// 已携带的真实取消来源仍保留，帧内 I/O/提交的取消另按发生处归因。
-		err = rc.exec.classifyFailure(runMessageAttempt(rc, frame, func() error { return fn(rc, delivery.Value) }))
+		if err = delivery.ack.beginMessageCallback(rc); err != nil {
+			return err
+		}
+		err = rc.exec.classifyFailure(func() error {
+			defer delivery.ack.endMessageCallback()
+			return runMessageAttempt(rc, frame, func() error { return fn(rc, delivery.Value) })
+		}())
 		if frame.err != nil {
 			err = frame.err // 吞掉 Send 错误也不能确认这一条消息。
 		}
