@@ -207,7 +207,7 @@ Use `g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))` to overlay c
 | `NewLineSink(w, opts...)` | Human-readable columnar text | Buffered; check Flush at the end and Err during a run if needed |
 | `SlogSink{Logger: logger}` | Existing host loggers, JSON and log collectors | A nil Logger uses slog.Default; the host manages the handler lifecycle |
 | `&MemorySink{}` | Assertions, demonstrations and event collection | Read with Len / Snapshot; records remain in memory |
-| `MultiSink{sink1, sink2}` | Sending one record to multiple sinks | Invokes members in order, skipping nil; the host flushes or closes leaf sinks separately |
+| `MultiSink{sink1, sink2}` | Sending one record to multiple sinks | Invokes members in order, skipping nil. A member panic leaves later members eligible to receive the record. The host flushes or closes leaf sinks separately |
 | `NewAsyncSink(inner, opts...)` | Moving slower sink writes to one background worker | Check Flush(ctx) / Close(ctx), and inspect Dropped |
 
 Sink requires only one method:
@@ -263,7 +263,7 @@ NewAsyncSink panics for a nil inner sink or invalid capacity. One worker invokes
 
 Later writes do not enlarge an earlier Flush boundary. Waiters with the same target share a flush task; distinct snapshots are registered in target order. Cancellation removes unstarted boundaries with no remaining waiters. There are at most capacity+1 boundaries, and Flush creates no additional goroutine per waiter.
 
-At each boundary the worker pauses consumption to call the inner sink's optional Flush() error, or, if absent, its optional Err() error. It does not call both. Wrapping LineSink therefore writes its own buffer; handing records to inner.Write alone does not prove that an inner buffer has been written out. MultiSink has no flush method, so its leaf sinks still need separate host-managed flushing.
+At each boundary the worker pauses consumption and uses the first supported method: `Flush(context.Context) error` with a worker-owned background context, `Flush() error`, or `Err() error`. The caller context controls its wait. The host owns closing the inner sink. Wrapping LineSink therefore writes its own buffer; handing records to inner.Write alone does not prove that an inner buffer has been written out. MultiSink has no flush method, so its leaf sinks still need separate host-managed flushing.
 
 Close wakes producers waiting for queue space. Those records, and new Write calls after closure, count as Dropped without panicking. The first Close context controls draining and the final result. Once determined, repeated Close calls return that result. Until then, concurrent callers may cancel their own wait without changing the first close result. Flush after closure waits for the same close result.
 

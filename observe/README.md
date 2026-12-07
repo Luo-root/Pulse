@@ -207,7 +207,7 @@ Snapshot 分别采样定义、节点状态与槽位，不保证某一瞬间的�
 | `NewLineSink(w, opts...)` | 给人阅读的列式文本 | 自带缓冲；结束时检查 `Flush()`，运行中可检查 `Err()` |
 | `SlogSink{Logger: logger}` | 接宿主 logger、输出 JSON、接日志采集器 | Logger 为 nil 时用 `slog.Default()`；handler 生命周期由宿主管理 |
 | `&MemorySink{}` | 测试断言、演示、收集事件 | 用 `Len()` / `Snapshot()` 读取；记录保留在内存中 |
-| `MultiSink{sink1, sink2}` | 同一记录写到多个出口 | 按序调用、跳过 nil 成员；宿主负责分别刷新或关闭叶子出口 |
+| `MultiSink{sink1, sink2}` | 同一记录写到多个出口 | 按序调用并跳过 nil 成员。成员 panic 后继续写后续出口。宿主分别刷新或关闭叶子出口 |
 | `NewAsyncSink(inner, opts...)` | 将较慢出口的写入交给单个后台 worker | 用 `Flush(ctx)` / `Close(ctx)` 检查结果，并查看 `Dropped()` |
 
 `Sink` 只要求一个方法：
@@ -263,7 +263,7 @@ inner 为 nil 或容量非法时，NewAsyncSink 会 panic。单个 worker 按 FI
 
 后续写入不会扩大较早 Flush 的等待范围。同目标的等待者共享刷新任务，不同快照按目标顺序登记；未开始且已无等待者的边界在取消后撤销，边界数量至多为容量加一。Flush 不会为每个等待者再开 goroutine。
 
-刷新由 worker 在边界处暂停消费后执行：内层实现 `Flush() error` 时调用它，否则检查可选的 `Err() error`。两者不重复调用。包装 LineSink 时，这一步会真正写出它自己的缓冲；只将记录交给 inner.Write 并不代表内层缓冲已经写出。包装 MultiSink 时，它没有刷新方法，叶子出口仍需由宿主分别刷新。
+刷新由 worker 在边界处暂停消费后执行。内层优先使用 `Flush(context.Context) error`，由 worker 提供后台上下文。其后依次尝试 `Flush() error`、`Err() error`，只调用其中一种。调用方的上下文控制本次等待，内层出口仍由宿主管理关闭。包装 LineSink 时，这一步会真正写出它自己的缓冲；只将记录交给 inner.Write 并不代表内层缓冲已经写出。包装 MultiSink 时，它没有刷新方法，叶子出口仍需由宿主分别刷新。
 
 Close 会唤醒正在等队列空位的写入者，这些记录和关闭后的新 Write 都只计入 Dropped，不 panic。第一次 Close 的 ctx 控制排空和最终结果；结果确定后，重复 Close 返回该结果。结果尚未确定时，并发调用者可以用自己的 ctx 停止等待，但不会改变首次关闭的结果。关闭后的 Flush 等待同一个关闭结果。
 

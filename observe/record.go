@@ -294,7 +294,8 @@ func stampTime(r Record) Record {
 	return r
 }
 
-// MultiSink 扇出到多个 Sink；nil 成员跳过。
+// MultiSink 按顺序向多个 Sink 写入记录，跳过 nil 成员。
+// 成员的 Write 发生 panic 时，后续成员仍会收到本次记录。
 type MultiSink []Sink
 
 // Write 实现 Sink。Time 由叶子 Sink（LineSink / MemorySink）补齐；
@@ -302,7 +303,10 @@ type MultiSink []Sink
 func (s MultiSink) Write(r Record) {
 	for _, sink := range s {
 		if sink != nil {
-			sink.Write(r)
+			func() {
+				defer func() { _ = recover() }()
+				sink.Write(r)
+			}()
 		}
 	}
 }

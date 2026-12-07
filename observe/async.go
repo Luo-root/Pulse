@@ -64,10 +64,11 @@ type asyncFlush struct {
 //   - **inner.Flush/Err panic** 被 recover 并作为错误返回等待者；错误文本不含
 //     panic payload，error 类型的 payload 可由 Unwrap 取得。已交给 inner.Write
 //     的记录不计 Dropped，worker 仍可处理后续记录；
-//   - **透传内层出口的 Flush/Err**：内层实现了可选 `Flush() error` /
-//     `Err() error` 时，Flush 与 Close 在**排空之后**调用并返回内层结果。
+//   - **透传内层出口的 Flush/Err**：Flush 与 Close 在**排空之后**调用内层
+//     可选的 `Flush(context.Context) error`、`Flush() error` 或 `Err() error`，
+//     并返回内层结果。带上下文的刷新使用 worker 持有的后台上下文。
 //     内层 Write/Flush/Err 全部由同一 worker 串行执行；ctx 也覆盖等待内层
-//     刷新的阶段，已经开始的无 ctx 刷新会在后台继续，并发等待者共享该任务。
+//     刷新的阶段，已经开始的刷新会在后台继续，并发等待者共享该任务。
 //     自带缓冲的出口（LineSink 的 32 KiB 写缓冲）真正落盘发生在它自己的
 //     Flush 里——不透传的话「AsyncSink 排空」不等于「记录落地」；
 //   - **Close 之后的 Write** 只计 Dropped，不 panic；
@@ -254,8 +255,8 @@ func (e *asyncFlushPanicError) Unwrap() error { return e.cause }
 // flushInner 透传内层出口的可选 Flush/Err，并在 worker 的调用边界捕获 panic。
 //
 // Sink 接口只有 Write：只调 Write 时「排空」只保证记录交给了 inner，不保证
-// 它落了盘——自带缓冲的出口（LineSink 的 32 KiB）要等自己的 Flush。两个方法
-// 都按需探（裸出口不实现它们，属正常）。
+// 它落了盘——自带缓冲的出口（LineSink 的 32 KiB）要等自己的 Flush。
+// 依次探测带上下文的 Flush、无上下文的 Flush 和 Err。
 //
 // Flush 优先且不叠加 Err：按 bufio.Writer 的约定，Flush 的实现本来就带上
 // sticky error（LineSink 就是 `flushLocked` 后返回 `s.err`），再叠一次只会让
@@ -269,7 +270,10 @@ func flushInner(inner Sink) (err error) {
 			err = &asyncFlushPanicError{cause: cause}
 		}
 	}()
-	if f, ok := inner.(interface{ Flush() error }); ok {
+	if f, ok := inner.(interface{ Flush(context.Context) error }); ok {
+		// 内层刷新由 worker 执行。每个调用方只控制自己的等待期限。
+		err = f.Flush(context.Background())
+	} else if f, ok := inner.(interface{ Flush() error }); ok {
 		err = f.Flush()
 	} else if e, ok := inner.(interface{ Err() error }); ok {
 		err = e.Err()
@@ -344,7 +348,7 @@ func (s *AsyncSink) finishCloseLocked(err error) {
 func (s *AsyncSink) Dropped() uint64 { return s.dropped.Load() }
 
 // worker 是 inner 的唯一调用方：按 FIFO 写入，在刷新快照边界暂停消费。
-// 内层无 ctx 的调用只能等其返回，但取消等待不需要另开后台协程。
+// 内层调用由 worker 等到返回，等待者可以独立取消。
 func (s *AsyncSink) worker() {
 	var closeErr error
 	defer func() {

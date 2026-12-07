@@ -111,6 +111,50 @@ func newAsyncFlushTestSink(t *testing.T, inner Sink, gate *asyncFlushBarrierSink
 	return as
 }
 
+func TestAsyncSinkNestedFlushAndClose(t *testing.T) {
+	wantErr := errors.New("leaf flush failed")
+	for _, closeOuter := range []bool{false, true} {
+		name := "flush"
+		if closeOuter {
+			name = "close"
+		}
+		t.Run(name, func(t *testing.T) {
+			leaf := newAsyncFlushBarrierSink()
+			leaf.flushErr = wantErr
+			inner := newAsyncFlushTestSink(t, leaf, leaf)
+			outer := newAsyncFlushTestSink(t, inner, leaf)
+			outer.Write(Record{Event: "entry"})
+			result := runAsyncTestCall(func() error {
+				if closeOuter {
+					return outer.Close(context.Background())
+				}
+				return outer.Flush(context.Background())
+			})
+			select {
+			case <-leaf.flushEntered:
+			case err := <-result:
+				t.Fatalf("outer %s returned before leaf flush: %v", name, err)
+			case <-time.After(2 * time.Second):
+				t.Fatalf("outer %s did not reach leaf flush", name)
+			}
+			if events, _, _ := leaf.snapshot(); !reflect.DeepEqual(events, []string{"entry"}) {
+				t.Fatalf("leaf records before flush = %v, want [entry]", events)
+			}
+			leaf.flushGate.release()
+			if err := waitAsyncTestValue(t, result); !errors.Is(err, wantErr) {
+				t.Fatalf("outer %s returned %v, want %v", name, err, wantErr)
+			}
+			inner.Write(Record{Event: "still open"})
+			if err := inner.Flush(t.Context()); !errors.Is(err, wantErr) {
+				t.Fatalf("inner Flush returned %v, want %v", err, wantErr)
+			}
+			if events, _, _ := leaf.snapshot(); !reflect.DeepEqual(events, []string{"entry", "still open"}) {
+				t.Fatalf("leaf records = %v, want [entry still open]", events)
+			}
+		})
+	}
+}
+
 func runAsyncTestCall(call func() error) <-chan error {
 	done := make(chan error, 1)
 	go func() { done <- call() }()
