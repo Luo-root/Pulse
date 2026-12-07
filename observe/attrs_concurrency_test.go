@@ -5,6 +5,30 @@ import (
 	"testing"
 )
 
+type fanoutSinkFunc func(Record)
+
+func (f fanoutSinkFunc) Write(r Record) { f(r) }
+
+func TestMultiSinkContinuesAfterMemberPanic(t *testing.T) {
+	var order []int
+	multi := MultiSink{
+		fanoutSinkFunc(func(Record) { order = append(order, 1); panic("write failed") }),
+		nil,
+		fanoutSinkFunc(func(Record) { order = append(order, 2) }),
+		fanoutSinkFunc(func(Record) { order = append(order, 3); panic(nil) }),
+		fanoutSinkFunc(func(r Record) {
+			order = append(order, 4)
+			if r.Event != "workflow.finished" {
+				t.Errorf("event = %q", r.Event)
+			}
+		}),
+	}
+	multi.Write(Record{Event: "workflow.finished"})
+	if len(order) != 4 || order[0] != 1 || order[1] != 2 || order[2] != 3 || order[3] != 4 {
+		t.Fatalf("write order = %v, want [1 2 3 4]", order)
+	}
+}
+
 // MultiSink 把同一个带 Attrs 的 Record 扇出给多个 Sink，多 goroutine
 // 并发 Write + 并发 Snapshot：验证引用语义契约（产出方 Write 后不再
 // 修改、Sink 只读消费）在 -race 下无竞争（#125 审核修订 3 的验收锚）。
