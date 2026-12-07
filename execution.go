@@ -481,7 +481,7 @@ func (e *Execution) prepareStart(bindOutputs func() error) (nodes []*Node, hostR
 	}
 	if e.checkpoint != nil {
 		// 整批恢复与声明按即将封口的同一版本核验，失败零灌槽、零事件、零封口。
-		err := g.checkCheckpointLocked(e.checkpoint, mountChain{g})
+		err := e.checkCheckpointStartLocked()
 		if err == nil {
 			err = e.checkCheckpointInputsLocked()
 		}

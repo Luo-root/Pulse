@@ -101,30 +101,51 @@ func (e *Execution) callCheckpoint(ctx, control context.Context, op string, fn f
 	return e.checkpointErr()
 }
 
-// checkCheckpointLocked 在封口前递归检查全部声明，不在锁内运行钩子。
-func (g *Graph) checkCheckpointLocked(c *checkpointConfig, chain mountChain) error {
+// checkCheckpointStartLocked 检查本次配置及根执行的整树声明，调用方持图锁。
+func (e *Execution) checkCheckpointStartLocked() error {
+	c := e.checkpoint
 	if c.scope == "" || c.hooks.OpenAttempt == nil || c.hooks.FailAttempt == nil || c.hooks.OpenChild == nil || c.hooks.Commit == nil {
 		return fmt.Errorf("pulse: checkpoint mode requires a scope and all four hooks")
 	}
 	if c.hooks.StreamHooks != nil && !c.hooks.StreamHooks.complete() {
 		return fmt.Errorf("pulse: checkpoint StreamHooks requires all six hooks")
 	}
-	for _, ref := range append(append([]keyRef(nil), g.inPortOrder...), g.outPortOrder...) {
+	// 子执行继承已校验的钩子，根执行已经校验并封闭了整棵定义树。
+	if e.mounted {
+		return nil
+	}
+	return e.graph.checkCheckpointDeclarationsLocked(c, make(map[*Graph]bool))
+}
+
+// 同一次根检查中，同一图定义在多个挂载点的静态类型相同。
+func (g *Graph) checkCheckpointDeclarationsLocked(c *checkpointConfig, seen map[*Graph]bool) error {
+	seen[g] = true
+	for _, ref := range g.inPortOrder {
+		if err := checkCheckpointDeclaration(c, ref); err != nil {
+			return err
+		}
+	}
+	for _, ref := range g.outPortOrder {
 		if err := checkCheckpointDeclaration(c, ref); err != nil {
 			return err
 		}
 	}
 	for _, n := range g.nodes {
-		for _, ref := range append(append([]keyRef(nil), n.requires...), n.provides...) {
+		for _, ref := range n.requires {
 			if err := checkCheckpointDeclaration(c, ref); err != nil {
 				return fmt.Errorf("pulse: checkpoint node %q: %w", n.id, err)
 			}
 		}
-		if n.child != nil && !chain.has(n.child) {
+		for _, ref := range n.provides {
+			if err := checkCheckpointDeclaration(c, ref); err != nil {
+				return fmt.Errorf("pulse: checkpoint node %q: %w", n.id, err)
+			}
+		}
+		if n.child != nil && !seen[n.child] {
 			err := func() error {
 				n.child.mu.Lock()
 				defer n.child.mu.Unlock()
-				return n.child.checkCheckpointLocked(c, chain.push(n.child))
+				return n.child.checkCheckpointDeclarationsLocked(c, seen)
 			}()
 			if err != nil {
 				return err
