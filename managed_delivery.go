@@ -33,11 +33,13 @@ type managedMessage[T any] struct {
 }
 
 type managedAck[T any] struct {
-	stream  *managedStream[T]
-	message *managedMessage[T]
-	state   managedDeliveryState // 受 stream.mu 保护
-	owner   managedReaderID
-	rc      *RunCtx // 读取者的额度账；宿主等待上下文不控制后续显式确认。
+	stream            *managedStream[T]
+	message           *managedMessage[T]
+	state             managedDeliveryState // 受 stream.mu 保护
+	owner             managedReaderID
+	rc                *RunCtx // 读取者的额度账；宿主等待上下文不控制后续显式确认。
+	inMessageCallback bool    // 受 stream.mu 保护，在消息回调期间保留输入的确认权。
+	confirming        bool    // 受 stream.mu 保护，手动 Ack 已开始确认当前交付。
 }
 
 // enqueueLocked 总在途不超过通道容量；Nack 重投沿用原在途义务。
@@ -50,6 +52,7 @@ func (s *managedStream[T]) enqueueLocked(message *managedMessage[T]) {
 
 // Ack 确认本次有效交付并释放一个在途位置；重复 Ack 幂等成功。
 // 已 Nack / Stop 的旧交付返回 ErrDeliveryExpired，不影响后来那次交付。
+// HandleMessage 回调执行期间，当前输入由消息处理流程负责确认，手动 Ack 返回错误。
 // 可靠模式先同步确认，再推进本地前沿；钩子不在流状态锁中运行。
 func (d Delivery[T]) Ack() error {
 	if d.ack == nil {
@@ -57,6 +60,10 @@ func (d Delivery[T]) Ack() error {
 	}
 	ack, s := d.ack, d.ack.stream
 	s.mu.Lock()
+	if ack.inMessageCallback {
+		s.mu.Unlock()
+		return fmt.Errorf("pulse: Ack: input confirmation belongs to the active HandleMessage callback")
+	}
 	if ack.state == deliveryAcknowledged {
 		s.mu.Unlock()
 		return nil
@@ -84,15 +91,27 @@ func (d Delivery[T]) Ack() error {
 	}
 	defer s.operation.unlock()
 	s.mu.Lock()
+	if ack.inMessageCallback {
+		s.mu.Unlock()
+		return fmt.Errorf("pulse: Ack: input confirmation belongs to the active HandleMessage callback")
+	}
 	if ack.state == deliveryAcknowledged {
 		s.mu.Unlock()
 		return nil
 	}
 	active = ack.activeLocked()
+	if active {
+		ack.confirming = true
+	}
 	s.mu.Unlock()
 	if !active {
 		return ErrDeliveryExpired
 	}
+	defer func() {
+		s.mu.Lock()
+		ack.confirming = false
+		s.mu.Unlock()
+	}()
 	if err := ack.checkpointAck(rc); err != nil {
 		return err
 	}
@@ -130,6 +149,33 @@ func (d Delivery[T]) Nack() error {
 func (a *managedAck[T]) activeLocked() bool {
 	return a.state == deliveryActive && a.message.current == a &&
 		a.stream.pending[a.message.sequence] == a.message
+}
+
+func (a *managedAck[T]) beginMessageCallback(rc *RunCtx) error {
+	s := a.stream
+	if err := rc.Context().Err(); err != nil {
+		return err
+	}
+	// 只协调同一交付。此流的其他发送和确认可以与回调并行。
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !a.activeLocked() {
+		return ErrDeliveryExpired
+	}
+	if a.confirming {
+		return fmt.Errorf("pulse: HandleMessage: input delivery is being acknowledged")
+	}
+	if a.inMessageCallback {
+		return fmt.Errorf("pulse: HandleMessage: input delivery already has an active callback")
+	}
+	a.inMessageCallback = true
+	return nil
+}
+
+func (a *managedAck[T]) endMessageCallback() {
+	a.stream.mu.Lock()
+	a.inMessageCallback = false
+	a.stream.mu.Unlock()
 }
 
 func (a *managedAck[T]) operationContextLocked() *RunCtx {
