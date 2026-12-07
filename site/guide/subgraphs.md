@@ -1,6 +1,6 @@
 # 静态子图
 
-本页面向需要将一段流程封装为可复用步骤的开发者。需要 Go 1.26+，并了解[输入输出端口](./inputs-outputs.md)与[汇聚策略](./branching.md)。本例使用 v0.5.2 API。
+本页面向需要将一段流程封装为可复用步骤的开发者。需要 Go 1.26+，并了解[输入输出端口](./inputs-outputs.md)与[汇聚策略](./branching.md)。
 
 `Sub` 在装配期把现成的子图定义挂到父图中。子图只能通过声明端口交换数据；运行前，父图就可以查看和校验完整子树。
 
@@ -88,7 +88,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := parent.Validate(); err != nil {
+	if err := parent.Validate().Err(); err != nil {
 		return err
 	}
 	var in pulse.Inputs
@@ -131,9 +131,12 @@ func main() {
 
 在该目录运行：
 
+按[安装与版本](installation.md)选择与示例匹配的 Pulse 依赖。
+
 ```sh
 go mod init example.com/pulse-subgraphs
-go get github.com/Luo-root/pulse@v0.5.2
+# 按安装与版本页面选择 Pulse 依赖。
+go mod tidy
 go run .
 ```
 
@@ -167,7 +170,7 @@ records=16
 
 `parent.Topology()` 展示静态子树、端口和绑定，不运行任何节点，也不封闭定义。挂载路径由位置推导，嵌套路径如 `first/inner`。
 
-`parent.Validate()` 递归校验整棵子树，成功后封闭所有层；成功 Start 也执行同样的封闭。封闭后不能再添加节点、端口或子图，但定义仍能运行多次，已封闭的子图也能挂到其他未封闭的父图。校验失败一层都不封闭。开发版还可通过[校验报告](../reference/migration.md#开发版校验报告)同时读取错误与告警。
+`parent.Validate()` 递归校验整棵子树，成功后封闭所有层；成功 Start 也执行同样的封闭。封闭后不能再添加节点、端口或子图，但定义仍能运行多次，已封闭的子图也能挂到其他未封闭的父图。校验失败一层都不封闭。返回的 `ValidationReport` 包含阻断校验的 `Errors` 和不阻断校验的 `Warnings`。
 
 每处挂载在运行时创建独立子执行。重复或并发使用定义不会共享槽位、首错和取消域；业务闭包捕获的可变对象仍是应用的共享状态，需要自行同步。组合环会在装配时拒绝，复用同一子图于不同位置不属于环。
 

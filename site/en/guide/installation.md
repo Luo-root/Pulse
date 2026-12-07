@@ -4,7 +4,7 @@ Use this page to choose a version matching the documentation, create a Go module
 
 ## Requirements
 
-Pulse v0.5.2 requires **Go 1.26.0 or later**, aligned with Durable. Check your toolchain:
+Pulse requires **Go 1.26.0 or later**, aligned with Durable. Check your toolchain:
 
 ```sh
 go version
@@ -16,13 +16,11 @@ The core package's dependency closure contains only the standard library. `pulse
 
 | Version | When to choose it | Documentation |
 | --- | --- | --- |
-| `v0.5.2` | Current API baseline; pin this version | [Migration](../reference/migration.md) · [Unified production comparison](../reference/production-comparison.md) |
-| `main` | Use the latest development code | [main source](https://github.com/Luo-root/pulse) |
-| Local source checked out with these docs | Try an unmerged fix or contribute | Use the local replacement below |
+| Release tag | Use a published release | Choose a tag from [Releases](https://github.com/Luo-root/pulse/releases) and use the docs from that tag |
+| `main` | Follow the main branch | [Main branch](https://github.com/Luo-root/pulse/tree/main) |
+| Local checkout | Run examples against the exact source tree you are reading | Use the local replacement below |
 
-**This site uses v0.5.2 as its API baseline.** Prefer the fixed version; choose `go get …@main` only for development changes. It resolves the current main branch to a concrete version in `go.mod`. Once that file is committed, teammates use that resolved version; running the application does not automatically update it.
-
-v0.5.2 retains the v0.5.1 managed Stream, live Sub, message-attempt, and incremental-checkpoint APIs while improving validation reuse and diagnostics. Upgrading from v0.5.1 requires no signature changes. Examples on this site use this version. Use the local replacement below for development changes and read the [migration notes](../reference/migration.md) for version differences.
+The docs and examples describe the source tree they come from. `go get github.com/Luo-root/pulse@main` resolves the main branch to a concrete version in `go.mod`. To pin a published release, use the same command with its tag in place of `main`.
 
 ## Create an example module
 
@@ -32,18 +30,18 @@ In the directory where you want the example:
 mkdir pulse-example
 cd pulse-example
 go mod init example.com/pulse-example
-go get github.com/Luo-root/pulse@v0.5.2
 ```
 
-Save the [quick-start program](quickstart.md) as `main.go`, then run:
+Select the dependency using the table above. For a local checkout, set the replacement described below. Save the [quick-start program](quickstart.md) as `main.go`, then run:
 
 ```sh
+go mod tidy
 go run .
 ```
 
 Commit your application's `go.mod` and `go.sum` so that teammates and CI use the same dependencies.
 
-## Try unmerged source
+## Use matching local source
 
 Obtain a checkout containing the changes you need and provided with these docs. The following assumes its directory is named `pulse`, next to the `pulse-example` module. Set a local replacement inside the example module:
 

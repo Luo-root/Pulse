@@ -272,21 +272,6 @@ func (e *Execution) notify(fn func(Observer)) {
 	fn(obs)
 }
 
-func finishReason(err error) NodeFinishReason {
-	switch {
-	case err == nil:
-		return NodeCompleted
-	case isCheckpointFailure(err), isPanicFailure(err):
-		return NodeFailed
-	case isSkipped(err):
-		return NodeSkipped
-	case isCanceled(err):
-		return NodeCanceled
-	default:
-		return NodeFailed
-	}
-}
-
 // AspectObserver 是可选的切面事实出口。通过 WithObserver / WithExecObserver 安装的
 // Observer 实现它即可接收；不增加原五回调的次数。与 Observer 一样须并发安全、快速返回，
 // 不得在回调里等待本次执行结束；panic 被隔离。回调在引擎状态锁外执行。

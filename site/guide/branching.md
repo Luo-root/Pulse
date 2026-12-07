@@ -1,6 +1,6 @@
 # 分支与汇聚
 
-本页面向需要按条件选择处理路径、并合并多路结果的开发者。需要 Go 1.26+，并已了解[输入与输出](./inputs-outputs.md)。本例使用 v0.5.2 API。
+本页面向需要按条件选择处理路径、并合并多路结果的开发者。需要 Go 1.26+，并已了解[输入与输出](./inputs-outputs.md)。
 
 分支通过输出的值或跳过状态表达。汇聚节点先等所有输入到达，再根据自己的策略处理有值与无值的输入。正常跳过不导致整轮失败。
 
@@ -55,7 +55,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return err
 	}
 	var in pulse.Inputs
@@ -90,9 +90,12 @@ func main() {
 
 在保存文件的目录中执行：
 
+按[安装与版本](installation.md)选择与示例匹配的 Pulse 依赖。
+
 ```sh
 go mod init example.com/pulse-branches
-go get github.com/Luo-root/pulse@v0.5.2
+# 按安装与版本页面选择 Pulse 依赖。
+go mod tidy
 go run .
 ```
 

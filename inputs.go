@@ -123,12 +123,16 @@ func SeedByName(in *Inputs, r *Registry, name, typeTag string, v any) error {
 	if err != nil {
 		return err
 	}
+	return seedByRef(in, ref, v)
+}
+
+func seedByRef(in *Inputs, ref keyRef, v any) error {
 	if v == nil {
-		return fmt.Errorf("pulse: seed %q: nil value", name)
+		return fmt.Errorf("pulse: seed %q: nil value", ref.name)
 	}
 	converted, err := coerceSeedValue(v, ref.typ)
 	if err != nil {
-		return fmt.Errorf("pulse: seed %q: value type %s not assignable to %s (%v)", name, reflect.TypeOf(v), ref.typ, err)
+		return fmt.Errorf("pulse: seed %q: value type %s not assignable to %s (%w)", ref.name, reflect.TypeOf(v), ref.typ, err)
 	}
 	return in.set(ref, converted, false)
 }

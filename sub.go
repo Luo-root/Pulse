@@ -458,7 +458,7 @@ func FixByName(reg *Registry, name, typeTag string, v any) (SubBind, error) {
 		return SubBind{}, err
 	}
 	var b fixBind
-	if err := SeedByName(&b.in, reg, name, typeTag, v); err != nil {
+	if err := seedByRef(&b.in, ref, v); err != nil {
 		return SubBind{}, err
 	}
 	return SubBind{child: ref, fix: &b}, nil
@@ -471,7 +471,7 @@ func FixSkipByName(reg *Registry, name, typeTag string) (SubBind, error) {
 		return SubBind{}, err
 	}
 	var b fixBind
-	if err := SkipSeedByName(&b.in, reg, name, typeTag); err != nil {
+	if err := b.in.set(ref, nil, true); err != nil {
 		return SubBind{}, err
 	}
 	return SubBind{child: ref, fix: &b}, nil

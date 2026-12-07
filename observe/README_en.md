@@ -6,13 +6,9 @@
 
 The dependency direction is `pulse` ← `observe`. This package depends only on the root `pulse` package and the standard library; importing the root package does not require observation.
 
-## Version and installation
+## Installation
 
-This page uses the Pulse v0.5.2 API and requires Go 1.26.0+. See [installation](../site/en/guide/installation.md):
-
-```bash
-go get github.com/Luo-root/pulse@v0.5.2
-```
+Go 1.26.0 or later is required. Select a matching Pulse dependency using the [installation guide](../site/en/guide/installation.md).
 
 ## Complete example
 

@@ -1,8 +1,8 @@
 # Migration
 
-This page documents the v0.5.2 reusable Graph definition, independent Execution, checkpoint bridge and stream APIs. Retain existing tests and verify the module version before upgrading.
+This page records changes to the graph, execution, checkpoint, and stream APIs. Retain existing tests and verify the module version before upgrading.
 
-## Published releases and development documentation
+## Installing v0.5.2
 
 v0.5.2 includes the current object model, checkpoint bridge and sugar signatures below. Applications should use the matching v0.5.2 dependency:
 
@@ -23,9 +23,9 @@ Benchmark tools now verify raw hashes and counts before resume writes, check act
 
 The [unified production comparison](production-comparison.md) retains original measurement dates, versions, and failure statuses; historical data are not relabeled as v0.5.2. See the [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2) for the complete changes.
 
-## Development validation report
+## Migrate to the validation report
 
-In development source containing this change, `(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.
+`(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.
 
 ```go
 report := g.Validate()
@@ -37,7 +37,7 @@ if err := report.Err(); err != nil {
 }
 ```
 
-With v0.5.2, use `if err := g.Validate(); err != nil { … }` to check validation. See [Installation](../guide/installation.md) to select the matching development source.
+Callers migrating from v0.5.2 can replace `g.Validate()` with `g.Validate().Err()` where they only need the first blocking error.
 
 ## Node sugar constructors gain a description
 

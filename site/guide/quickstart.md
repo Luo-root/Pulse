@@ -4,7 +4,7 @@
 
 ## 开始之前
 
-示例使用 Pulse v0.5.2，需要 Go 1.26.0+。安装方法见[安装与版本](installation.md)。
+本示例需要 Go 1.26.0 或更新版本。
 
 在一个新目录中初始化模块：
 
@@ -12,10 +12,9 @@
 mkdir pulse-quickstart
 cd pulse-quickstart
 go mod init example.com/pulse-quickstart
-go get github.com/Luo-root/pulse@v0.5.2
 ```
 
-以下所有命令在该目录执行。
+按[安装与版本](installation.md)为该模块选择 Pulse 依赖。以下命令均在该目录执行。
 
 ## 1. 创建程序
 
@@ -91,6 +90,7 @@ func check(err error) {
 ## 2. 运行并检查结果
 
 ```sh
+go mod tidy
 go run .
 ```
 

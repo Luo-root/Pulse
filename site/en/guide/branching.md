@@ -1,6 +1,6 @@
 # Branches and joins
 
-This page is for developers who need to select processing routes and combine several results. It requires Go 1.26+ and familiarity with [inputs and outputs](./inputs-outputs.md). The example uses the v0.5.2 API.
+This page is for developers who need to select processing routes and combine several results. It requires Go 1.26+ and familiarity with [inputs and outputs](./inputs-outputs.md).
 
 Branches are expressed through output values or skipped states. A join first waits for every input to arrive, then applies its policy to values and absent inputs. Normal skipping does not fail the run.
 
@@ -55,7 +55,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return err
 	}
 	var in pulse.Inputs
@@ -90,9 +90,12 @@ func main() {
 
 Run these commands in the directory containing the file:
 
+Follow [Installation and versions](installation.md) to select the matching Pulse dependency.
+
 ```sh
 go mod init example.com/pulse-branches
-go get github.com/Luo-root/pulse@v0.5.2
+# Select the Pulse dependency as described in Installation and versions.
+go mod tidy
 go run .
 ```
 

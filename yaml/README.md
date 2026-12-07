@@ -8,13 +8,9 @@
 
 依赖方向为 `pulse` ← `yaml`。本包依赖根包 `pulse`、`gopkg.in/yaml.v3` 和标准库；根包自身只依赖标准库。
 
-## 版本与安装
+## 安装
 
-本页使用 Pulse v0.5.2 API，需要 Go 1.26.0+。安装方法见[安装说明](../site/guide/installation.md)：
-
-```bash
-go get github.com/Luo-root/pulse@v0.5.2
-```
+需要 Go 1.26.0 或更新版本。请按[安装说明](../site/guide/installation.md)选择相应的 Pulse 依赖。
 
 ## 完整示例
 
@@ -111,7 +107,7 @@ Load 要求非 nil Registry；GraphID 对 Load 和 Analyze 都必填。Load 不�
 | Graph.Validate | 完整图定义的来源、出口、依赖环等静态问题；通过后封定整棵定义树 |
 | Run / NewExecution / Start | 本轮必需入口是否已供值或显式跳过；Start 再做定义静态校验并封定定义 |
 
-Load 不提前判定根层的全部静态问题，例如根层缺来源和依赖环；宿主在 Load 后仍可补充根图输入声明。可在补充声明后调用 `g.Validate()`，或由执行启动时校验。子图的接口已由具体引用点确定，因此其静态问题在 Load 时报告，并带挂载路径。
+Load 不提前判定根层的全部静态问题，例如根层缺来源和依赖环；宿主在 Load 后仍可补充根图输入声明。可在补充声明后调用 `g.Validate()` 查看 `ValidationReport`，或由执行启动时校验。子图的接口已由具体引用点确定，因此其静态问题在 Load 时报告，并带挂载路径。
 
 同一份 SeedPlan 每次调用 Inputs 都创建独立输入表，可为同一图定义的多份 Execution 提供不同值。输入表隔离不代表深拷贝：宿主值中的指针、map 等可变对象仍由宿主管理。
 

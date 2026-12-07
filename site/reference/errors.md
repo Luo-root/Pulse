@@ -1,6 +1,6 @@
 # 错误
 
-本页面向处理装配、启动或运行错误的开发者，适用于[v0.5.2](./migration.md)。先确认错误发生的阶段，再决定修正定义、补充输入、处理业务失败或恢复持久记录。不要依据错误字符串唯一判断行为；公开哨兵使用 `errors.Is`，具体类型使用 `errors.As`。
+本页面向处理装配、启动或运行错误的开发者。先确认错误发生的阶段，再决定修正定义、补充输入、处理业务失败或恢复持久记录。不要依据错误字符串唯一判断行为；公开哨兵使用 `errors.Is`，具体类型使用 `errors.As`。
 
 ## 哨兵错误与处理步骤
 
@@ -75,13 +75,15 @@ CheckpointError 保留 Operation 与原始原因。钩子返回错误或 panic �
 | YAML 装配、注册表或输入解析错误 | 先检查 GraphID、uses、name/type，再检查 resolver 和值类型 |
 | 检查点模式缺 scope/钩子，含 channel，恢复计划不合法 | 修正集成配置、值或恢复集合；启动失败不会部分恢复 |
 
-静态问题可先从 Topology.Problems 查看全部，再用 Validate 确认。Validate 成功会封闭定义；不要为了查询问题而忽略封闭边界。
+`Validate()` 返回 `ValidationReport`，通过 `Errors` 和 `Warnings` 查看阻断错误与条件性风险。校验成功会封闭定义。`Topology().Problems` 提供只读的静态错误视图。
 
 ## 受管流的具体错误
 
 Messages 只支持单读取者；FanOut 多 worker 用 Receive。未打开端点、未声明读取、提前退出却未履行读取义务、缺少完整 StreamHooks、活跃来源没有续读承诺，以及 HandleMessage 输出超限，均给出具体错误。超限立即失败，不等自己的回调；消息耗尽或提交失败会锁存，吞错也不成功。
 
 ConsumeStream 回调返回精确 ErrStreamStopped 时先成功 Ack 当前条再 Stop；包装后的停止错误仍失败。普通 Retry 不能撤回实际流输出或倒带输入，确定 skip 无数据仍正常。仅宿主消费的流先登记 SubscribeStream，再 Start；Graph.Validate/Topology 允许声明的 managed 根出口等待宿主连接，仅省略其缺读者诊断，不改变未导出流或原生 channel 检查。Start 仍按实际订阅严格查缺读者与分流，定义通过不替代启动检查。订阅透传入口缺 Seed/SkipSeed 会在 Start 前报错。
+
+用 `err == io.EOF` 判断 `Receive` 正常结束。生产者以 `io.EOF` 失败时，`Receive` 会包装该错误，仍可用 `errors.Is(err, io.EOF)` 追溯原因。
 
 ## 运行失败、取消与输出
 
