@@ -167,24 +167,14 @@ func TestAsyncSinkCloseWakesBlockedWriter(t *testing.T) {
 		t.Fatal("blocked Write was not woken by Close")
 	}
 
-	close(gate.release) // 放行 inner，让 worker 收尾（下一轮把队列剩余计丢并退出）
-	waitDropped(t, as, 2)
+	if got := as.Dropped(); got != 2 {
+		t.Errorf("Dropped before worker exit = %d, want 2", got)
+	}
+	close(gate.release) // 放行 inner，等待在途写入和 worker 收尾。
+	waitAsyncTestValue(t, as.workerDone)
 	if got := gate.count(); got != 1 {
 		t.Fatalf("delivered %d, want 1（在被 Close 打断前的 a）", got)
 	}
-}
-
-// waitDropped 轮询等待丢弃计数到达 want（worker 收尾是异步的）。
-func waitDropped(t *testing.T, as *AsyncSink, want uint64) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if as.Dropped() >= want {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("dropped = %d, want >= %d", as.Dropped(), want)
 }
 
 // TestAsyncSinkDropOnFull DropOnFull：满队列时丢新、计数、不阻塞；

@@ -68,17 +68,22 @@ func TestRootSeedConflictPrecedesObservers(t *testing.T) {
 
 // 重复根 seed 仍归这次 Inputs 判断，不因未引用模板的固定绑定预检提前拒绝。
 func TestRootDuplicateSeedRemainsInputsCheck(t *testing.T) {
-	for _, skip := range []bool{false, true} {
-		t.Run(fmt.Sprintf("skip=%t", skip), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, first, second string
+	}{
+		{"value-value", "from: {kind: env, env: FIRST}", "from: {kind: env, env: SECOND}"},
+		{"value-skip", "from: {kind: env, env: FIRST}", "skip: true"},
+		{"skip-value", "skip: true", "from: {kind: env, env: SECOND}"},
+		{"skip-skip", "skip: true", "skip: true"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			reg := pulse.NewRegistry()
 			pulse.MustRegisterKey(reg, pulse.NewKey[int]("flag"))
+			pulse.MustRegisterKey(reg, pulse.NewKey[int]("other"))
 			reg.MustRegister("f", func(*pulse.RunCtx) error { t.Error("装配不应运行工厂"); return nil })
-			seed := "from: {value: 1}"
-			if skip {
-				seed = "skip: true"
-			}
 			doc := fmt.Sprintf(`
 seeds:
+  - {key: {name: other, type: int}, from: {kind: env, env: OTHER}}
   - {key: {name: flag, type: int}, %s}
   - {key: {name: flag, type: int}, %s}
 graphs:
@@ -86,19 +91,68 @@ graphs:
     seeds: [{key: {name: flag, type: int}, skip: true}]
     nodes: [{id: work, uses: f, requires: [{name: flag, type: int}]}]
 nodes: [{id: root, uses: f}]
-`, seed, seed)
+`, tc.first, tc.second)
 			opts := pulseyaml.LoadOptions{GraphID: "root-duplicate"}
 			_, plan, err := pulseyaml.Load([]byte(doc), reg, opts)
-			if err != nil || len(plan.Entries) != 2 {
-				t.Fatalf("Load 保留两条根计划，不提前判本轮重复输入：plan=%+v err=%v", plan, err)
+			if err != nil || len(plan.Entries) != 3 {
+				t.Fatalf("Load 应保留原根计划：plan=%+v err=%v", plan, err)
 			}
 			if _, err := pulseyaml.Analyze([]byte(doc), opts); err != nil {
 				t.Fatalf("Analyze 不应提前判本轮输入：%v", err)
 			}
-			if _, err := plan.Inputs(nil); err == nil || !strings.Contains(err.Error(), "already set in this Inputs") {
-				t.Fatalf("Inputs 必须拒绝同键第二次写入：%v", err)
+			calls := 0
+			_, err = plan.Inputs(func(pulseyaml.SeedFrom) (any, error) {
+				calls++
+				return nil, errors.New("resolver failure")
+			})
+			if calls != 0 || err == nil || !strings.Contains(err.Error(), `seeds[2]: duplicate key "flag"`) || !strings.Contains(err.Error(), "seeds[1]") {
+				t.Fatalf("Inputs 应先报重复键及两处位置，resolver 零调用：calls=%d err=%v", calls, err)
 			}
 		})
+	}
+}
+
+func TestSeedPlanInputsChecksCallerEditedEntries(t *testing.T) {
+	plan := &pulseyaml.SeedPlan{Entries: []pulseyaml.SeedPlanEntry{
+		{Name: "flag", Type: "int", From: pulseyaml.SeedFrom{Kind: "env", Env: "FIRST"}},
+	}}
+	plan.Entries = append(plan.Entries, pulseyaml.SeedPlanEntry{Name: "flag", Type: "string", Skip: true})
+	_, err := plan.Inputs(func(pulseyaml.SeedFrom) (any, error) {
+		t.Error("无效计划调用了 resolver")
+		return 1, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), `seeds[1]: duplicate key "flag"`) {
+		t.Fatalf("Inputs 应按键名识别重复条目：%v", err)
+	}
+}
+
+func TestSeedPlanInputsPreservesResolverOrderAndError(t *testing.T) {
+	reg := pulse.NewRegistry()
+	for _, name := range []string{"first", "second", "third"} {
+		pulse.MustRegisterKey(reg, pulse.NewKey[int](name))
+	}
+	reg.MustRegister("f", func(*pulse.RunCtx) error { t.Error("装配时执行了节点"); return nil })
+	_, plan, err := pulseyaml.Load([]byte(`
+seeds:
+  - {key: {name: first, type: int}, from: {kind: env, env: FIRST}}
+  - {key: {name: second, type: int}, from: {kind: env, env: SECOND}}
+  - {key: {name: third, type: int}, from: {kind: env, env: THIRD}}
+nodes: [{id: root, uses: f}]
+`), reg, pulseyaml.LoadOptions{GraphID: "seed-resolver-order"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := errors.New("SECOND unavailable")
+	var calls []string
+	_, err = plan.Inputs(func(from pulseyaml.SeedFrom) (any, error) {
+		calls = append(calls, from.Env)
+		if from.Env == "SECOND" {
+			return nil, want
+		}
+		return 1, nil
+	})
+	if err != want || !reflect.DeepEqual(calls, []string{"FIRST", "SECOND"}) {
+		t.Fatalf("resolver calls=%v err=%v, want [FIRST SECOND] and original resolver error", calls, err)
 	}
 }
 

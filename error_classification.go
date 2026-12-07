@@ -45,8 +45,31 @@ func onlySkipped(err error) bool {
 // 锁存的 RPC 失败也不能因原始 cause 恰好含 context 错误而降格为 canceled。
 func isCanceled(err error) bool {
 	var failure *executionFailure
-	return !isCheckpointFailure(err) && !errors.As(err, &failure) && !isPanicFailure(err) &&
-		(errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
+	if err == nil || isCheckpointFailure(err) || errors.As(err, &failure) || isPanicFailure(err) {
+		return false
+	}
+	return cancellationBranches(err)
+}
+
+// 单原因链保留自定义 Is 的取消判据。多原因树的每一条非空分支都须是取消，
+// 外层包装的 Is 不能掩盖分支中的业务失败。
+func cancellationBranches(err error) bool {
+	for current := err; current != nil; current = errors.Unwrap(current) {
+		if joined, ok := current.(interface{ Unwrap() []error }); ok {
+			found := false
+			for _, branch := range joined.Unwrap() {
+				if branch == nil {
+					continue
+				}
+				if !cancellationBranches(branch) {
+					return false
+				}
+				found = true
+			}
+			return found
+		}
+	}
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 func finishReason(err error) NodeFinishReason {

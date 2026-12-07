@@ -53,6 +53,15 @@ func TestAsyncSinkCanceledCloseReleasesQueuedRecords(t *testing.T) {
 			if err := as.Close(ctx); !errors.Is(err, context.Canceled) {
 				t.Fatalf("Close = %v, want context.Canceled", err)
 			}
+			if got := as.Dropped(); got != uint64(tc.queued) {
+				t.Errorf("Dropped before worker exit = %d, want %d", got, tc.queued)
+			}
+			as.mu.Lock()
+			count, head, retainedRing := as.count, as.head, as.ring != nil
+			as.mu.Unlock()
+			if count != 0 || head != 0 || retainedRing {
+				t.Errorf("after Close: count=%d head=%d retained_ring=%v, want no queued records", count, head, retainedRing)
+			}
 			// 首次终态锁存后，重复/并发 Close 与 Flush 都应及时取得同一结果。
 			var repeated []<-chan error
 			for i := 0; i < 4; i++ {

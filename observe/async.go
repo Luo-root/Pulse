@@ -329,6 +329,10 @@ func (s *AsyncSink) finishCloseLocked(err error) {
 	if cerr := s.closeCtx.Err(); cerr != nil {
 		err = cerr
 		s.forceDrop = true
+		// 在途写入已经出队。即使底层阻塞，也要先结算剩余队列再发布关闭结果。
+		s.dropped.Add(uint64(s.count))
+		s.ring = nil
+		s.count, s.head = 0, 0
 		s.work.Broadcast()
 	}
 	s.closeResult = err
@@ -357,9 +361,6 @@ func (s *AsyncSink) worker() {
 			s.work.Wait()
 		}
 		if s.forceDrop {
-			s.dropped.Add(uint64(s.count))
-			s.ring = nil // 已停收且即将退出，释放丢弃记录的 Attrs/Err 引用。
-			s.count, s.head = 0, 0
 			for s.flush != nil {
 				s.finishFlushLocked(s.flush, s.closeResult)
 			}
@@ -372,7 +373,7 @@ func (s *AsyncSink) worker() {
 			err := flushInner(s.inner)
 			s.mu.Lock()
 			s.finishFlushLocked(op, err)
-			if s.closed && s.count == 0 {
+			if s.closed && !s.forceDrop && s.count == 0 {
 				// 本次刷新已涵盖关闭时的全部记录，共用结果，不重复刷新。
 				for s.flush != nil {
 					s.finishFlushLocked(s.flush, err)
