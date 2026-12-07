@@ -222,10 +222,16 @@ func TestManagedEmptyIsReadyAndUnopenedIsSkipped(t *testing.T) {
 func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 	g := managedPublicGraph(t, "producer-eof")
 	key := p.NewKey[p.Stream[int]]("stream")
+	readerReady := make(chan struct{})
 	endpoint := make(chan p.Stream[int], 1)
 	readErr := make(chan error, 1)
-	managedPublicOK(t, p.ProduceStream(g, "source", "", key, func(_ *p.RunCtx, writer *p.StreamWriter[int]) error {
-		return io.EOF
+	managedPublicOK(t, p.ProduceStream(g, "source", "", key, func(rc *p.RunCtx, _ *p.StreamWriter[int]) error {
+		select {
+		case <-readerReady:
+			return io.EOF
+		case <-rc.Context().Done():
+			return rc.Context().Err()
+		}
 	}))
 	managedPublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(key), nil, func(rc *p.RunCtx) error {
 		stream, err := p.Get(rc, key)
@@ -233,6 +239,7 @@ func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 			return err
 		}
 		endpoint <- stream
+		close(readerReady)
 		_, err = stream.Receive(rc)
 		readErr <- err
 		return err
@@ -241,8 +248,13 @@ func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 	e, err := g.NewExecution(ctx, p.Inputs{})
 	managedPublicOK(t, err)
 	managedPublicOK(t, e.Start())
-	stream := <-endpoint
-	err = <-readErr
+	var stream p.Stream[int]
+	select {
+	case err = <-readErr:
+		stream = <-endpoint
+	case <-ctx.Done():
+		t.Fatalf("waiting for Receive: %v", ctx.Err())
+	}
 	if err == io.EOF || !errors.Is(err, io.EOF) {
 		t.Fatalf("Receive = %v, want a wrapped EOF cause", err)
 	}
