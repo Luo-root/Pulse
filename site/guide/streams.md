@@ -193,7 +193,9 @@ WaitStream 回调**只能等待和记录结果**，不能处理业务、重入�
 
 `Snapshot()` 给出 `Terminal`、`Err`、`LastSequence`、连续确认前沿 `AckedThrough`、`InFlight` 和 `Stopped`，不含业务值。`Done()` 在实际生产节点**完整 Aspect 链**结束后关闭；完成、失败、取消、停止分别为 completed/failed/canceled/stopped。Done 不表示尾部已消费；别名共享同一本进度账，祖先 Sub 不是 EOF 边界，child 正常清理不会撤销尾部。
 
-Receive 仅在正常生产结束且交付义务已清，或明确 Stop 后返回 io.EOF；生产失败返回原因。空流是 ready 端点、零条消息，正常成功；skipped 是没有端点，沿普通缺值语义处理。读取者应继续 Receive 并 Ack，直到 io.EOF，或明确 Stop。仅 InFlight=0 不代表生产结束，生产者仍可能继续发送；最后一个读取者此时提前返回会成为读取义务错误。若实际生产已正常结束且消息全部 Ack，收尾已满足条件，不强制额外读取一次 EOF。
+正常生产结束且交付义务已清，或明确 Stop 后，Receive 返回 io.EOF。空流是 ready 端点、零条消息，正常成功；skipped 是没有端点，沿普通缺值语义处理。读取者应继续 Receive 并 Ack，直到 io.EOF，或明确 Stop。仅 InFlight=0 不代表生产结束，生产者仍可能继续发送；最后一个读取者此时提前返回会成为读取义务错误。若实际生产已正常结束且消息全部 Ack，收尾已满足条件，不强制额外读取一次 EOF。
+
+v0.5.2 中，生产回调直接返回 `io.EOF` 也会让读取方收到同一个哨兵。 开发版包含 #536 修复后，用 `err == io.EOF` 判断正常结束。生产失败的原因若为 `io.EOF`，读取会返回包装后的错误，`errors.Is(err, io.EOF)` 仍成立。
 
 流读者检查只豁免**输出确定 skipped、没有端点**的情况，不能只看业务体会不会跳过。全输入 skipped 时，节点、图级、继承或执行级切面仍可能在 `next` 前发布流，因此这类输出仍须接读者；例如容量 1 无人读取时，第一条 Send 可完成，第二条会等待容量。缓冲不是读者，静态检查也不推断切面实际会发送几条。无有效切面的正常 skip 仍可成功；`WithoutAspects()` 只截断继承，不移除本地、节点或本轮显式添加的切面。Topology/Validate 使用定义和 FixSkip 的事实，Start 还使用本轮 SkipSeed 与有效执行级切面；宿主出口的定义期容许仍按下节规则处理。
 

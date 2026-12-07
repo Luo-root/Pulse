@@ -219,6 +219,56 @@ func TestManagedEmptyIsReadyAndUnopenedIsSkipped(t *testing.T) {
 	}
 }
 
+func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
+	g := managedPublicGraph(t, "producer-eof")
+	key := p.NewKey[p.Stream[int]]("stream")
+	readerReady := make(chan struct{})
+	endpoint := make(chan p.Stream[int], 1)
+	readErr := make(chan error, 1)
+	managedPublicOK(t, p.ProduceStream(g, "source", "", key, func(rc *p.RunCtx, _ *p.StreamWriter[int]) error {
+		select {
+		case <-readerReady:
+			return io.EOF
+		case <-rc.Context().Done():
+			return rc.Context().Err()
+		}
+	}))
+	managedPublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(key), nil, func(rc *p.RunCtx) error {
+		stream, err := p.Get(rc, key)
+		if err != nil {
+			return err
+		}
+		endpoint <- stream
+		close(readerReady)
+		_, err = stream.Receive(rc)
+		readErr <- err
+		return err
+	})))
+	ctx := managedPublicContext(t)
+	e, err := g.NewExecution(ctx, p.Inputs{})
+	managedPublicOK(t, err)
+	managedPublicOK(t, e.Start())
+	var stream p.Stream[int]
+	select {
+	case err = <-readErr:
+		stream = <-endpoint
+	case <-ctx.Done():
+		t.Fatalf("waiting for Receive: %v", ctx.Err())
+	}
+	if err == io.EOF || !errors.Is(err, io.EOF) {
+		t.Fatalf("Receive = %v, want a wrapped EOF cause", err)
+	}
+	if err := e.Wait(); !errors.Is(err, io.EOF) {
+		t.Fatalf("execution = %v, want EOF cause", err)
+	}
+	if got := stream.Snapshot(); got.Terminal != p.StreamFailed || got.Err != io.EOF {
+		t.Fatalf("snapshot = %+v, want failed EOF", got)
+	}
+	if err := e.Err(); !errors.Is(err, io.EOF) {
+		t.Fatalf("execution error = %v, want EOF cause", err)
+	}
+}
+
 func TestManagedFullChainFailureNeverLooksLikeEOF(t *testing.T) {
 	g := managedPublicGraph(t, "late-failure")
 	key := p.NewKey[p.Stream[int]]("messages")
