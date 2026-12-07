@@ -138,8 +138,7 @@ current root edits.
 
 Design and contract documents live in [`docs/design/`](docs/design/). Tutorials and references
 live in [`site/guide/`](site/guide/), [`site/reference/`](site/reference/) and their English
-counterparts under [`site/en/`](site/en/). The documentation targets the v0.5.2 API. Use a
-matching local checkout when testing unmerged changes.
+counterparts under [`site/en/`](site/en/). Examples and API descriptions follow the source code in the same tree. Record release-specific details in installation, migration, and release notes.
 
 ### Conventions a reviewer will check
 
@@ -292,8 +291,7 @@ secret scanning 与 push protection。
 `go test -mod=readonly -race -count=1 -timeout=180s ./...`。它们验证各自固定版本的适配器，不代表检验了根包当前改动。
 
 设计和契约在 [`docs/design/`](docs/design/)。入门指南和行为参考分别在 [`site/guide/`](site/guide/)、
-[`site/reference/`](site/reference/)，英文对应页面在 [`site/en/`](site/en/)。文档以 v0.5.2 API 为基线；
-验证尚未合并的修改时使用匹配的本地源码。
+[`site/reference/`](site/reference/)，英文对应页面在 [`site/en/`](site/en/)。示例和 API 说明与同一份源码保持一致。版本差异记录在安装、迁移和发布说明中。
 
 ### Review 会检查的约定
 

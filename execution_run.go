@@ -2,7 +2,6 @@ package pulse
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -77,14 +76,6 @@ func (e *executionCancelCause) Error() string {
 }
 
 func (e *executionCancelCause) Unwrap() []error { return []error{e.result, e.status, e.cause} }
-
-func isExecutionCancellation(err error) bool {
-	if err == nil {
-		return false
-	}
-	var canceled *executionCancellation
-	return errors.As(err, &canceled)
-}
 
 // acquire 占用这次运行的**有效**名额表里的一个名额（nil = 无限，直接放行）。
 // 取消语义见 limiter.acquire。

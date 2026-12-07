@@ -1,6 +1,6 @@
 # Static subgraphs
 
-This page is for developers who want to encapsulate a flow as a reusable step. It requires Go 1.26+ and familiarity with [input and output ports](./inputs-outputs.md) and [join policies](./branching.md). The example uses the v0.5.2 API.
+This page is for developers who want to encapsulate a flow as a reusable step. It requires Go 1.26+ and familiarity with [input and output ports](./inputs-outputs.md) and [join policies](./branching.md).
 
 `Sub` mounts an assembled child definition into a parent at assembly time. The child exchanges data through declared ports only. Before running, the parent can inspect and validate the complete subtree.
 
@@ -88,7 +88,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := parent.Validate(); err != nil {
+	if err := parent.Validate().Err(); err != nil {
 		return err
 	}
 	var in pulse.Inputs
@@ -131,9 +131,12 @@ func main() {
 
 Run in that directory:
 
+Follow [Installation and versions](installation.md) to select the matching Pulse dependency.
+
 ```sh
 go mod init example.com/pulse-subgraphs
-go get github.com/Luo-root/pulse@v0.5.2
+# Select the Pulse dependency as described in Installation and versions.
+go mod tidy
 go run .
 ```
 
@@ -167,7 +170,7 @@ Fixed values belong to the mount and are used as its inputs on every run. Mutabl
 
 `parent.Topology()` exposes the static subtree, ports, and binds without running nodes or sealing definitions. Paths come from mount positions, with nested paths such as `first/inner`.
 
-`parent.Validate()` recursively validates the entire subtree and seals every layer on success. A successful Start seals it too. Sealed definitions accept no new nodes, ports, or mounts, but still run repeatedly; a sealed child can be mounted into another unsealed parent. Failed validation seals nothing. The development [validation report](../reference/migration.md#development-validation-report) provides both errors and warnings.
+`parent.Validate()` recursively validates the entire subtree and seals every layer on success. A successful Start seals it too. Sealed definitions accept no new nodes, ports, or mounts, but still run repeatedly; a sealed child can be mounted into another unsealed parent. Failed validation seals nothing. The returned `ValidationReport` includes blocking `Errors` and non-blocking `Warnings`.
 
 Every mount creates an independent child execution at runtime. Reusing a definition sequentially or concurrently shares no slots, first error, or cancellation domain. Mutable objects captured by business closures remain application-owned shared state and require synchronization. Composition cycles are rejected during assembly; mounting the same child at different sites is legal reuse.
 

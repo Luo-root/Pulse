@@ -101,14 +101,6 @@ func (e *nodePanicError) Unwrap() error {
 	return cause
 }
 
-func isPanicFailure(err error) bool {
-	if err == nil {
-		return false
-	}
-	var failure *nodePanicError
-	return errors.As(err, &failure)
-}
-
 // Timeout 限制节点（含等数据）的总时长；超时取消本层 ctx。
 //
 // 超时是**协作式**的：到期后先取消本层 ctx，再等内层返回（内层不看 ctx 时

@@ -1,8 +1,8 @@
 # 版本迁移
 
-本页面说明 v0.5.2 的可复用 Graph 定义、独立 Execution、检查点桥和流式 API。升级前请保留现有测试，并核对模块版本。
+本页面记录图定义、执行、检查点和流式 API 的变更。升级前请保留现有测试，并核对模块版本。
 
-## 正式版本与开发文档
+## 安装 v0.5.2
 
 v0.5.2 包含当前对象模型、检查点桥与下列语法糖签名。应用应使用匹配的 v0.5.2 依赖：
 
@@ -23,9 +23,9 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 [统一生产性能对比](production-comparison.md)保留原始测量日期、版本与失败状态；本次没有把历史数据重标为 v0.5.2。完整改动见 [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2)。
 
-## 开发版校验报告
+## 迁移至校验报告
 
-使用包含此变更的开发源码时，`(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。
+`(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。
 
 ```go
 report := g.Validate()
@@ -37,7 +37,7 @@ if err := report.Err(); err != nil {
 }
 ```
 
-v0.5.2 使用 `if err := g.Validate(); err != nil { … }` 判断校验结果。使用开发源码时按[安装页](../guide/installation.md)选择相应版本。
+从 v0.5.2 迁移时，只需要首个阻断错误的调用方可将 `g.Validate()` 改为 `g.Validate().Err()`。
 
 ## 节点语法糖增加说明参数
 

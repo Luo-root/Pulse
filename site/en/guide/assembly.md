@@ -1,6 +1,6 @@
 # YAML assembly
 
-This page is for developers who want topology in configuration files while keeping business implementation in Go. It requires Go 1.26+ and familiarity with [node declarations](./orchestration.md) and [static subgraphs](./subgraphs.md). Examples use the v0.5.2 API.
+This page is for developers who want topology in configuration files while keeping business implementation in Go. It requires Go 1.26+ and familiarity with [node declarations](./orchestration.md) and [static subgraphs](./subgraphs.md).
 
 `pulse/yaml` assembles YAML into a `Graph` and `SeedPlan`. YAML declares nodes, dependencies, and child wiring. A registry supplies real key types and named business functions. Registered functions supply Run only: they neither return a Node nor decide topology placement.
 
@@ -86,7 +86,7 @@ func run() error {
 	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
 		return err
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return err
 	}
 	in, err := plan.Inputs(nil)
@@ -121,9 +121,12 @@ func main() {
 
 Run in that directory:
 
+Follow [Installation and versions](installation.md) to select the matching Pulse dependency.
+
 ```sh
 go mod init example.com/pulse-yaml
-go get github.com/Luo-root/pulse@v0.5.2
+# Select the Pulse dependency as described in Installation and versions.
+go mod tidy
 go run .
 ```
 

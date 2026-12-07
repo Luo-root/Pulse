@@ -2,8 +2,6 @@
 
 Use `Key[pulse.Stream[T]]` for continuous production, individual acknowledgements, or live results across subgraphs. The slot publishes an endpoint; the endpoint manages sequences, a reading group, backpressure, and production status.
 
-This page uses the **v0.5.2** API. See [installation and versions](./installation.md).
-
 ## Complete example: one quota slot, two broadcast consumers
 
 The program sends `1`, `2`, and `3` through `TeeStream`. Both consumers receive the complete sequence. Save it as `main.go`:
@@ -57,7 +55,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -78,16 +76,11 @@ func main() {
 
 In the example directory containing `main.go`, install the dependency and run:
 
+Follow [Installation and versions](installation.md) to select the matching Pulse dependency.
+
 ```sh
 go mod init example.com/pulse-streams
-go get github.com/Luo-root/pulse@v0.5.2
-go run -race .
-```
-
-`go get` records the concrete version resolved by this invocation in `go.mod`. To test local changes, use a local replacement in the initialized example module instead. Adjust `../pulse` to the checkout matching these docs:
-
-```sh
-go mod edit -replace=github.com/Luo-root/pulse=../pulse
+# Select the Pulse dependency as described in Installation and versions.
 go mod tidy
 go run -race .
 ```
@@ -116,7 +109,7 @@ All take `g, id, description, ...` and use the ordinary `NewNode` chain. `WithSt
 
 `WithBuffer(n)` limits **queued + received but unacknowledged** messages. Managed streams default to 1; nonpositive sizes leave configuration unchanged. Receive does not release capacity; Ack does. ConsumeStream creates no buffer and rejects a positive size during assembly. TeeStream gives each output its own capacity. A slow branch applies bounded backpressure; it does not wait for every descendant's business work to finish or promise simultaneous visibility across outputs.
 
-When using the development [validation report API](../reference/migration.md#development-validation-report), read `g.Validate().Warnings` after assembly to check for conditional managed-stream wait cycles. A `ConsumeStream` in a child graph can read one `TeeStream` branch to EOF while the other branch's reader waits for an ordinary `Out` that is published after the child finishes. If the second branch fills its buffer, the Tee can stall and leave the child and reader waiting for each other. The warning lists the mount paths and keys involved. The same wiring can complete when the messages fit in the buffer or a consumer stops early enough, so `Validate` and `Start` allow this topology.
+Read `g.Validate().Warnings` after assembly to check for conditional managed-stream wait cycles. A `ConsumeStream` in a child graph can read one `TeeStream` branch to EOF while the other branch's reader waits for an ordinary `Out` that is published after the child finishes. If the second branch fills its buffer, the Tee can stall and leave the child and reader waiting for each other. The warning lists the mount paths and keys involved. The same wiring can complete when the messages fit in the buffer or a consumer stops early enough, so `Validate` and `Start` allow this topology.
 
 `WithMessageHandling(pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))` configures the current-message attempts of ConsumeStream/TeeStream. ProduceStream has no input message and rejects nonempty message configuration. `WithStreamSource(id, resumable)` declares source continuation capability, with the responsibilities described below.
 
@@ -195,7 +188,7 @@ The WaitStream callback **only waits and records results**. It must not perform 
 
 Receive returns io.EOF after normal production completion with no remaining delivery obligations, or explicit Stop. An empty stream is a ready endpoint with no messages and succeeds. A skipped slot has no endpoint and follows normal absence semantics. Keep calling Receive and Ack until io.EOF, or explicitly Stop. InFlight=0 alone does not mean production has ended: more messages may still arrive, and the final reader returning at that point causes an outstanding-reading-obligation error. Once actual production has completed normally and every message is Acked, finalization is satisfied without requiring one more Receive for EOF.
 
-In v0.5.2, a producer callback that returns `io.EOF` also exposes the same sentinel to the reader. In development builds containing the #536 fix, use `err == io.EOF` to detect normal completion. If production fails with `io.EOF`, Receive wraps the error and `errors.Is(err, io.EOF)` still matches the cause.
+Use `err == io.EOF` to detect normal completion. If production fails with `io.EOF`, Receive wraps the error and `errors.Is(err, io.EOF)` still matches the cause.
 
 The reader check exempts only **an output proven skipped, with no endpoint**, not merely a skipped business body. With all inputs skipped, node, graph, inherited, or execution aspects can still publish a stream before `next`, so these outputs still need a reader. For example, with capacity 1 and no reader, the first Send can finish while the second waits for capacity. A buffer is not a reader, and static checks do not infer how many messages an aspect sends. Normal skipping without effective aspects still succeeds. `WithoutAspects()` cuts inheritance only, not local, node, or explicitly supplied execution aspects. Topology/Validate use definition and FixSkip facts; Start also uses this run's SkipSeed and effective execution aspects. The definition-only allowance for host outlets still follows the next section.
 

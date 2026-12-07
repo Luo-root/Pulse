@@ -1,6 +1,6 @@
 # Errors
 
-This page is for developers handling assembly, startup, or runtime errors in the [v0.5.2](./migration.md). Identify the stage before choosing to fix a definition, supply inputs, handle a business failure, or recover persistent records. Do not classify behavior solely by error text. Use `errors.Is` for public sentinels and `errors.As` for concrete types.
+This page is for developers handling assembly, startup, or runtime errors. Identify the stage before choosing to fix a definition, supply inputs, handle a business failure, or recover persistent records. Do not classify behavior solely by error text. Use `errors.Is` for public sentinels and `errors.As` for concrete types.
 
 ## Sentinels and corrective actions
 
@@ -75,13 +75,15 @@ Not every contract error has a public sentinel. Diagnose these from their stage 
 | YAML assembly, registry, or input resolution error | Check GraphID, uses, and name/type, then resolver and value types |
 | Checkpoint mode lacks scope/hooks, contains channels, or has an invalid restoration plan | Fix integration, values, or recovery sets; rejected startup restores nothing partially |
 
-Read all static problems from Topology.Problems before confirming with Validate. Successful Validate seals the definition; account for that boundary when inspecting problems.
+`Validate()` returns a `ValidationReport`. Read `Errors` for blocking issues and `Warnings` for conditional risks. Successful validation seals the definition. `Topology().Problems` provides a read-only view of static errors.
 
 ## Concrete managed-stream errors
 
 Messages supports one reader; FanOut workers use Receive. Unopened endpoints, undeclared reads, unfinished reading obligations, incomplete StreamHooks, active sources without continuation promises, and HandleMessage output overflow return concrete errors. Overflow fails immediately without waiting for its own callback. Exhaustion and commit failures are latched; swallowing them cannot produce success.
 
 An exact ErrStreamStopped from a ConsumeStream callback first Acks the successful current item, then Stops; wrapped stop errors remain failures. Ordinary Retry cannot retract actual stream outputs or rewind inputs; proven skipped paths with no data remain normal. Register SubscribeStream before Start for host-only streams. Graph.Validate/Topology omit only missing-reader diagnostics for declared managed root outlets awaiting host connection, preserving checks for unexported streams and native channels. Start still strictly checks actual subscriptions for missing readers and splitting; definition validation does not replace startup checks. A subscribed pass-through inlet needs Seed/SkipSeed before startup.
+
+Use `err == io.EOF` to detect normal completion from `Receive`. If a producer fails with `io.EOF`, `Receive` adds context and preserves the cause for `errors.Is(err, io.EOF)`.
 
 ## Runtime failure, cancellation, and outputs
 

@@ -4,7 +4,7 @@ Build a workflow that turns a document list into a summary and then a report. By
 
 ## Before you begin
 
-The example uses Pulse v0.5.2 and requires Go 1.26.0+. See [installation and versions](installation.md).
+This example requires Go 1.26.0 or later.
 
 Initialize a module in a new directory:
 
@@ -12,10 +12,11 @@ Initialize a module in a new directory:
 mkdir pulse-quickstart
 cd pulse-quickstart
 go mod init example.com/pulse-quickstart
-go get github.com/Luo-root/pulse@v0.5.2
 ```
 
 Run all subsequent commands in that directory.
+
+Use [Installation and versions](installation.md) to select the Pulse dependency for this module.
 
 ## 1. Create the program
 
@@ -91,6 +92,7 @@ The `check` helper reports an error and exits this standalone program. Node func
 ## 2. Run and inspect the result
 
 ```sh
+go mod tidy
 go run .
 ```
 

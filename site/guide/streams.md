@@ -2,8 +2,6 @@
 
 需要连续产生数据、逐条确认或跨子图传递实时结果时，使用 `Key[pulse.Stream[T]]`。槽位发布端点，端点管理消息序号、读取组、背压和生产终态。
 
-本页使用 **v0.5.2** API。安装方法见[安装与版本](./installation.md)。
-
 ## 完整示例：一个额度，广播到两个消费端
 
 程序发送 `1`、`2`、`3`，经 `TeeStream` 复制，两路各得到完整序列。保存为 `main.go`：
@@ -57,7 +55,7 @@ func run() error {
 		}); err != nil {
 		return err
 	}
-	if err := g.Validate(); err != nil {
+	if err := g.Validate().Err(); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -78,16 +76,11 @@ func main() {
 
 在保存 `main.go` 的示例目录中安装依赖并运行：
 
+按[安装与版本](installation.md)选择与示例匹配的 Pulse 依赖。
+
 ```sh
 go mod init example.com/pulse-streams
-go get github.com/Luo-root/pulse@v0.5.2
-go run -race .
-```
-
-`go get` 会将本次解析的具体版本写入 `go.mod`。如果要验证本地修改，可在已初始化的示例模块中改用本地替换；把 `../pulse` 调整为与本文档匹配的检出路径：
-
-```sh
-go mod edit -replace=github.com/Luo-root/pulse=../pulse
+# 按安装与版本页面选择 Pulse 依赖。
 go mod tidy
 go run -race .
 ```
@@ -116,7 +109,7 @@ left=6 right=6
 
 `WithBuffer(n)` 控制**排队 + 已领取未确认**的总在途条数，受管流默认上限为 1；非正数不改变配置。Receive 不释放容量，Ack 才释放。ConsumeStream 不创建缓冲，传正数在装配期拒绝。TeeStream 为每个出口各设容量；慢支提供有界背压，不等待后代业务全部完成，也不承诺多分支同一瞬间可见。
 
-使用开发版的[校验报告 API](../reference/migration.md#开发版校验报告)时，装配完成后可通过 `g.Validate().Warnings` 检查受管流的条件性等待环。例如，`TeeStream` 的一路在子图中由 `ConsumeStream` 读到 EOF，另一路的读者要等子图完成后才会发布的普通 `Out`。后一支的缓冲填满时，Tee 停在发送处，子图和读者可能一直互等。告警列出涉及的挂载路径和键。发送量能装进缓冲，或消费端及时停止时，同样的接线可以完成，所以 `Validate` 和 `Start` 允许这种拓扑。
+装配完成后可通过 `g.Validate().Warnings` 检查受管流的条件性等待环。例如，`TeeStream` 的一路在子图中由 `ConsumeStream` 读到 EOF，另一路的读者要等子图完成后才会发布的普通 `Out`。后一支的缓冲填满时，Tee 停在发送处，子图和读者可能一直互等。告警列出涉及的挂载路径和键。发送量能装进缓冲，或消费端及时停止时，同样的接线可以完成，所以 `Validate` 和 `Start` 允许这种拓扑。
 
 `WithMessageHandling(pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))` 配置 ConsumeStream/TeeStream 的当前消息尝试；ProduceStream 没有输入消息，会拒绝非空消息配置。`WithStreamSource(id, resumable)` 声明来源续读能力，后文说明其责任。
 
@@ -195,7 +188,7 @@ WaitStream 回调**只能等待和记录结果**，不能处理业务、重入�
 
 正常生产结束且交付义务已清，或明确 Stop 后，Receive 返回 io.EOF。空流是 ready 端点、零条消息，正常成功；skipped 是没有端点，沿普通缺值语义处理。读取者应继续 Receive 并 Ack，直到 io.EOF，或明确 Stop。仅 InFlight=0 不代表生产结束，生产者仍可能继续发送；最后一个读取者此时提前返回会成为读取义务错误。若实际生产已正常结束且消息全部 Ack，收尾已满足条件，不强制额外读取一次 EOF。
 
-v0.5.2 中，生产回调直接返回 `io.EOF` 也会让读取方收到同一个哨兵。 开发版包含 #536 修复后，用 `err == io.EOF` 判断正常结束。生产失败的原因若为 `io.EOF`，读取会返回包装后的错误，`errors.Is(err, io.EOF)` 仍成立。
+用 `err == io.EOF` 判断正常结束。生产失败的原因若为 `io.EOF`，读取会返回包装后的错误，`errors.Is(err, io.EOF)` 仍成立。
 
 流读者检查只豁免**输出确定 skipped、没有端点**的情况，不能只看业务体会不会跳过。全输入 skipped 时，节点、图级、继承或执行级切面仍可能在 `next` 前发布流，因此这类输出仍须接读者；例如容量 1 无人读取时，第一条 Send 可完成，第二条会等待容量。缓冲不是读者，静态检查也不推断切面实际会发送几条。无有效切面的正常 skip 仍可成功；`WithoutAspects()` 只截断继承，不移除本地、节点或本轮显式添加的切面。Topology/Validate 使用定义和 FixSkip 的事实，Start 还使用本轮 SkipSeed 与有效执行级切面；宿主出口的定义期容许仍按下节规则处理。
 

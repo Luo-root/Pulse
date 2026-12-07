@@ -4,7 +4,7 @@
 
 ## 环境要求
 
-Pulse v0.5.2 需要 **Go 1.26.0 或更新版本**，与 Durable 统一。执行以下命令确认工具链：
+Pulse 需要 **Go 1.26.0 或更新版本**，与 Durable 统一。执行以下命令确认工具链：
 
 ```sh
 go version
@@ -16,13 +16,11 @@ go version
 
 | 版本 | 适用情况 | 对应资料 |
 | --- | --- | --- |
-| `v0.5.2` | 当前 API 基线，推荐固定安装 | [迁移步骤](../reference/migration.md) · [统一生产性能对比](../reference/production-comparison.md) |
-| `main` | 使用最新开发代码 | [main 源码](https://github.com/Luo-root/pulse) |
-| 与文档一起检出的本地源码 | 参与开发或试用未合并修改 | 使用下方本地替换步骤 |
+| 发布标签 | 使用已发布版本 | 从 [Releases](https://github.com/Luo-root/pulse/releases) 选择标签，并查阅该标签下的文档 |
+| `main` | 跟随主线 | [主线源码](https://github.com/Luo-root/pulse/tree/main) |
+| 本地检出 | 使用与正在阅读的文档完全对应的源码运行示例 | 按下方步骤设置本地替换 |
 
-**本站以 v0.5.2 为 API 基线。** 默认固定版本；只有需要开发改动时才选择 `go get …@main`。后者会把当时的主线解析为具体版本并写入 `go.mod`；提交该文件后，团队使用的是解析出的版本，不会每次运行自动更新。
-
-v0.5.2 延续 v0.5.1 的受管 Stream、实时 Sub、消息尝试与增量检查点 API，并改进验证复用与诊断；从 v0.5.1 升级不需要修改调用签名。本站示例使用该版本。需要开发改动时，按下方步骤使用对应本地源码；版本差异见[迁移说明](../reference/migration.md)。
+文档和示例描述同一份源码。`go get github.com/Luo-root/pulse@main` 会将当前主线解析为具体版本并写入 `go.mod`。若要固定已发布的版本，将命令中的 `main` 改为对应标签。
 
 ## 建立示例模块
 
@@ -32,18 +30,18 @@ v0.5.2 延续 v0.5.1 的受管 Stream、实时 Sub、消息尝试与增量检查
 mkdir pulse-example
 cd pulse-example
 go mod init example.com/pulse-example
-go get github.com/Luo-root/pulse@v0.5.2
 ```
 
-将[快速开始](quickstart.md)中的程序保存为 `main.go`，然后执行：
+按上表选择依赖。使用本地检出时，按下节配置本地替换。将[快速开始](quickstart.md)中的程序保存为 `main.go`，然后执行：
 
 ```sh
+go mod tidy
 go run .
 ```
 
 `go.mod` 和 `go.sum` 应纳入应用的版本管理，使团队与 CI 使用同一份依赖。
 
-## 试用尚未合并的源码
+## 使用匹配的本地源码
 
 先取得包含所需改动、并与本文档一起提供的源码检出。下面假设目录名为 `pulse`，示例模块 `pulse-example` 与它相邻。在示例模块中设置本地替换：
 

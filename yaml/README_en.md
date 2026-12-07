@@ -8,13 +8,9 @@ YAML declares the topology. Host-registered named factories supply only a node's
 
 The dependency direction is `pulse` ← `yaml`. This package depends on the root `pulse` package, `gopkg.in/yaml.v3` and the standard library. The root package itself depends only on the standard library.
 
-## Version and installation
+## Installation
 
-This page uses the Pulse v0.5.2 API and requires Go 1.26.0+. See [installation](../site/en/guide/installation.md):
-
-```bash
-go get github.com/Luo-root/pulse@v0.5.2
-```
+Go 1.26.0 or later is required. Select a matching Pulse dependency using the [installation guide](../site/en/guide/installation.md).
 
 ## Complete example
 
@@ -111,7 +107,7 @@ Load requires a non-nil Registry. GraphID is required by both Load and Analyze. 
 | Graph.Validate | Sources, outlets, dependency cycles and other static problems in the whole definition; success seals the definition tree |
 | Run / NewExecution / Start | Required inlets have supplied or explicitly skipped inputs for this run; Start rechecks static structure and seals the definition |
 
-Load does not judge every root-level static problem in advance, such as missing root sources or dependency cycles. The host may still add root input declarations afterward. Call `g.Validate()` after completing those declarations, or let startup validate them. A child's interface is already determined by its reference site, so Load reports its static problems with the mount path.
+Load does not judge every root-level static problem in advance, such as missing root sources or dependency cycles. The host may still add root input declarations afterward. After completing those declarations, inspect the `ValidationReport` from `g.Validate()` or let startup validate the graph. A child's interface is already determined by its reference site, so Load reports its static problems with the mount path.
 
 Each SeedPlan.Inputs call creates an independent input table, allowing executions of one definition to receive different values. Table isolation is not a deep copy: pointers, maps and other mutable objects inside host values remain the host's responsibility.
 

@@ -6,13 +6,9 @@
 
 依赖方向为 `pulse` ← `observe`。本包只依赖根包 `pulse` 和标准库；只使用根包时，无须引入观测包。
 
-## 版本与安装
+## 安装
 
-本页使用 Pulse v0.5.2 API，需要 Go 1.26.0+。安装方法见[安装说明](../site/guide/installation.md)：
-
-```bash
-go get github.com/Luo-root/pulse@v0.5.2
-```
+需要 Go 1.26.0 或更新版本。请按[安装说明](../site/guide/installation.md)选择相应的 Pulse 依赖。
 
 ## 完整示例
 
