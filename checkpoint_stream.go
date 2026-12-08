@@ -674,6 +674,7 @@ func (a *checkpointStreamAttempt) takeOrphanedOpenCancel() context.CancelFunc {
 func (s *managedStream[T]) runCheckpointOpen(root *Execution, attempt *checkpointStreamAttempt) {
 	defer root.streamWork.Done()
 	control, cancel := context.WithCancel(root.controlCtx)
+	businessCanceled := root.ctx.Err() != nil
 	checkpoint := s.checkpoint
 	root.mu.Lock()
 	checkpoint.initMu.Lock()
@@ -685,7 +686,7 @@ func (s *managedStream[T]) runCheckpointOpen(root *Execution, attempt *checkpoin
 		return
 	}
 	attempt.admitted, attempt.stop = true, cancel
-	stopImmediately := root.streamClosing && attempt.waiters == 0
+	stopImmediately := root.streamClosing && businessCanceled && attempt.waiters == 0
 	if stopImmediately {
 		attempt.stop = nil
 	}
