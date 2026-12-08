@@ -26,6 +26,9 @@ func (e *Execution) failResult(err error) (error, NodeFinishReason) {
 		e.cancel()
 	}
 	e.mu.Unlock()
+	if e.checkpoint != nil && e.checkpoint.failure.root == e {
+		e.cancelOrphanedStreamOpens()
+	}
 	return err, reason
 }
 

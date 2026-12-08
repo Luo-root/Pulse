@@ -61,7 +61,7 @@ func (e *Execution) stopCheckpoint(op string, err error) error {
 	return failure
 }
 
-// 接纳前检查业务域；接纳后整段只受同层外部控制影响。内部 fail-fast 仍会立即
+// 接纳前检查业务域；接纳后整段由调用方传入的 control 控制取消范围。内部 fail-fast 仍会立即
 // 唤醒业务等待，但不能把已开始的可靠保存变成不确定结果。钩子同步结束，错误照常锁存。
 func (e *Execution) callCheckpoint(ctx, control context.Context, op string, fn func(context.Context) error) (err error) {
 	if err := e.checkpointErr(); err != nil {
