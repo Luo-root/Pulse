@@ -231,11 +231,22 @@ type checkpointStream struct {
 	descriptor CheckpointStreamDescriptor
 	cursor     any // 由所属 managedStream.mu 保护
 	restore    bool
-	request    *CheckpointStreamOpen // 实际写端先创建时的首次 Open；与恢复路径共用 once。
+	request    *CheckpointStreamOpen // 实际写端先创建时的首次 Open，与恢复路径共用初始化。
 	cached     *checkpointStreamCache
-	once       sync.Once
-	ready      chan struct{} // once 选出初始化者；安装结果由关闭 ready 发布。
-	err        error
+	initMu     sync.Mutex
+	attempt    *checkpointStreamAttempt
+}
+
+// checkpointStreamAttempt is one private initialization generation. It is
+// deliberately separate from the persistent stream Generation. A generation
+// can be withdrawn before the hook is admitted, while the next attempt keeps
+// the endpoint identity and its accumulated alias constraints.
+type checkpointStreamAttempt struct {
+	ready    chan struct{}
+	waiters  int
+	admitted bool
+	closed   bool
+	err      error
 }
 
 func checkCheckpointDeclaration(config *checkpointConfig, ref keyRef) error {
@@ -576,34 +587,94 @@ func (s *managedStream[T]) ensureCheckpoint(ctx context.Context) error {
 	if checkpoint == nil || (!checkpoint.restore && checkpoint.request == nil) {
 		return nil
 	}
-	checkpoint.once.Do(func() {
-		checkpoint.ready = make(chan struct{})
-		root := checkpoint.exec.checkpoint.failure.root
-		if !root.beginStreamWork() {
-			checkpoint.err = fmt.Errorf("pulse: stream initialization after execution completion")
-			close(checkpoint.ready)
-			return
-		}
-		// 发起者和其他等待者都只等 ready；单次取消不能成为共享 Open 的取消域。
-		go func() {
-			defer root.streamWork.Done()
-			defer close(checkpoint.ready)
-			checkpoint.err = s.initializeCheckpoint(root.ctx, root.controlCtx)
-		}()
-	})
+	root := checkpoint.exec.checkpoint.failure.root
+	attempt, start, err := checkpoint.joinOpen(root, ctx.Err())
+	if attempt == nil {
+		return err
+	}
+	if start {
+		go s.runCheckpointOpen(root, attempt)
+	}
+
+	// 已经发布的结果优先。只有本次等待退出时才返回调用方的裸取消。
 	select {
-	case <-checkpoint.ready:
-		return checkpoint.err
+	case <-attempt.ready:
+		err = attempt.err
 	default:
+		select {
+		case <-attempt.ready:
+			err = attempt.err
+		case <-ctx.Done():
+			err = ctx.Err()
+		}
 	}
-	select {
-	case <-checkpoint.ready:
-		return checkpoint.err
-	case <-ctx.Done():
-		// 这里只知道一次等待结束；完整节点或执行入口才知道是否是本域取消。
-		// Fork / 宿主单次等待的局部取消不能在这里冒充完整执行中断。
-		return ctx.Err()
+	checkpoint.releaseOpen(attempt, err)
+	return err
+}
+
+// joinOpen 与根 Wait 的封口在 root.mu 下排序。已完成的缓存仍可读取。
+// 创建代际的调用方拥有派发权，派发前先登记可靠工作。
+func (c *checkpointStream) joinOpen(root *Execution, canceled error) (attempt *checkpointStreamAttempt, start bool, err error) {
+	root.mu.Lock()
+	defer root.mu.Unlock()
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
+
+	if c.attempt != nil && c.attempt.closed {
+		return nil, false, c.attempt.err
 	}
+	if root.streamClosing {
+		return nil, false, fmt.Errorf("pulse: stream initialization after execution completion")
+	}
+	if canceled != nil {
+		return nil, false, canceled
+	}
+	if c.attempt != nil {
+		c.attempt.waiters++
+		return c.attempt, false, nil
+	}
+	c.attempt = &checkpointStreamAttempt{ready: make(chan struct{}), waiters: 1}
+	root.streamWork.Add(1)
+	return c.attempt, true, nil
+}
+
+func (c *checkpointStream) releaseOpen(attempt *checkpointStreamAttempt, err error) {
+	c.initMu.Lock()
+	defer c.initMu.Unlock()
+	attempt.waiters--
+	if attempt.waiters == 0 && !attempt.admitted && !attempt.closed {
+		c.attempt = nil
+		attempt.err, attempt.closed = err, true
+		close(attempt.ready)
+	}
+}
+
+func (s *managedStream[T]) runCheckpointOpen(root *Execution, attempt *checkpointStreamAttempt) {
+	defer root.streamWork.Done()
+	checkpoint := s.checkpoint
+	checkpoint.initMu.Lock()
+	if checkpoint.attempt != attempt {
+		// 撤回已经发布了旧代际结果。这个 worker 只负责自己的工作登记。
+		checkpoint.initMu.Unlock()
+		return
+	}
+	attempt.admitted = true
+	checkpoint.initMu.Unlock()
+
+	var result error
+	returned := false
+	defer func() {
+		if !returned {
+			// Hook 可通过 Goexit 离开，callCheckpoint 已锁存可靠失败。
+			result = checkpoint.exec.checkpointErr()
+		}
+		checkpoint.initMu.Lock()
+		attempt.err, attempt.closed = result, true
+		close(attempt.ready)
+		checkpoint.initMu.Unlock()
+	}()
+	result = s.initializeCheckpoint(root.ctx, root.controlCtx)
+	returned = true
 }
 
 func (s *managedStream[T]) initializeCheckpoint(ctx, control context.Context) error {

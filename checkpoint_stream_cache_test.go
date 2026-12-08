@@ -14,6 +14,70 @@ import (
 	"time"
 )
 
+func TestCheckpointInitializationAttemptWithdrawalAndReplacement(t *testing.T) {
+	ctx := checkpointTestContext(t)
+	g := mustNew(t, ctx, "withdraw-open")
+	key := NewKey[Stream[int]]("stream")
+	hooks := checkpointStreamTestHooks(&checkpointProbe{})
+	open := hooks.StreamHooks.Open
+	var calls atomic.Int32
+	hooks.StreamHooks.Open = func(ctx context.Context, request CheckpointStreamOpen) (CheckpointStreamRecord, error) {
+		calls.Add(1)
+		return open(ctx, request)
+	}
+	root, err := g.NewExecution(ctx, Inputs{}, WithExecCheckpoint("root", hooks))
+	messageTestOK(t, err)
+	defer root.Cancel()
+	request := CheckpointStreamOpen{
+		Site: root.site, Scope: "root", Attempt: "source-attempt", NodeID: "source",
+		Key: checkpointKey(key.asRef()), Group: "default", Capacity: 1,
+		Source: CheckpointStreamSource{ID: "finite"},
+	}
+	stream := checkpointManagedStream[int](request.Capacity)
+	stream.checkpoint = &checkpointStream{exec: root, request: &request}
+	checkpoint := stream.checkpoint
+
+	// Register the first call, but hold its worker until the replacement finishes.
+	old, start, err := checkpoint.joinOpen(root, nil)
+	if old == nil || !start || err != nil {
+		t.Fatalf("join old Open: attempt=%p start=%t err=%v", old, start, err)
+	}
+	checkpoint.releaseOpen(old, context.Canceled)
+	select {
+	case <-old.ready:
+		if old.err != context.Canceled {
+			t.Fatalf("withdrawn result=%v, want context.Canceled", old.err)
+		}
+	default:
+		t.Fatal("withdrawal did not publish the old result")
+	}
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("hook calls on withdrawal=%d, want 0", got)
+	}
+
+	messageTestOK(t, stream.ensureCheckpoint(ctx))
+	replacement := checkpoint.attempt
+	if replacement == nil || replacement == old || !replacement.admitted || !replacement.closed {
+		t.Fatalf("replacement did not finish: attempt=%p old=%p", replacement, old)
+	}
+	wantID := CheckpointStreamID{Scope: "root", NodeID: "source", Key: "stream", Group: "default", Generation: 1}
+	stream.runCheckpointOpen(root, old)
+	if calls.Load() != 1 || checkpoint.attempt != replacement || replacement.err != nil || old.err != context.Canceled {
+		t.Fatalf("late worker changed result: calls=%d current=%p replacement=%p new=%v old=%v",
+			calls.Load(), checkpoint.attempt, replacement, replacement.err, old.err)
+	}
+	if got := (Stream[int]{state: stream}).pulseCheckpointDescriptor().ID; got != wantID {
+		t.Fatalf("stream identity=%+v, want %+v", got, wantID)
+	}
+	messageTestOK(t, root.checkpointErr())
+	joined := make(chan struct{})
+	go func() {
+		root.streamWork.Wait()
+		close(joined)
+	}()
+	waitCheckpointSignal(t, ctx, joined)
+}
+
 // 根来源先恢复，随后才解码子图已保存的透传别名。
 // 不使用 Durable 私有的规范化处理：历史描述符和当前描述符
 // 都是 Core 公开恢复契约允许的合法输入。
