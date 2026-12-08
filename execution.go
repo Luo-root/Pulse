@@ -71,6 +71,7 @@ type Execution struct {
 	// 流共享初始化和已接受的宿主可靠操作；入口与封口同用 mu，封口后不再 Add。
 	streamWork    sync.WaitGroup
 	streamClosing bool
+	streamOpens   map[*checkpointStream]*checkpointStreamAttempt // 根执行已接纳的 Open，受 mu 保护。
 	// finishOnce 让「发一次 OnGraphFinished」与「所有 Wait 都等到它落地」同时
 	// 成立：sync.Once 会阻塞后来的调用者直到第一个调用返回（比自己的 done
 	// 门闩强——那个只保证不重发，先返回的 Wait 会把出口先关掉）。
@@ -561,8 +562,12 @@ func (e *Execution) Wait() error {
 	}
 	e.wg.Wait()
 	e.mu.Lock()
+	firstSeal := !e.streamClosing
 	e.streamClosing = true
 	e.mu.Unlock()
+	if firstSeal {
+		e.cancelOrphanedStreamOpens()
+	}
 	e.streamWork.Wait()
 	e.mu.Lock()
 	if !e.done {
@@ -598,6 +603,31 @@ func (e *Execution) Wait() error {
 	})
 	e.Cancel()
 	return err
+}
+
+// cancelOrphanedStreamOpens 在根业务取消且接纳封口后，取消没有等待者的已接纳 Open。
+// 这里只收集各次 Open 的取消函数，不影响其他可靠操作使用的控制域。
+func (e *Execution) cancelOrphanedStreamOpens() {
+	if e.ctx.Err() == nil {
+		return
+	}
+	e.mu.Lock()
+	if !e.streamClosing {
+		e.mu.Unlock()
+		return
+	}
+	var stops []context.CancelFunc
+	for stream, attempt := range e.streamOpens {
+		stream.initMu.Lock()
+		if stop := attempt.takeOrphanedOpenCancel(); stop != nil {
+			stops = append(stops, stop)
+		}
+		stream.initMu.Unlock()
+	}
+	e.mu.Unlock()
+	for _, stop := range stops {
+		stop()
+	}
 }
 
 // beginStreamWork 在执行封口前登记可靠流工作；不能把可能调用用户钩子的工作放在 mu 内。

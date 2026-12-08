@@ -42,7 +42,7 @@ func TestCheckpointInitializationAttemptWithdrawalAndReplacement(t *testing.T) {
 	if old == nil || !start || err != nil {
 		t.Fatalf("join old Open: attempt=%p start=%t err=%v", old, start, err)
 	}
-	checkpoint.releaseOpen(old, context.Canceled)
+	checkpoint.releaseOpen(root, old, context.Canceled)
 	select {
 	case <-old.ready:
 		if old.err != context.Canceled {

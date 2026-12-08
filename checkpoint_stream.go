@@ -247,6 +247,7 @@ type checkpointStreamAttempt struct {
 	admitted bool
 	closed   bool
 	err      error
+	stop     context.CancelFunc
 }
 
 func checkCheckpointDeclaration(config *checkpointConfig, ref keyRef) error {
@@ -608,7 +609,7 @@ func (s *managedStream[T]) ensureCheckpoint(ctx context.Context) error {
 			err = ctx.Err()
 		}
 	}
-	checkpoint.releaseOpen(attempt, err)
+	checkpoint.releaseOpen(root, attempt, err)
 	return err
 }
 
@@ -638,28 +639,67 @@ func (c *checkpointStream) joinOpen(root *Execution, canceled error) (attempt *c
 	return c.attempt, true, nil
 }
 
-func (c *checkpointStream) releaseOpen(attempt *checkpointStreamAttempt, err error) {
+func (c *checkpointStream) releaseOpen(root *Execution, attempt *checkpointStreamAttempt, err error) {
+	businessCanceled := root.ctx.Err() != nil
+	root.mu.Lock()
 	c.initMu.Lock()
-	defer c.initMu.Unlock()
 	attempt.waiters--
 	if attempt.waiters == 0 && !attempt.admitted && !attempt.closed {
 		c.attempt = nil
 		attempt.err, attempt.closed = err, true
 		close(attempt.ready)
 	}
+	var stop context.CancelFunc
+	if root.streamClosing && businessCanceled {
+		stop = attempt.takeOrphanedOpenCancel()
+	}
+	c.initMu.Unlock()
+	root.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
+// takeOrphanedOpenCancel is called with the endpoint lock held, after root
+// admission is sealed and the root business context is canceled.
+func (a *checkpointStreamAttempt) takeOrphanedOpenCancel() context.CancelFunc {
+	if a.waiters != 0 || a.stop == nil {
+		return nil
+	}
+	stop := a.stop
+	a.stop = nil
+	return stop
 }
 
 func (s *managedStream[T]) runCheckpointOpen(root *Execution, attempt *checkpointStreamAttempt) {
 	defer root.streamWork.Done()
+	control, cancel := context.WithCancel(root.controlCtx)
 	checkpoint := s.checkpoint
+	root.mu.Lock()
 	checkpoint.initMu.Lock()
 	if checkpoint.attempt != attempt {
-		// 撤回已经发布了旧代际结果。这个 worker 只负责自己的工作登记。
+		// 撤回已发布旧代际结果。这个 worker 只结算自己的工作登记。
 		checkpoint.initMu.Unlock()
+		root.mu.Unlock()
+		cancel()
 		return
 	}
-	attempt.admitted = true
+	attempt.admitted, attempt.stop = true, cancel
+	stopImmediately := root.streamClosing && attempt.waiters == 0
+	if stopImmediately {
+		attempt.stop = nil
+	}
+	if root.streamOpens == nil {
+		root.streamOpens = make(map[*checkpointStream]*checkpointStreamAttempt)
+	}
+	root.streamOpens[checkpoint] = attempt
 	checkpoint.initMu.Unlock()
+	root.mu.Unlock()
+	if stopImmediately {
+		cancel()
+	} else {
+		defer cancel()
+	}
 
 	var result error
 	returned := false
@@ -668,12 +708,15 @@ func (s *managedStream[T]) runCheckpointOpen(root *Execution, attempt *checkpoin
 			// Hook 可通过 Goexit 离开，callCheckpoint 已锁存可靠失败。
 			result = checkpoint.exec.checkpointErr()
 		}
+		root.mu.Lock()
 		checkpoint.initMu.Lock()
-		attempt.err, attempt.closed = result, true
+		attempt.err, attempt.closed, attempt.stop = result, true, nil
 		close(attempt.ready)
+		delete(root.streamOpens, checkpoint)
 		checkpoint.initMu.Unlock()
+		root.mu.Unlock()
 	}()
-	result = s.initializeCheckpoint(root.ctx, root.controlCtx)
+	result = s.initializeCheckpoint(root.ctx, control)
 	returned = true
 }
 
