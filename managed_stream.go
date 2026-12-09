@@ -176,22 +176,9 @@ func (w *StreamWriter[T]) Send(value T) error {
 		}
 		s := w.state
 		s.mu.Lock()
-		if s.readerErr != nil {
-			err := s.readerErr
+		if status, cause := s.sendStatusLocked(); status != streamSendAllowed {
 			s.mu.Unlock()
-			return err
-		}
-		if s.stopped {
-			s.mu.Unlock()
-			return ErrStreamStopped
-		}
-		if s.finished {
-			err := s.err
-			s.mu.Unlock()
-			if err != nil {
-				return err
-			}
-			return fmt.Errorf("pulse: Send: production already finished")
+			return status.sendError(cause)
 		}
 		if len(s.pending) < s.capacity {
 			if s.last == ^uint64(0) {
@@ -208,17 +195,44 @@ func (w *StreamWriter[T]) Send(value T) error {
 		}
 		changed := s.changed
 		s.mu.Unlock()
-		if err := w.rc.waitStream(func(ctx context.Context) error {
-			select {
-			case <-changed:
-				return ctx.Err()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}); err != nil {
+		if err := waitMessageCapacity(w.rc, changed); err != nil {
 			return w.recordFailure(err)
 		}
 	}
+}
+
+type streamSendStatus uint8
+
+const (
+	streamSendAllowed streamSendStatus = iota
+	streamSendStopped
+	streamSendRejected
+)
+
+// sendStatusLocked 在持有 s.mu 时依次检查读取失败、Stop 和生产终态。
+// Stop 状态附带生产端的错误，供 Tee 判断能否略过这一路。
+func (s *managedStream[T]) sendStatusLocked() (streamSendStatus, error) {
+	switch {
+	case s.readerErr != nil:
+		return streamSendRejected, s.readerErr
+	case s.stopped:
+		return streamSendStopped, s.err
+	case s.finished:
+		return streamSendRejected, s.err
+	default:
+		return streamSendAllowed, nil
+	}
+}
+
+// sendError 在调用处读取可重新赋值的哨兵。即使哨兵为 nil，Stop 状态仍可单独识别。
+func (status streamSendStatus) sendError(cause error) error {
+	if status == streamSendStopped {
+		return ErrStreamStopped
+	}
+	if status == streamSendRejected && cause == nil {
+		return fmt.Errorf("pulse: Send: production already finished")
+	}
+	return cause
 }
 
 // Receive 取得当前读取组的一次交付。成功后由调用方 Ack 或 Nack。

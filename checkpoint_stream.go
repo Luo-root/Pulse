@@ -833,17 +833,8 @@ func (w *StreamWriter[T]) sendCheckpointValue(value T, cursor any) error {
 }
 
 func (s *managedStream[T]) checkpointSendReadyLocked() (<-chan struct{}, error) {
-	if s.readerErr != nil {
-		return nil, s.readerErr
-	}
-	if s.stopped {
-		return nil, ErrStreamStopped
-	}
-	if s.finished {
-		if s.err != nil {
-			return nil, s.err
-		}
-		return nil, fmt.Errorf("pulse: Send: production already finished")
+	if status, cause := s.sendStatusLocked(); status != streamSendAllowed {
+		return nil, status.sendError(cause)
 	}
 	if s.last == ^uint64(0) {
 		return nil, fmt.Errorf("pulse: Send: message sequence exhausted")

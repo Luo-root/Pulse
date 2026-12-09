@@ -69,9 +69,10 @@ type StreamSubscription[T any] struct {
 	key  Key[Stream[T]]
 }
 
-// SubscribeStream 为一个已声明的根出口登记本次执行的实时读取者。
-// 相同执行、相同出口只能登记一次；图内读取者与本订阅不能瓜分同一读取组。
-// 在 NewExecution 后、Start 前调用；错误不改变图或执行的注册状态。
+// SubscribeStream 为本次执行登记实时读取者。键必须与已声明的受管流根出口同名同类型。
+// 同一出口每次执行只能登记一次，订阅者参与同一条流的单读取组校验。
+// 在 NewExecution 后、Start 前调用。执行启动后优先返回 [ErrGraphStarted]。
+// 登记成功后才增加本次执行的宿主读取者。
 func SubscribeStream[T any](e *Execution, key Key[Stream[T]]) (*StreamSubscription[T], error) {
 	if e == nil || e.graph == nil {
 		return nil, fmt.Errorf("pulse: SubscribeStream requires an execution")
@@ -86,8 +87,7 @@ func SubscribeStream[T any](e *Execution, key Key[Stream[T]]) (*StreamSubscripti
 	if e.started {
 		return nil, ErrGraphStarted
 	}
-	declared, ok := e.graph.outPorts[ref.name]
-	if !ref.valid() || !ok || declared != ref {
+	if !e.graph.hasOutputPortLocked(ref) {
 		return nil, fmt.Errorf("pulse: %s is not a declared stream output of this execution", ref)
 	}
 	if _, exists := e.hostReaders[ref.name]; exists {

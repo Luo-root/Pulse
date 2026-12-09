@@ -366,6 +366,41 @@ func TestManagedBackpressureWaitsForAck(t *testing.T) {
 	}
 }
 
+func TestManagedSendSequenceExhaustionAndCapacity(t *testing.T) {
+	for _, reliable := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reliable=%t", reliable), func(t *testing.T) {
+			writer, stream, writerRC, readerRC := managedTestEndpoint[int](t, 1)
+			writer.state.last = ^uint64(0) - 1
+			managedTestOK(t, writer.Send(1))
+			first, err := stream.Receive(readerRC)
+			managedTestOK(t, err)
+			if reliable {
+				// 可靠预检先检查已耗尽的序号，即使容量仍被未确认交付占用。
+				hooks := checkpointStreamTestHooks(&checkpointProbe{})
+				hooks.StreamHooks.Append = func(context.Context, CheckpointStreamAppend) error {
+					t.Fatal("exhausted sequence reached Append")
+					return nil
+				}
+				e := writerRC.exec
+				e.checkpoint = &checkpointConfig{hooks: hooks, failure: &checkpointFailure{root: e}}
+				writer.state.checkpoint = &checkpointStream{exec: e}
+				err = writer.Send(2)
+			} else {
+				// 本地发送在 Ack 释放容量后才检查序号。
+				result := managedTestBlockedSend(t, writerRC, func() error { return writer.Send(2) })
+				managedTestOK(t, first.Ack())
+				err = managedTestResult(t, readerRC.Context(), result)
+			}
+			if err == nil || err.Error() != "pulse: Send: message sequence exhausted" || writer.state.failure() != err {
+				t.Fatalf("Send = %v, stored error = %v", err, writer.state.failure())
+			}
+			if got := stream.Snapshot(); got.LastSequence != ^uint64(0) || first.active() != reliable {
+				t.Fatalf("sequence exhaustion modified the last delivery: %+v", got)
+			}
+		})
+	}
+}
+
 func TestManagedAckFrontierAndNackAfterProduction(t *testing.T) {
 	writer, stream, writerRC, readerRC := managedTestEndpoint[int](t, 3)
 	for i := 1; i <= 3; i++ {
@@ -464,6 +499,25 @@ func TestManagedStopReleasesAllObligations(t *testing.T) {
 	managedTestOK(t, writerRC.finishStreams(nil))
 	if got := stream.Snapshot(); got.Terminal != StreamStopped || got.Err != nil {
 		t.Fatalf("handled stop terminal = %+v", got)
+	}
+}
+
+func TestManagedSendReturnsCurrentStopSentinel(t *testing.T) {
+	for _, replacement := range []error{errors.New("caller stop marker"), nil} {
+		t.Run(fmt.Sprint(replacement), func(t *testing.T) {
+			writer, stream, _, readerRC := managedTestEndpoint[int](t, 1)
+			managedTestOK(t, writer.Send(1))
+			managedTestOK(t, stream.Stop(readerRC))
+			previous := ErrStreamStopped
+			ErrStreamStopped = replacement
+			t.Cleanup(func() { ErrStreamStopped = previous })
+			if err := writer.Send(2); err != replacement {
+				t.Fatalf("Send after Stop = %v, want %v", err, replacement)
+			}
+			if got := stream.Snapshot(); !got.Stopped || got.LastSequence != 1 || got.InFlight != 0 || writer.state.failure() != nil {
+				t.Fatalf("Send after Stop modified the stream: %+v", got)
+			}
+		})
 	}
 }
 
@@ -1334,6 +1388,56 @@ func BenchmarkManagedSequentialAck(b *testing.B) {
 				}
 			}
 		})
+	}
+}
+
+// 一个业务名额加一条在途容量，生产者须在下一次 Send 等待并让出名额。
+func BenchmarkManagedPipelineBackpressure(b *testing.B) {
+	const messages = 64
+	g, err := New("backpressure-benchmark", "", WithMaxRunning(1))
+	if err != nil {
+		b.Fatal(err)
+	}
+	key := NewKey[Stream[int]]("input")
+	if err := ProduceStream(g, "source", "", key, func(_ *RunCtx, writer *StreamWriter[int]) error {
+		for i := range messages {
+			if err := writer.Send(i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, WithBuffer(1)); err != nil {
+		b.Fatal(err)
+	}
+	if err := g.Add(NewNode("reader", "", Requires(key), nil, func(rc *RunCtx) error {
+		stream, err := Get(rc, key)
+		if err != nil {
+			return err
+		}
+		for i := range messages {
+			delivery, err := stream.Receive(rc)
+			if err != nil {
+				return err
+			}
+			if delivery.Sequence != uint64(i+1) || delivery.Value != i {
+				return fmt.Errorf("delivery = (%d, %d), want (%d, %d)", delivery.Sequence, delivery.Value, i+1, i)
+			}
+			if err := delivery.Ack(); err != nil {
+				return err
+			}
+		}
+		if _, err := stream.Receive(rc); err != io.EOF {
+			return fmt.Errorf("Receive at end = %v, want EOF", err)
+		}
+		return nil
+	})); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := g.Run(b.Context(), Inputs{}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

@@ -238,9 +238,9 @@ func stageMessageValue[T any](rc *RunCtx, s *managedStream[T], value T) (bool, e
 	}
 	if m.allowStoppedOutputs {
 		s.mu.Lock()
-		stopped := s.stopped && s.readerErr == nil && s.err == nil
+		status, cause := s.sendStatusLocked()
 		s.mu.Unlock()
-		if stopped {
+		if status == streamSendStopped && cause == nil {
 			return true, nil // 正常分支退出，不把丢弃算作消息确认。
 		}
 	}
@@ -292,23 +292,11 @@ func (b *messageOutput[T]) mutex() *sync.Mutex          { return &b.stream.mu }
 func (b *messageOutput[T]) operation() *streamOperation { return &b.stream.operation }
 
 func (b *messageOutput[T]) productionErrorLocked() error {
-	s := b.stream
-	if s.readerErr != nil {
-		return s.readerErr
+	status, cause := b.stream.sendStatusLocked()
+	if b.ignoreStopped && status == streamSendStopped && cause == nil {
+		return nil
 	}
-	if s.stopped {
-		if b.ignoreStopped && s.err == nil {
-			return nil
-		}
-		return ErrStreamStopped
-	}
-	if s.finished {
-		if s.err != nil {
-			return s.err
-		}
-		return fmt.Errorf("pulse: Send: production already finished")
-	}
-	return nil
+	return status.sendError(cause)
 }
 
 func (b *messageOutput[T]) readyLocked() (<-chan struct{}, error) {

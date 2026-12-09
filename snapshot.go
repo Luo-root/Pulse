@@ -246,9 +246,9 @@ func ReadOutput[T any](e *Execution, k Key[T]) (value T, state SlotState, err er
 	ref := k.asRef()
 	g := e.graph
 	g.mu.Lock()
-	port, declared := g.outPorts[ref.name]
+	declared := g.hasOutputPortLocked(ref)
 	g.mu.Unlock()
-	if ref.name == "" || !declared || port.typ != ref.typ {
+	if !declared {
 		return value, "", fmt.Errorf("pulse: ReadOutput: %s is not a declared output of graph %q (%w)",
 			ref, g.id, ErrUndeclared)
 	}

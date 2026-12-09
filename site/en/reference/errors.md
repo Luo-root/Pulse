@@ -71,6 +71,7 @@ Not every contract error has a public sentinel. Diagnose these from their stage 
 | Dependency or composition cycle | Change the structure; there is no Remove API, so rebuild an assembled cycle |
 | Child input omitted, bound twice, or wrong direction/type | Check In/Out/Fix against child ports |
 | Stream has no reader, independent readers, insufficient native quota, or lifecycle cycle | Add actual readers/pre-start host subscriptions, use TeeStream/FanOut, and adjust quotas/completion dependencies for native or managed semantics |
+| SubscribeStream receives a zero key or a key that does not match a declared managed root output | Check DeclareOutput and supply a key with the same name and type. After startup, registration returns ErrGraphStarted first |
 | ReadOutput before finalization | Wait after successful Start; this error is not ErrGraphNotStarted |
 | YAML assembly, registry, or input resolution error | Check GraphID, uses, and name/type, then resolver and value types |
 | Checkpoint mode lacks scope/hooks, contains channels, or has an invalid restoration plan | Fix integration, values, or recovery sets; rejected startup restores nothing partially |

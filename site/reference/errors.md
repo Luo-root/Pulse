@@ -71,6 +71,7 @@ CheckpointError 保留 Operation 与原始原因。钩子返回错误或 panic �
 | 依赖环或子图组合环 | 调整结构；无 Remove API，已装入的环需要重建定义 |
 | 子入口漏绑、重复绑定或方向/类型错误 | 核对 In/Out/Fix 与子端口 |
 | 流无人消费、多独立读取者、原生额度不足或生命周期环 | 补真实消费者/启动前宿主订阅，使用 TeeStream/FanOut，按原生或受管边界调整额度与完成依赖 |
+| SubscribeStream 的键未声明为受管流根出口、类型不符或为空 | 核对 DeclareOutput，使用同名同类型的键。启动后登记优先返回 ErrGraphStarted |
 | ReadOutput 未收尾 | 成功 Start 后 Wait；该错误不是 ErrGraphNotStarted |
 | YAML 装配、注册表或输入解析错误 | 先检查 GraphID、uses、name/type，再检查 resolver 和值类型 |
 | 检查点模式缺 scope/钩子，含 channel，恢复计划不合法 | 修正集成配置、值或恢复集合；启动失败不会部分恢复 |
