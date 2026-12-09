@@ -6,11 +6,11 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 
 | Import path | Responsibility | Dependencies | Reference |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | Graph definitions, run inputs, Execution, nodes and static subgraphs, aspects and state views | Standard library | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | Graph definitions, run inputs, Execution, nodes and static subgraphs, aspects and state views | Standard library and `core/errors` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
 | `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `pulse` + standard library | [observe package reference](/en/packages/observe/) |
 | `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `pulse` + `gopkg.in/yaml.v3` + standard library | [yaml package reference](/en/packages/yaml/) |
 
-The dependency direction is `pulse` ← `observe` / `yaml`. The root does not import these packages; its dependency closure contains only the standard library. Observation and YAML assembly can be selected independently.
+`observe` and `yaml` both depend on the root `pulse` package and can be used independently. Importing the root gives you the engine without third-party dependencies.
 
 ## Find the right reference
 

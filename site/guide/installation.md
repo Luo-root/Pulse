@@ -10,7 +10,7 @@ Pulse 需要 **Go 1.26.0 或更新版本**，与 Durable 统一。执行以下�
 go version
 ```
 
-只有根包时，执行引擎的依赖闭包只包含标准库。使用 `pulse/yaml` 时会额外引入 `gopkg.in/yaml.v3`；`pulse/observe` 不增加第三方运行依赖。
+执行引擎和 `pulse/observe` 都无需第三方运行依赖。`pulse/yaml` 使用 `gopkg.in/yaml.v3`。
 
 ## 选择版本
 

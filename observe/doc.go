@@ -1,14 +1,10 @@
 // Package observe 是 pulse 的图观测组件：把图引擎的 Observer 回调折成
 // 结构化 Record，写进宿主选的 Sink。
 //
-// # pulse 的三个包
+// # 与图执行核心的关系
 //
-// 根包 pulse 负责图执行，pulse/observe（本包）负责图观测，pulse/yaml 负责
-// 声明式装图。引擎的依赖闭包为零——它只用标准库，不依赖观测或装配包；
-// 本包依赖引擎，并实现它的
-// Observer seam。图节点分段计时（等待段 / 执行段）由本包的
-// NewRecordObserver 折叠，事件名 `pulse.node_wait_finished` /
-// `pulse.node_run_finished`。切面在 next 前失败或取消时另发
+// NewRecordObserver 返回 pulse.Observer，将节点的等待和执行分别记录为
+// `pulse.node_wait_finished` 和 `pulse.node_run_finished`。切面在 next 前失败或取消时另发
 // `pulse.node_finished`，未测量的 Duration 留零；正常跳过的 Err 为 nil。
 // 内置 Retry/Timeout 与显式 NamedAspect 另经可选 AspectObserver 输出 `pulse.aspect`，
 // 实际边界、阶段、尝试与持久游标经 Attrs 传递；不重复生命周期，不补造恢复前历史。

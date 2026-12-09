@@ -6,7 +6,7 @@
 
 拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `pulse.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
 
-依赖方向为 `pulse` ← `yaml`。本包依赖根包 `pulse`、`gopkg.in/yaml.v3` 和标准库；根包自身只依赖标准库。
+本包依赖根包 `pulse`、`gopkg.in/yaml.v3` 和标准库。根包无需第三方依赖。
 
 ## 安装
 

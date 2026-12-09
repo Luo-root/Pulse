@@ -36,8 +36,13 @@ jobs:
       - name: Check Core dependencies
         run: |
           deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' .)"
+          if [[ -n "$deps" && "$deps" != 'github.com/Luo-root/pulse/core/errors' ]]; then
+            printf 'pulse 只允许标准库和 core/errors，发现依赖列表：\n%s\n' "$deps"
+            exit 1
+          fi
+          deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' ./core/errors)"
           if [[ -n "$deps" ]]; then
-            printf 'Core 只允许标准库依赖，发现：\n%s\n' "$deps"
+            printf 'core/errors 只允许标准库依赖，发现：\n%s\n' "$deps"
             exit 1
           fi
       - name: gofmt

@@ -1,7 +1,7 @@
 # pulse 设计：图编排 + 图观测
 
 > 状态：Accepted（**对象模型按 [#311](https://github.com/Luo-root/pulse/issues/311) 迁移中：阶段 1 静态组合、阶段 2 `Execution` 拆分、阶段 3 事务性 `Retry` 已落地**）
-> 包位置：根包 `pulse`（图引擎）+ `pulse/observe`（图观测）+ `pulse/yaml`（声明式装图）
+> 根包 `pulse` 提供图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
 > 本篇写**当前实现**的编排与观测：类型、时序、冻结面。理念（为什么这样取舍）见
 > [`philosophy.md`](philosophy.md)；**目标对象模型**（`Graph` 定义 / `Execution` 运行，含现状差距与
 > 迁移策略）见 [`object-model.md`](object-model.md)——两者冲突时以 object-model 为准，**已经落地的阶段
@@ -14,15 +14,16 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 > 依赖声明即拓扑，数据到达即调度；失败显式，取消能打断等数据。
 > 观测经 Observer seam 折叠成结构化记录，引擎不认识任何观测包。
 
-只有三样东西，边界由此决定：
+包的职责和依赖如下。
 
 | 包 | 是什么 | 依赖 |
 |---|---|---|
-| `pulse`（根） | 图引擎 | **零**（只用标准库） |
+| `pulse`（根） | 图引擎 | 标准库、同模块的 `core/errors` |
+| `pulse/core/errors` | 共享错误分支判据 | 标准库 |
 | `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `pulse` |
 | `pulse/yaml` | 声明式装图：YAML → 图 | `pulse` + `yaml.v3` |
 
-**依赖箭头单向且不许反向**：引擎不 import 观测，观测实现引擎的 seam。这让引擎可以被单独取用——一个不需要观测的宿主只 import 根包。
+适配器通过根包接入，引擎可独立使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。
 
 ---
 

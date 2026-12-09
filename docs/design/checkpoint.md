@@ -6,7 +6,7 @@
 
 普通宿主继续使用 Graph、Inputs 与 Execution；需要业务结果时读取声明出口。需要检查点恢复的宿主使用独立 `pulse-durable` 的 Run/Resume。它通过本文的可靠钩子接入 Core，不复制槽位推进机制，也不需要访问内部黑板。
 
-Graph 始终是可复用定义。每次 Run/Resume 创建新的 Execution；RunID、持久尝试身份和子图作用域由 Durable 保存，与进程内 ExecutionID 分开。Core 仍只依赖标准库。
+Graph 始终是可复用定义。每次 Run/Resume 创建新的 Execution。RunID、持久尝试身份和子图作用域由 Durable 保存，与进程内 ExecutionID 分开。Core 无需第三方依赖。
 
 ## 两道提交关口
 
