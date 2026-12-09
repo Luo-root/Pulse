@@ -147,6 +147,12 @@ func (g *Graph) DeclareInput(ports ...Port) error { return g.declarePorts(ports,
 // 显式把它声明成出口，意图明确；不声明等于「这是我的实现细节，不承诺」。
 func (g *Graph) DeclareOutput(ports ...Port) error { return g.declarePorts(ports, false) }
 
+// hasOutputPortLocked 检查给定键是否与已声明出口同名同类型。调用方须持有 g.mu。
+func (g *Graph) hasOutputPortLocked(ref keyRef) bool {
+	declared, ok := g.outPorts[ref.name]
+	return ref.valid() && ok && declared == ref
+}
+
 // declarePorts 是两段式：先全量校验（只读），全部通过才提交——半途失败不能在图里留下
 // 改了一半的端口表（与 `addAll` 同一条纪律：失败那次不留痕迹）。
 //

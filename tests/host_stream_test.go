@@ -166,10 +166,17 @@ func TestHostStreamRegistrationAndSkip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.SubscribeStream(e, p.NewKey[p.Stream[int]]("internal")); err == nil {
-		t.Fatal("undeclared output accepted")
+	for _, invalid := range []p.Key[p.Stream[int]]{p.NewKey[p.Stream[int]]("internal"), {}} {
+		if _, err := p.SubscribeStream(e, invalid); err == nil ||
+			!strings.Contains(err.Error(), "not a declared stream output") || errors.Is(err, p.ErrUndeclared) {
+			t.Fatalf("SubscribeStream with key %q = %v, want the declaration error", invalid.Name(), err)
+		}
 	}
-	sub, err := p.SubscribeStream(e, key)
+	wrongType := p.NewKey[p.Stream[string]](key.Name())
+	if _, err := p.SubscribeStream(e, wrongType); err == nil || !strings.Contains(err.Error(), "not a declared stream output") {
+		t.Fatalf("SubscribeStream with mismatched type = %v, want the declaration error", err)
+	}
+	sub, err := p.SubscribeStream(e, p.NewKey[p.Stream[int]](key.Name()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +188,9 @@ func TestHostStreamRegistrationAndSkip(t *testing.T) {
 	}
 	if _, err := p.SubscribeStream(e, key); !errors.Is(err, p.ErrGraphStarted) {
 		t.Fatalf("late registration = %v", err)
+	}
+	if _, err := p.SubscribeStream(e, wrongType); !errors.Is(err, p.ErrGraphStarted) {
+		t.Fatalf("late registration with mismatched type = %v, want ErrGraphStarted", err)
 	}
 	if _, err := sub.Receive(ctx); !errors.Is(err, p.ErrSkipped) {
 		t.Fatalf("unopened stream must be skipped: %v", err)

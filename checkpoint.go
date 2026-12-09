@@ -212,11 +212,7 @@ func (g *Graph) checkpointPortsAt(path string, ancestors map[*Graph]struct{}, ou
 	}
 	for _, n := range g.nodes {
 		if n.child != nil {
-			childPath := n.id
-			if path != "" {
-				childPath = path + "/" + n.id
-			}
-			out = n.child.checkpointPortsAt(childPath, ancestors, out)
+			out = n.child.checkpointPortsAt(joinPath(path, n.id), ancestors, out)
 		}
 	}
 	return out
@@ -242,11 +238,7 @@ func (g *Graph) checkpointNodesAt(path string, ancestors map[*Graph]struct{}, ou
 	for _, n := range g.nodes {
 		out = append(out, checkpointNode(g.id, path, n))
 		if n.child != nil {
-			childPath := n.id
-			if path != "" {
-				childPath = path + "/" + n.id
-			}
-			out = n.child.checkpointNodesAt(childPath, ancestors, out)
+			out = n.child.checkpointNodesAt(joinPath(path, n.id), ancestors, out)
 		}
 	}
 	return out

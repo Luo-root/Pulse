@@ -111,17 +111,11 @@ func (g *Graph) NewExecution(ctx context.Context, in Inputs, opts ...ExecOption)
 	return g.newExecution(ctx, ctx, "", "", nil, cfg, in, nil)
 }
 
-// newChildExecution 为挂载点建一份**子执行**：ctx 从父节点那一层的 ctx 派生
-// （所以取消天然传下去，不需要有人转发），path 由父执行的位置 + 这一步的节点 id 拼出来。
-//
-// `parentObserver` / `parentLim` / `parentAspects` 是**父执行环境**的有效值：子图没声明
-// 什么就继承什么（切面切不切由子图自己的 `WithoutAspects` 决定）。
+// newChildExecution 从挂载节点的上下文派生子执行，并按挂载位置标识这次运行。
+// 子执行先继承父执行的观察者、并发额度和切面，再应用子图的声明。
 func (g *Graph) newChildExecution(rc *RunCtx, in Inputs, bound map[keyRef]*slot) (*Execution, error) {
-	parent, nodeID := rc.exec, rc.node.id
-	path := nodeID
-	if parent.site.Path != "" {
-		path = parent.site.Path + "/" + nodeID
-	}
+	parent := rc.exec
+	path := joinPath(parent.site.Path, rc.node.id)
 	return g.newExecution(rc.ctx, rc.controlCtx, parent.site.Execution, path, parent, execConfig{}, in, bound)
 }
 

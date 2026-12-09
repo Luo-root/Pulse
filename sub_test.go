@@ -716,8 +716,7 @@ func TestSubConcurrentTwoMountsBothRun(t *testing.T) {
 	}
 }
 
-// 两层嵌套：path 是节点 id 链、图 id 一层层接；这两条事实现在由 `Topology()`
-// 按**挂载位置**推导（根图为空串，一层子图是挂它的那个节点 id）。
+// 两层挂载的执行位置与静态拓扑采用相同的挂载节点 ID 链。
 func TestSubNestedPath(t *testing.T) {
 	in := NewKey[string]("s.np.in")
 	cin := NewKey[string]("s.np.cin")
@@ -732,8 +731,10 @@ func TestSubNestedPath(t *testing.T) {
 	if err := grand.DeclareOutput(NewPort(cout)); err != nil {
 		t.Fatalf("DeclareOutput = %v", err)
 	}
+	var leafSite Site
 	mustAdd(t, grand, NewNode("leaf", "", Requires(cin), Provides(cout),
 		func(rc *RunCtx) error {
+			leafSite = rc.Site()
 			v, err := Get(rc, cin)
 			if err != nil {
 				return err
@@ -797,6 +798,9 @@ func TestSubNestedPath(t *testing.T) {
 	}
 	if inner.Graph.ID != "P/outer/inner" {
 		t.Fatalf("第二层的图 id = %q，want P/outer/inner", inner.Graph.ID)
+	}
+	if leafSite.Graph != inner.Graph.ID || leafSite.Path != inner.Graph.Path {
+		t.Fatalf("叶节点执行位置 = %v，拓扑位置 = %s:%s", leafSite, inner.Graph.ID, inner.Graph.Path)
 	}
 }
 

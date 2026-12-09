@@ -139,8 +139,8 @@ func bindShapes(binds []SubBind) []BindShape {
 	return out
 }
 
-// joinPath 拼嵌套路径：根为空串，一层是挂载它的那个节点 id，再深是 `outer/inner`。
-// 子图挂载节点 id 不许含 `/` 就是为它（观测里那条 `pulse.path` 用的是同一套写法）。
+// joinPath 统一拓扑、执行与检查点的挂载路径。根图路径为空，第一层用挂载节点 ID，
+// 更深的路径用斜杠连接，例如 outer/inner。Sub 拒绝挂载节点 ID 中的斜杠。
 func joinPath(at, id string) string {
 	if at == "" {
 		return id
