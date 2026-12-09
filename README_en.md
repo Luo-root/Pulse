@@ -19,7 +19,7 @@
 
 Pulse composes Go functions into reusable workflows. Each node declares the data it reads and produces. Those declarations determine the dependencies: when inputs arrive, eligible nodes begin work. Embed it in a service, command-line program, or Agent application without running a separate server.
 
-A `Graph` defines the workflow; an `Execution` holds one run. Reuse the same definition for different requests, run it concurrently, or mount it as a subgraph in several places. Each execution has independent inputs, state, and cancellation. The core package uses only the Go standard library.
+A `Graph` defines the workflow. An `Execution` holds one run. Reuse the same definition for different requests, run it concurrently, or mount it as a subgraph in several places. Each execution has independent inputs, state, and cancellation. The engine has no third-party dependencies.
 
 ## When to use Pulse
 
@@ -130,7 +130,7 @@ Read online: [English documentation](https://luo-root.github.io/pulse/en/) Â· [ä
 
 | Package | Responsibility | Dependencies |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library |
+| `github.com/Luo-root/pulse` | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
 | [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | `pulse` |
 | [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | `pulse`, `yaml.v3` |
 

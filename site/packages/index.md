@@ -6,11 +6,11 @@ Pulse 提供图执行核心，以及可按需引入的观测和 YAML 装配包�
 
 | 导入路径 | 职责 | 依赖 | 参考入口 |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | 图定义、运行输入、Execution、节点与静态子图、切面和状态视图 | 标准库 | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | 图定义、运行输入、Execution、节点与静态子图、切面和状态视图 | 标准库、同模块的 `core/errors` | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
 | `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化 Record，输出文本、slog、内存或异步记录 | `pulse` + 标准库 | [observe 包参考](/packages/observe/) |
 | `github.com/Luo-root/pulse/yaml` | 按登记的 Run 执行体装配 YAML 图，生成输入计划或静态拓扑 | `pulse` + `gopkg.in/yaml.v3` + 标准库 | [yaml 包参考](/packages/yaml/) |
 
-依赖方向为 `pulse` ← `observe` / `yaml`。根包不会反向引入这些包；只导入根包时，依赖闭包仅含标准库。观测与 YAML 装配可独立选用。
+`observe` 和 `yaml` 依赖根包 `pulse`，两者可独立选用。只导入根包即可使用图引擎，无需第三方依赖。
 
 ## 按问题查阅
 

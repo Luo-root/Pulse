@@ -12,13 +12,11 @@ import (
 // 任一真实失败分支仍是失败，不能只凭 errors.Is(err, ErrSkipped) 将整棵树降格。
 var ErrSkipped = errors.New("pulse: skipped")
 
-// SkipError 携带被跳过的 Key 名：读一条没值的输入（Get）或要求「全到齐」
-// （WaitAll）时，调用方据此知道是哪几路输入没值。errors.Is(err, ErrSkipped)
-// 仍成立。
+// SkipError 携带以跳过状态到达的键名。Get 和 WaitAll 可用它指出缺值的输入。
+// 调用 errors.Is(err, ErrSkipped) 可以识别这个错误。
 //
-// 它同时是**显式的 fan-in 策略**载体：节点把 WaitAll 的返回值直接返回，
-// 就是声明「缺一条就别跑我」，引擎按「本节点以跳过收尾」处理——尚未发布的
-// 输出被跳过、已经发布的槽位不回滚，且不是失败。
+// 节点可以直接返回 WaitAll 给出的 SkipError，让本次节点执行以跳过收尾。
+// 引擎将未写入且未绑定其他来源的输出标记为跳过，并保留已发布的值。
 type SkipError struct {
 	Keys []string
 }
@@ -72,8 +70,7 @@ var (
 	//	   边界**（`Retry` 每试都开一条新的写暂存，见 RunCtx.beginAdvance）。没有隔离的
 	//	   第二次推进，第一次写出去的东西会被幂等首写静默吞掉，节点手里就成了两次的混装。
 	//
-	// 两者共用一个哨兵（冻结面里七条哨兵不新增、不改名），所以 `errors.Is` 分不出是哪一种；
-	// 要区分就读报文。**限制的是「这一次执行里这个节点」的推进次数**，不是按节点 id 全局
-	// 禁止：另一次 `Execution` / 另一次 `Run` 是全新的执行上下文，照常跑。
+	// 两种触发共用同一个哨兵，具体原因见报文。检查作用于本次执行的节点上下文，
+	// 新建 Execution 或调用 Graph.Run 会创建独立的上下文。
 	ErrNextCalledTwice = errors.New("pulse: aspect next called concurrently/overlapping")
 )

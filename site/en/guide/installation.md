@@ -10,7 +10,7 @@ Pulse requires **Go 1.26.0 or later**, aligned with Durable. Check your toolchai
 go version
 ```
 
-The core package's dependency closure contains only the standard library. `pulse/yaml` additionally uses `gopkg.in/yaml.v3`; `pulse/observe` adds no third-party runtime dependency.
+The execution engine and `pulse/observe` have no third-party runtime dependencies. `pulse/yaml` uses `gopkg.in/yaml.v3`.
 
 ## Choose a version
 

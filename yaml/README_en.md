@@ -6,7 +6,7 @@
 
 YAML declares the topology. Host-registered named factories supply only a node's `pulse.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
 
-The dependency direction is `pulse` ← `yaml`. This package depends on the root `pulse` package, `gopkg.in/yaml.v3` and the standard library. The root package itself depends only on the standard library.
+This package depends on the root `pulse` package, `gopkg.in/yaml.v3`, and the standard library. The root package has no third-party dependencies.
 
 ## Installation
 

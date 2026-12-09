@@ -6,7 +6,7 @@
 
 | 检查 | 触发与运行目录 | 验证与本地复查 |
 | --- | --- | --- |
-| [`test`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu，仓库根目录；必需。 | 用 `go.mod` 声明的工具链、`GOWORK=off`、`GOFLAGS=-mod=readonly` 跑构建、`vet`、跟踪 Go 文件格式与全量 `go test -race -count=1 ./...`。仅对根包运行标准库依赖断言；最后确认 `go.mod`、`go.sum` 未变化。 |
+| [`test`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu，仓库根目录；必需。 | 用 `go.mod` 声明的工具链、`GOWORK=off`、`GOFLAGS=-mod=readonly` 跑构建、`vet`、跟踪 Go 文件格式与全量 `go test -race -count=1 ./...`。校验 `pulse` 与 `core/errors` 的依赖闭包，最后确认 `go.mod`、`go.sum` 未变化。 |
 | [`benchmark-correctness`](workflows/ci.yml) | 同上；Ubuntu，`benchmarks/dag`；非必需。 | `GOWORK=off`，运行该模块的构建、`vet`、`go test -race -count=1 -timeout=180s ./...` 和 `python ../tools/test_tools.py`。 |
 | [`production-correctness`](workflows/ci.yml) | 同上；Ubuntu 与 Windows，`benchmarks/production`；非必需。 | `GOWORK=off`，运行构建、`vet`、`go test -mod=readonly -race -count=1 -timeout=180s ./...`，以及工作流中的采样和汇总测试。 |
 | [`durable-contract`](workflows/ci.yml) | PR、推送到 `main`；Ubuntu 与 Windows；非必需。 | 以工作流固定的 Durable 兼容提交 `b928c729` 检出配对源码，用 `go.work` 绑定当前 Pulse、Durable 和 SQLite 模块。日志必须显示两个检出的提交和三个模块的实际 `Dir`，并运行两个进程恢复用例及 `TestSQLiteRuntimeRecovery`。 |
@@ -23,14 +23,15 @@
 若显示等待审批，有写权限的维护者应先核对目标和来源的仓库及分支、PR 当前提交和完整差异，尤其是工作流变更，再决定是否批准运行。
 等待审批不算检查通过；验收以当前 PR 提交对应的 Actions 运行及其实际步骤结果为准。
 
-在仓库根目录用 Bash 定位 Core 依赖问题：
+在仓库根目录用 Bash 分别查看 `pulse` 和 `core/errors` 的非标准库依赖。
 
 ```bash
 GOWORK=off GOFLAGS=-mod=readonly go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' .
+GOWORK=off GOFLAGS=-mod=readonly go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' ./core/errors
 ```
 
-依赖列表应无非空行；命令执行失败同样需要处理。`yaml/` 可以依赖 `gopkg.in/yaml.v3`，不要对 `./...` 套用这条断言。
-检查本地 `go.mod`、`go.sum` 的差异并确认来源；不要仅为通过检查就重写模块依赖。
+第一条仅允许 `github.com/Luo-root/pulse/core/errors`，第二条应无输出。两个检查均覆盖直接及传递依赖。命令返回错误时，先检查构建和模块解析。
+`yaml/` 可以使用 `gopkg.in/yaml.v3`，其依赖由模块构建和 YAML 测试覆盖。
 
 CI 的 Core 竞态测试加 `-json`，原 Go 退出码仍决定测试结果。任务摘要列出包级结果或失败包与用例。
 仅竞态测试步骤失败时上传诊断，保留 7 天：`pulse-core-test-logs-` 工件的 `stdout.jsonl` 为原始测试与构建事件，
