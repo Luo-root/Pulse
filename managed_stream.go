@@ -7,11 +7,9 @@ import (
 	"io"
 	"reflect"
 	"sync"
-)
 
-// ErrStreamStopped 是读取组显式 Stop 后给生产者的正常停止信号。
-// 生产者应明确处理它；直接作为节点错误返回仍会使这次执行失败。
-var ErrStreamStopped = errors.New("pulse: stream reading group stopped")
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+)
 
 // 仅包内的组合读取使用；分支变化后重新判断是否仍有读取义务。
 var errStreamReceiveInterrupted = errors.New("pulse: stream receive interrupted by branch change")
@@ -120,7 +118,7 @@ func OpenStream[T any](rc *RunCtx, key Key[Stream[T]], opts ...StreamOption) (*S
 		return nil, err
 	}
 	if rc.exec.slotOf(ref).hasSourceOrArrival() {
-		return nil, fmt.Errorf("pulse: OpenStream %q: output already has a source or has arrived; a stream has one writer: %w", ref.name, ErrConflict)
+		return nil, fmt.Errorf("pulse: OpenStream %q: output already has a source or has arrived; a stream has one writer: %w", ref.name, coreerrors.ErrConflict)
 	}
 	cfg := newStreamConfig(opts)
 	if len(cfg.aspects) != 0 {
@@ -224,10 +222,10 @@ func (s *managedStream[T]) sendStatusLocked() (streamSendStatus, error) {
 	}
 }
 
-// sendError 在调用处读取可重新赋值的哨兵。即使哨兵为 nil，Stop 状态仍可单独识别。
+// sendError 将持锁时判定的写端状态转换为 Send 的返回错误。
 func (status streamSendStatus) sendError(cause error) error {
 	if status == streamSendStopped {
-		return ErrStreamStopped
+		return coreerrors.ErrStreamStopped
 	}
 	if status == streamSendRejected && cause == nil {
 		return fmt.Errorf("pulse: Send: production already finished")
@@ -493,7 +491,7 @@ func (s Stream[T]) checkReader(rc *RunCtx, operation string) error {
 			return rc.streams.classifyFailure(s.state.ensureCheckpoint(rc.Context()))
 		}
 	}
-	return fmt.Errorf("pulse: %s on node %q: stream is not a declared endpoint of this execution: %w", operation, rc.NodeID(), ErrUndeclared)
+	return fmt.Errorf("pulse: %s on node %q: stream is not a declared endpoint of this execution: %w", operation, rc.NodeID(), coreerrors.ErrUndeclared)
 }
 
 func (s *managedStream[T]) registerReader(rc *RunCtx) (managedReaderID, int, error) {
@@ -645,7 +643,7 @@ func (w *StreamWriter[T]) recordFailure(err error) error {
 }
 
 func (s *managedStream[T]) recordFailure(err error) error {
-	if err != nil && err != ErrStreamStopped {
+	if err != nil && err != coreerrors.ErrStreamStopped {
 		s.mu.Lock()
 		if s.sendErr == nil {
 			s.sendErr = err

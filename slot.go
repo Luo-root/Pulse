@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // slotState 是槽位三态。pending 不是到达；ready 与 skipped 都是到达。
@@ -71,7 +73,7 @@ func (s *slot) bindTo(target *slot) error {
 		return nil
 	}
 	if s.target != nil || s.state != slotPending {
-		return fmt.Errorf("pulse: slot already arrived or bound: %w", ErrConflict)
+		return fmt.Errorf("pulse: slot already arrived or bound: %w", coreerrors.ErrConflict)
 	}
 	s.target = target
 	close(s.done)
@@ -85,7 +87,7 @@ func (s *slot) checkBindingTarget(target *slot, planned map[*slot]*slot) error {
 	}
 	for at := target; at != nil; {
 		if at == s {
-			return fmt.Errorf("pulse: slot binding cycle: %w", ErrConflict)
+			return fmt.Errorf("pulse: slot binding cycle: %w", coreerrors.ErrConflict)
 		}
 		if next := planned[at]; next != nil {
 			at = next
@@ -145,12 +147,12 @@ func (s *slot) checkResolveLocked(state slotState) error {
 		if current == state {
 			return nil
 		}
-		return ErrConflict
+		return coreerrors.ErrConflict
 	}
 	if s.state == slotPending || s.state == state {
 		return nil
 	}
-	return ErrConflict
+	return coreerrors.ErrConflict
 }
 
 // wait 阻塞到到达。值为 (v, nil)；跳过为 (zero, ErrSkipped)。
@@ -186,7 +188,7 @@ func (s *slot) waitArrival(ctx context.Context, unopened map[*slot]struct{}, bef
 				return nil, source, nil
 			}
 			if st == slotSkipped {
-				return nil, nil, ErrSkipped
+				return nil, nil, coreerrors.ErrSkipped
 			}
 			return value, nil, nil
 		}

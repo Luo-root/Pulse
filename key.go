@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // Key 是类型化的数据槽标识。name 用于调试与 YAML 对账；类型用于编译期
@@ -218,7 +220,7 @@ func (g *Graph) declarePorts(ports []Port, input bool) error {
 			if prev, ok := g.producer[p.ref.name]; ok && prev.present() {
 				return fmt.Errorf("pulse: %s: key %q is provided inside this graph by %s, so it "+
 					"cannot also be declared as an input: a value fed from outside would be "+
-					"silently ignored (%w)", what, p.ref.name, prev, ErrDuplicateSource)
+					"silently ignored (%w)", what, p.ref.name, prev, coreerrors.ErrDuplicateSource)
 			}
 		}
 		batch[p.ref.name] = p.ref
@@ -266,7 +268,7 @@ func errSealed(what string) error {
 	return fmt.Errorf("pulse: %s: the graph definition is sealed: Validate() already passed "+
 		"(or the graph has started, which seals the tree too), so the definition no longer "+
 		"changes (declare and add before the first successful Validate, or build a new graph) (%w)",
-		what, ErrGraphStarted)
+		what, coreerrors.ErrGraphStarted)
 }
 
 // RunFunc 是节点到达后的执行体，同时也是 YAML 具名工厂的形态：

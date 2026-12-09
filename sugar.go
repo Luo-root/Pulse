@@ -3,6 +3,8 @@ package pulse
 import (
 	"fmt"
 	"strconv"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // BatchItem 是 fan-in 的一路输入：**来自哪条 Key** + 它带来了什么。
@@ -83,11 +85,11 @@ func (b Batch[T]) Get(k Key[T]) (T, error) {
 			continue
 		}
 		if !it.Present {
-			return zero, skipErr(k.Name())
+			return zero, coreerrors.NoValue(k.Name())
 		}
 		return it.Value, nil
 	}
-	return zero, fmt.Errorf("%w: %s is not part of this batch", ErrUndeclared, k.asRef())
+	return zero, fmt.Errorf("%w: %s is not part of this batch", coreerrors.ErrUndeclared, k.asRef())
 }
 
 // WaitAll 是**显式的严格 fan-in 声明**：有缺项就返回 *SkipError
@@ -101,7 +103,7 @@ func (b Batch[T]) Get(k Key[T]) (T, error) {
 // 默认策略相反：到几个收几个，缺项拦不住节点。
 func (b Batch[T]) WaitAll() error {
 	if m := b.Missing(); len(m) > 0 {
-		return skipErr(m...)
+		return coreerrors.NoValue(m...)
 	}
 	return nil
 }
@@ -109,20 +111,6 @@ func (b Batch[T]) WaitAll() error {
 // Keys 把若干**同类型** Key 收成一条声明，供 Join / FanOut 使用。
 // 元素类型由 Go 推断并锁定；不同元素类型的多路输入用 Deps + NewNode。
 func Keys[T any](ks ...Key[T]) []Key[T] { return ks }
-
-// NoValue 是「这次调用没有值」的显式结果：把它当 error 返回，**整个节点以跳过
-// 收尾**——不是失败、不取消整图，它的输出槽随之跳过（到达了，值为空），下游的
-// Join 会在 `Batch.Missing()` 里看见它。
-//
-// 它**不等于**「跳过某一条输出」：NewNode 里手写的 `Skip(rc, key)` 只把那一条
-// 输出槽标成跳过，节点自己照常返回 nil、终态是 completed；NoValue 是**节点级**
-// 的终态声明（一条 *SkipError，errors.Is(err, ErrSkipped) 成立），fn 一返回它，
-// 本节点就以 skipped 结束——已发布的输出不回滚，没发布的输出全部跳过。要
-// 「只跳一条、其余照发」就用 Skip。
-//
-// keys 传了就进 SkipError.Keys（诊断与观测里列出「哪几条没值」），不传则以
-// 空名单收尾。
-func NoValue(keys ...string) error { return skipErr(keys...) }
 
 // Join 是 fan-in 的语法糖：把 N 条**同类型**输入收成一束交给 fn。
 //

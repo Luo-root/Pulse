@@ -7,6 +7,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // MessageOption 配置 HandleMessage 的有限原子尝试，不改变普通 Retry。
@@ -106,7 +108,7 @@ func HandleMessage[T any](rc *RunCtx, delivery Delivery[T], fn func(*RunCtx, T) 
 			return err
 		}
 		if !delivery.active() {
-			return ErrDeliveryExpired
+			return coreerrors.ErrDeliveryExpired
 		}
 		checkpoint, openErr := rc.openCheckpointMessage(inputID, cfg.attempts)
 		if openErr != nil {
@@ -370,7 +372,7 @@ func (m *messageAttempt) waitCapacity(rc *RunCtx, changed <-chan struct{}, input
 	m.input.Lock()
 	if !input.activeLocked() {
 		m.input.Unlock()
-		return ErrDeliveryExpired
+		return coreerrors.ErrDeliveryExpired
 	}
 	inputChanged := input.messageChangedLocked()
 	m.input.Unlock()
@@ -501,7 +503,7 @@ func (m *messageAttempt) preflightLocked(rc *RunCtx, input messageConfirmation) 
 		return nil, err
 	}
 	if !input.activeLocked() {
-		return nil, ErrDeliveryExpired
+		return nil, coreerrors.ErrDeliveryExpired
 	}
 	activeOutputs := false
 	for _, batch := range m.batches {

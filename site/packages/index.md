@@ -7,6 +7,7 @@ Pulse 提供图执行核心，以及可按需引入的观测和 YAML 装配包�
 | 导入路径 | 职责 | 依赖 | 参考入口 |
 |---|---|---|---|
 | `github.com/Luo-root/pulse` | 图定义、运行输入、Execution、节点与静态子图、切面和状态视图 | 标准库、同模块的 `core/errors` | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse/core/errors` | 公开哨兵、结构化错误及错误链判据 | 标准库 | [错误参考](/reference/errors) |
 | `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化 Record，输出文本、slog、内存或异步记录 | `pulse` + 标准库 | [observe 包参考](/packages/observe/) |
 | `github.com/Luo-root/pulse/yaml` | 按登记的 Run 执行体装配 YAML 图，生成输入计划或静态拓扑 | `pulse` + `gopkg.in/yaml.v3` + 标准库 | [yaml 包参考](/packages/yaml/) |
 

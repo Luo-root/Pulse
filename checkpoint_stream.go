@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"sort"
 	"sync"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // CheckpointStreamID 是持久逻辑流及读取组的身份。Scope 来自持久图作用域，
@@ -528,7 +530,7 @@ func (Stream[T]) pulseRestoreCheckpoint(e *Execution, descriptor CheckpointStrea
 		// 集成层已验证并确认来源根失败。历史别名只恢复只读失败端点，
 		// 不 Open、不安装消息，也不复活生产/Ack；中间 Sub 的父链仍可处理失败。
 		s.checkpoint.restore = false
-		s.finish(&CheckpointScopeFailure{Scope: descriptor.ID.Scope})
+		s.finish(&coreerrors.CheckpointScopeFailure{Scope: descriptor.ID.Scope})
 	}
 	endpoint := Stream[T]{state: s}
 	if e.checkpointStreams == nil {

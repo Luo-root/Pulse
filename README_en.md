@@ -131,6 +131,7 @@ Read online: [English documentation](https://luo-root.github.io/pulse/en/) Â· [ä
 | Package | Responsibility | Dependencies |
 | --- | --- | --- |
 | `github.com/Luo-root/pulse` | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
+| `github.com/Luo-root/pulse/core/errors` | Error sentinels, structured errors, and cause checks | Go standard library |
 | [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | `pulse` |
 | [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | `pulse`, `yaml.v3` |
 

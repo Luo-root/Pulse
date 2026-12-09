@@ -23,6 +23,16 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 [统一生产性能对比](production-comparison.md)保留原始测量日期、版本与失败状态；本次没有把历史数据重标为 v0.5.2。完整改动见 [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2)。
 
+## 迁移至共享错误包
+
+根包的 `NoValue` 和四个错误类型名仍可使用。新代码可直接导入 `github.com/Luo-root/pulse/core/errors`，并用标准库的 `errors.Is` 和 `errors.As` 匹配。根包的哨兵变量与新常量初始值相等，给根变量赋值只会改变该变量。哨兵现在是带 `Error()` 方法的值，依赖哨兵动态类型的代码应改用 `errors.Is`。这些兼容变化随 minor 发布。
+
+用 `encoding/json` 或 `gopkg.in/yaml.v3` 直接编码哨兵时，结果从空对象变为错误字符串。例如 `Snapshot().Graph.Err` 或 `observe.Record.Err` 直接持有哨兵时会体现这一变化。应用若对外提供固定的数据格式，请显式定义错误字段。内置 `SlogSink` 和 `LineSink` 继续使用相同的错误文本。
+
+将 `SkipError`、`CheckpointError`、`CheckpointNotStarted` 或 `CheckpointScopeFailure` 注册为业务键类型时，直接类型及包含它们的容器或泛型实例可能有新的类型标签。升级时使用应用实际创建的 Registry，逐键调用 `reg.TypeTagOf(name)`，更新 YAML 根图和子图的 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。用同一 Registry 运行 `yaml.Load`，再执行现有工作流测试。回退时将旧配置与旧二进制一同恢复。
+
+使用这些类型持久化业务数据的 Durable 应用需要单独验证旧记录、类型和指纹的兼容性。该验收由 Durable 的迁移跟踪。 [#593](https://github.com/Luo-root/pulse/issues/593)
+
 ## 迁移至校验报告
 
 `(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。

@@ -23,6 +23,16 @@ Benchmark tools now verify raw hashes and counts before resume writes, check act
 
 The [unified production comparison](production-comparison.md) retains original measurement dates, versions, and failure statuses; historical data are not relabeled as v0.5.2. See the [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2) for the complete changes.
 
+## Migrate to the shared error package
+
+The root `NoValue` function and four error type names remain available. New code can import `github.com/Luo-root/pulse/core/errors` and use the standard library's `errors.Is` and `errors.As` for matching. The root sentinel variables initially equal the new constants. Assigning to a root variable changes that variable alone. Sentinels are now values with an `Error()` method. Use `errors.Is` if your code depended on their dynamic Go type. These compatibility changes ship in a minor release.
+
+Marshalling a sentinel directly with `encoding/json` or `gopkg.in/yaml.v3` now yields its message as a string, where it previously yielded an empty object. This applies when a field such as `Snapshot().Graph.Err` or `observe.Record.Err` directly holds a sentinel. Define an explicit error field if your application exposes a fixed data format. The built-in `SlogSink` and `LineSink` continue to use the same error text.
+
+When `SkipError`, `CheckpointError`, `CheckpointNotStarted`, or `CheckpointScopeFailure` are registered as business key types, their tags may change, including inside containers and generic instances. In the upgraded application, call `reg.TypeTagOf(name)` for each affected key on the application's Registry. Update `requires[].type`, `provides[].type`, and `seeds[].key.type` in the root and child YAML graphs. Run `yaml.Load` with that Registry and then run your workflow tests. Roll back the YAML configuration together with the old binary.
+
+Durable applications that persist business values of these types need a separate compatibility check for old records, types, and fingerprints. That verification is tracked with the Durable migration. [#593](https://github.com/Luo-root/pulse/issues/593)
+
 ## Migrate to the validation report
 
 `(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.

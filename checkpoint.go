@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // CheckpointKey 是检查点桥接的键声明，Type 是真实 Go 类型，不是显示用的短名。
@@ -91,46 +93,19 @@ type CheckpointChild struct {
 // 尚未创建内层作用域的嵌套透传引用的集成层，才在 OpenChild 中直接返回此信号和空成果。
 // 父切面仍收到同一 Scope 的 *CheckpointScopeFailure。
 func (r CheckpointChild) ScopeFailureWithNestedPassThrough() error {
-	return &checkpointNestedPassThroughFailure{CheckpointScopeFailure{Scope: r.Attempt}}
+	return &checkpointNestedPassThroughFailure{coreerrors.CheckpointScopeFailure{Scope: r.Attempt}}
 }
 
-type checkpointNestedPassThroughFailure struct{ CheckpointScopeFailure }
+type checkpointNestedPassThroughFailure struct {
+	coreerrors.CheckpointScopeFailure
+}
 
-// Unwrap exposes the public scope failure to integrations that classify the
-// signal with errors.As while preserving the private pass-through marker.
+// Unwrap 供集成层通过 errors.As 识别已确认失败，私有类型仍标记嵌套透传。
 func (e *checkpointNestedPassThroughFailure) Unwrap() error {
 	if e == nil {
 		return nil
 	}
 	return &e.CheckpointScopeFailure
-}
-
-// CheckpointScopeFailure 表示桥已完整校验并可靠确认某图作用域的最终业务失败。
-// 不携带原错误或成果，不表示存储故障，也不能用来重开失败来源或刷新预算。
-//
-// OpenChild 直接返回本类型的非 nil 指针或 [CheckpointChild.ScopeFailureWithNestedPassThrough]
-// 生成的信号，Scope 精确匹配请求 Attempt 且成果为空时，Core 在安装恢复计划前把失败
-// 交回父完整链，由父切面/Retry 决定后续。直接经 In 透传的流仍随实际父侧来源到达。
-// 后一种信号也恢复经过无有效切面的中间挂载的透传出口。
-// 包装、空/错 Scope、同时返回成果，或其他钩子返回上述信号，均仍是可靠检查点失败。
-// 根作用域由集成层在恢复解码/事件/Start 前识别并返回；此时尚未启动执行。
-// 原业务错误文本不持久化，因此恢复失败不承诺还原原错误身份。
-type CheckpointScopeFailure struct {
-	Scope string
-}
-
-func (e *CheckpointScopeFailure) Error() string {
-	return fmt.Sprintf("pulse: checkpoint scope %q has a confirmed business failure", e.Scope)
-}
-
-// CheckpointNotStarted 仅表示桥因调用上下文取消，在任何可靠操作开始前停止。
-// 不得用于已经调用 Store、可能写成或结果不确定的错误；不包装其他原因。
-// Core 仅在本次调用适用的业务域或控制域已取消时接受直接非 nil 指针，保留为中断；
-// 两域传播没有先后保证。包装信号、两域仍健康或任何普通存储错误仍锁存为可靠失败。
-type CheckpointNotStarted struct{}
-
-func (*CheckpointNotStarted) Error() string {
-	return "pulse: checkpoint operation not started after cancellation"
 }
 
 // CheckpointBinding 描述一次静态 In 绑定；Source.Execution 仅用于观察，不参与持久身份。
@@ -297,7 +272,7 @@ func (e *Execution) RestoreNodes(records []NodeCheckpoint) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.started {
-		return ErrGraphStarted
+		return coreerrors.ErrGraphStarted
 	}
 	if e.checkpoint == nil {
 		return fmt.Errorf("pulse: RestoreNodes requires checkpoint mode")

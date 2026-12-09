@@ -2,15 +2,17 @@
 
 本页面向处理装配、启动或运行错误的开发者。先确认错误发生的阶段，再决定修正定义、补充输入、处理业务失败或恢复持久记录。不要依据错误字符串唯一判断行为；公开哨兵使用 `errors.Is`，具体类型使用 `errors.As`。
 
+Pulse 的哨兵、结构化错误及 `NoValue` 定义在 `github.com/Luo-root/pulse/core/errors`。同时导入 Go 标准库 `errors` 时，可将 Pulse 的包导入为 `coreerrors`。根包提供同名类型别名和匹配入口。需要重新编译或更新 YAML 类型标签的场景见[错误契约迁移](./migration.md#迁移至共享错误包)。
+
 ## 哨兵错误与处理步骤
 
 | 错误 | 含义 | 下一步 |
 |---|---|---|
 | `ErrUndeclared` | 节点访问未声明键、写非 Provides；宿主读取未声明或类型不符的出口 | 对照 Requires/Provides 或 DeclareOutput，复用正确 Key 对象 |
 | `ErrConflict` | 一个槽位已经 ready 又写 skipped，或已经 skipped 又写 ready | 每条输出明确一种状态；检查 Only 是否与其他写入混用 |
-| `ErrDuplicateSource` | 同键有两个节点生产，或输入端口与内部生产者冲突 | 保留一个来源，为独立结果使用不同键 |
-| `ErrGraphStarted` | 重复启动同一 Execution，或修改已封闭的 Graph | 再运行创建新 Execution；换拓扑创建新 Graph，报文区分两种情况 |
-| `ErrGraphNotStarted` | 成功 Start 之前调用 Wait | 检查 Start 错误；只有成功启动后才 Wait |
+| `ErrDuplicateSource` | 同键有两个节点生产，或输入端口与内部生产者冲突。YAML 子图接线也使用该哨兵 | 保留一个来源，为独立结果使用不同键 |
+| `ErrGraphStarted` | 修改已封口的 Graph，或在执行启动后调用 Start、SubscribeStream、RestoreNodes | 在启动前登记订阅和恢复计划。再次运行时创建新的 Execution |
+| `ErrGraphNotStarted` | 成功 Start 前调用 Wait，或对宿主流订阅调用 Receive、Stop | 检查 Start 的结果后再使用这些入口 |
 | `ErrNextCalledTwice` | 切面重叠推进，或没有新尝试边界的再次推进 | 不并发调用 next；重试使用内置 Retry |
 | `ErrSkipped` | 正常无值到达或节点主动无值 | 按缺值策略处理，不能当作普通故障重试 |
 | `ErrStreamStopped` | 读取组显式 Stop 的生产停止信号 | 手写生产者明确处理；ProduceStream 仅在实际 stopped 且回调返回精确哨兵时正常结束 |
@@ -30,9 +32,16 @@
 
 ## 按实际执行终态分类
 
-以下函数可放入导入 `errors` 和 `pulse` 的程序，用于应用展示。成功 Start 并等待 Wait 返回后再调用；Snapshot 中的图级终态已经区分完成、失败和取消。它不决定持久重试预算：
+以下函数在成功 Start 并等待 Wait 后读取图级终态，用于应用展示。
 
 ```go
+import (
+    "errors"
+
+    "github.com/Luo-root/pulse"
+    coreerrors "github.com/Luo-root/pulse/core/errors"
+)
+
 func classify(e *pulse.Execution) string {
 	state := e.Snapshot().Graph
 	switch state.Status {
@@ -41,7 +50,7 @@ func classify(e *pulse.Execution) string {
 	case pulse.GraphStatusCanceled:
 		return "canceled"
 	case pulse.GraphStatusFailed:
-		var checkpointErr *pulse.CheckpointError
+		var checkpointErr *coreerrors.CheckpointError
 		if errors.As(state.Err, &checkpointErr) {
 			return "checkpoint failure"
 		}

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"sync/atomic"
 	"time"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // Aspect 包裹节点的「等输入 + 执行」整段；不调 next 即短路。
@@ -32,7 +34,7 @@ func buildChain(aspects []Aspect, core func(*RunCtx) error) func(*RunCtx) error 
 				return a(rc, func(nextRC *RunCtx) error {
 					if depth.Add(1) > 1 {
 						depth.Add(-1)
-						return ErrNextCalledTwice
+						return coreerrors.ErrNextCalledTwice
 					}
 					defer depth.Add(-1)
 					return next(nextRC)

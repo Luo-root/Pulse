@@ -3,6 +3,8 @@ package pulse
 import (
 	"context"
 	"fmt"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 type hostStreamCompletion interface {
@@ -85,7 +87,7 @@ func SubscribeStream[T any](e *Execution, key Key[Stream[T]]) (*StreamSubscripti
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.started {
-		return nil, ErrGraphStarted
+		return nil, coreerrors.ErrGraphStarted
 	}
 	if !e.graph.hasOutputPortLocked(ref) {
 		return nil, fmt.Errorf("pulse: %s is not a declared stream output of this execution", ref)
@@ -175,7 +177,7 @@ func (s *StreamSubscription[T]) readContext(ctx context.Context) (*RunCtx, func(
 	}
 	e.mu.Unlock()
 	if !started {
-		return nil, nil, ErrGraphNotStarted
+		return nil, nil, coreerrors.ErrGraphNotStarted
 	}
 	if interrupted != nil {
 		return nil, nil, interrupted

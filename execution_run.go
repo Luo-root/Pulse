@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 func (e *Execution) fail(err error) error {
@@ -97,7 +99,7 @@ func (e *Execution) runNode(n *Node) {
 		}
 		var err error
 		if r.Reason == NodeSkipped {
-			err = NoValue()
+			err = coreerrors.NoValue()
 		}
 		e.finishNode(n, r.Reason, err)
 		return
@@ -143,7 +145,7 @@ func (e *Execution) runNode(n *Node) {
 			}
 			// 到几个收几个：全输入都 skip 才跳过；源节点照常执行。
 			if len(n.requires) > 0 && len(skipped) == len(n.requires) {
-				return skipErr(skipped...)
+				return coreerrors.NoValue(skipped...)
 			}
 		}
 		if rc.ctx.Err() != nil {
@@ -355,7 +357,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 			continue // 守卫只放行了确定缺失的流出口，仍随尝试暂存 Skip，不安装永久别名。
 		}
 		if rc.writes != nil && rc.writes.peek(b.parent) != nil {
-			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, ErrConflict)
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, b.parent.name, coreerrors.ErrConflict)
 		}
 		outputs = append(outputs, liveSubOutput{b.parent.name, b.child, rc.exec.slotOf(b.parent), sub.slotOf(b.child)})
 	}
@@ -363,7 +365,7 @@ func runStaticSub(rc *RunCtx, id string, binds []SubBind, child *Graph) error {
 		return err
 	}
 	if nested, err := rc.prepareChildCheckpoint(sub); err != nil {
-		if _, confirmed := err.(*CheckpointScopeFailure); confirmed {
+		if _, confirmed := err.(*coreerrors.CheckpointScopeFailure); confirmed {
 			if bindErr := sub.bindCheckpointPassThrough(id, outputs, nested); bindErr != nil {
 				return bindErr
 			}
@@ -409,7 +411,7 @@ func bindLiveSubOutputs(id string, outputs []liveSubOutput, publish bool) error 
 			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, err)
 		}
 		if planned[output.parent] != nil || output.parent.hasSourceOrArrival() {
-			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, ErrConflict)
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, coreerrors.ErrConflict)
 		}
 		planned[output.parent] = output.child
 	}
@@ -426,7 +428,7 @@ func bindLiveSubOutputs(id string, outputs []liveSubOutput, publish bool) error 
 		output.parent.mu.Lock()
 		locked++
 		if output.parent.state != slotPending {
-			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, ErrConflict)
+			return fmt.Errorf("pulse: Sub %q: bind live output %q: %w", id, output.name, coreerrors.ErrConflict)
 		}
 	}
 	for _, output := range outputs {
@@ -468,7 +470,7 @@ func bridgeOutputs(rc *RunCtx, id string, binds []SubBind, sub *Execution) error
 		}
 	}
 	if hasOut && allSkipped {
-		return NoValue() // 节点级跳过；未发布的输出由引擎自动跳过
+		return coreerrors.NoValue() // 节点级跳过；未发布的输出由引擎自动跳过
 	}
 	for _, b := range binds {
 		if b.intoChild() {
