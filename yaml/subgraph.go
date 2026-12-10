@@ -172,8 +172,8 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *pulse.Registry
 	// 去查——所以「两端类型不一致」在这里就报（报的是父侧那条对不上），不需要
 	// 另写一条比对逻辑；键没登记、type 写错也都在这两次查表里出结果。
 	//
-	// 写成闭包而不是函数：`keyRef` 是 pulse 包内部类型，跨包只能以**推断**的
-	// 形式拿着用（与 `KeyRefs` / `NewNode` 同一个玩法），写不进函数签名。
+	// 闭包复用本次挂载的节点 ID、子图名和 Registry。把登记表返回的键引用直接
+	// 交给根包的 InRef 或 OutRef，引用持有的名称和类型由引擎管理。
 	bind := func(childKey, parentKey string, in bool) (pulse.SubBind, error) {
 		tag, ok := reg.TypeTagOf(childKey)
 		if !ok {

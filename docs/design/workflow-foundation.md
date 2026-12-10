@@ -49,13 +49,13 @@ Durable `v0.1.0`（首期）采用**显式整图启用、按节点保存检查�
 
 | 层 | 掌握什么 | 负责什么 |
 |---|---|---|
-| `pulse` | 静态图、声明权限、类型、执行槽位、节点链、到达与取消 | 静态正确性、推进、Retry 隔离、完成/跳过/失败判据、状态与事件、可靠提交及恢复原语 |
+| `pulse/core/flow` | 静态图、声明权限、类型、执行槽位、节点链、到达与取消 | 静态正确性、推进、Retry 隔离、完成/跳过/失败判据、状态与事件、可靠提交及恢复原语 |
 | `pulse/observe` | 引擎发出的事实 | 折成记录、计时、输出与呈现；观察者异常不改执行结果 |
 | `pulse/yaml` | 声明式定义与工厂登记 | 装配同一种 Graph，共用结构校验与视图 |
 | `pulse-durable` | 长期运行记录、编码后的数据、Store、稳定运行身份 | 检查点提交、兼容性校验、Run/Resume、并发恢复协调；后续管理等待、唤醒与 worker 所有权 |
 | 宿主业务 | 数据含义、外部服务、业务事务 | 节点业务体、外部副作用幂等/事务/补偿、部署和业务权限 |
 
-`observe`、`yaml` 与 `durable` 单向依赖 `pulse`。根包使用标准库和同模块的 `core/errors`，存储驱动与网络协议由扩展层提供。
+`observe`、`yaml` 与 `durable` 通过根包 `pulse` 使用引擎。根包依赖同模块的 `core/flow` 和 `core/errors`，`core/flow` 只依赖标准库和 `core/errors`。存储驱动与网络协议由扩展层提供。
 
 ```mermaid
 flowchart TB
@@ -227,7 +227,7 @@ Pulse 已有显式静态图、声明 Key 和独立 Execution，先做节点检�
 
 ## 10. 证据与文档分工
 
-- 实现定位：[graph.go](../../graph.go)（定义与来源）、[execution.go](../../execution.go)（类型、创建、Start/Wait、生命周期与 ExecOption）、[execution_run.go](../../execution_run.go)（节点运行、收尾、limiter 与子图运行桥）、[sub.go](../../sub.go)（静态装配与绑定）、[slot.go](../../slot.go)（槽位与写集）、[snapshot.go](../../snapshot.go)（视图与结果读取）、[observer.go](../../observer.go)、[topology.go](../../topology.go)。
+- 实现位置见 `core/flow` 的模块索引，涵盖图定义、执行、子图、槽位、快照、观测事件和拓扑。 [core/flow 包参考](../../core/flow/README.md)
 - 对象模型与已合阶段：[Pulse #311](https://github.com/Luo-root/pulse/issues/311)、[PR #318](https://github.com/Luo-root/pulse/pull/318)、[object-model.md](object-model.md)。
 - 快照与静态分析：[Pulse #319](https://github.com/Luo-root/pulse/issues/319)。
 - 核心持久模式：[Pulse #307](https://github.com/Luo-root/pulse/issues/307)。

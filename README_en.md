@@ -130,10 +130,11 @@ Read online: [English documentation](https://luo-root.github.io/pulse/en/) Â· [ä
 
 | Package | Responsibility | Dependencies |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
+| `github.com/Luo-root/pulse` | Common entry points for workflows, keys, and nodes, with compatibility forwarders | Go standard library plus `core/flow` and `core/errors` in the same module |
+| [github.com/Luo-root/pulse/core/flow](core/flow/README_en.md) | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README_en.md) | Error sentinels, structured errors, and cause checks | Go standard library |
 | [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | `pulse` |
-| [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | `pulse`, `yaml.v3` |
+| [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | `pulse`, `core/errors`, `yaml.v3` |
 
 A normal skip means that a result is absent; the execution can still succeed. A real node error cancels this execution and retains its cause. `Retry` isolates failed attempts' writes to Pulse outputs. Application code owns database, HTTP, file, and other external side effects.
 

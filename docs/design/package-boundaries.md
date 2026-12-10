@@ -1,39 +1,41 @@
 # Pulse 包边界、错误契约与迁移提案
 
-> `core/errors` 定义 Pulse 的公开错误契约。`core/flow` 的布局以外部 API 和运行验证为前提。实施和裁决见 [#593](https://github.com/Luo-root/pulse/issues/593)。
+> `core/flow` 实现图引擎，`core/errors` 定义公开错误契约，根包 `pulse` 提供调用入口。实施与验收见 [#593](https://github.com/Luo-root/pulse/issues/593)。
 
 ## 1. 目标与现状
 
 让调用方继续从 `pulse` 创建、组装和运行工作流，让每项运行约束由掌握状态的一层维护，让同一种失败从不同入口返回时可用同一判据识别。提案范围为包结构、错误职责和迁移门槛。调度、重试、检查点和流协议的行为变更由对应缺陷单独跟踪。
 
-根包同时拥有公开入口、定义、执行和拓扑。执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。这个依赖图决定了运行时要成组迁移。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
+根包提供公开入口。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
 
 ## 2. 包的所有权
 
 | 包 | 所有权与公开入口 |
 | --- | --- |
-| `pulse` | 图引擎、定义、执行和生命周期。保留公开错误的兼容入口。 |
+| `pulse` | 提供工作流、键、节点等公开入口。以类型别名、常量和函数转发暴露引擎 API，并保留公开错误的兼容入口。 |
+| `core/flow` | 持有 `Graph`、`Execution`、节点与运行上下文、键与端口、子图、流、检查点桥、事件与状态视图。 |
 | `core/errors` | 九个哨兵，`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure`，以及 `NoValue`、`OnlySkipCauses`、`OnlyCancellationCauses` 和 `AllBranches`。依赖限于标准库。 |
 | `observe` | 消费执行事件，生成记录，管理 Sink、输出和呈现。观测入口继续由 `observe` 提供。 |
 | `yaml` | 解析配置、定位条目、调用引擎入口装配图，通过 `core/errors` 取用公共哨兵。 |
 | `pulse-durable` | 负责 Store、Codec、持久身份和恢复协调，通过 Core 检查点桥接入。 |
 
 ```text
-pulse-durable ─┐
-observe ───────┼─> pulse ──> core/errors
-yaml ──────────┘                  ↑
-  └──────────────────────────────┘
+pulse-durable → pulse
+observe       → pulse
+yaml          → pulse, core/errors
+pulse         → core/flow, core/errors
+core/flow     → core/errors
 ```
 
-箭头表示导入方向，图中省略标准库及 YAML 的解析依赖。CI 检查 `pulse` 的依赖闭包，唯一允许的非标准库包是 `core/errors`，并单独检查 `core/errors` 的标准库依赖约束。详见 [CI 检查](../../.github/CI.md)。
+箭头表示导入方向，图中省略标准库及 YAML 的解析依赖。CI 检查根包、`core/flow` 和 `core/errors` 的传递依赖，并按图中的导入关系约束核心模块。 [CI 检查](../../.github/CI.md)
 
-通过兼容性试验后，可由 `core/flow` 成组持有 `Graph`、`Execution`、节点、运行上下文、键、子图、流及检查点桥。根包继续提供构造入口和兼容转发。候选依赖为 `pulse → core/flow → core/errors`，以及根包需要的 `pulse → core/errors`。`core/node` 等进一步拆分以具体调用场景和单向依赖证据为前提。
+`Graph` 和 `Execution` 共处 `core/flow`。定义创建执行时复用冻结校验结果，执行调用定义的校验、端口及子图约束。引擎的包内测试随实现放在 `core/flow`，公开用法和兼容性回归放在根包及 `tests/`。 [core/flow 包参考](../../core/flow/README.md)
 
 ## 3. 公开 API 与兼容规则
 
 - `core/...` 是 Go 可外部导入的包。新增导出符号前记录其调用方、职责和兼容承诺，方法集和接口一并纳入审查。运行时可变状态和锁由所属包封装。门面用函数转发构造入口，保持零值、参数推断及操作副作用。
-- Go 方法无法声明额外类型参数。独立的泛型函数继续承担按操作推断类型的职责。`NewNode`、`Requires`、`Provides` 共享私有 `keyRef`，`ExecOption` 也使用私有配置类型。迁移试验要让外部模块实际编译这些组合。若需要暴露裸状态、可重绑的构造器或多份运行状态，停止该切法并重新划边界。
-- 类型别名保留源码的赋值和方法集。定义包改变会影响 `reflect.Type.PkgPath()`、`String()` 和依赖它们的类型标签。Registry 继续校验登记类型，升级和回退时用各自应用的登记表验证配置。
+- Go 方法无法声明额外类型参数。独立的泛型函数承担按操作推断类型的职责。`flow.KeyRef` 是内部键引用的公开别名，供 `NewNode`、`Requires`、`Provides` 和 Registry 等入口传递。`ExecOption` 使用私有配置类型。外部模块应验证这些调用组合及零值边界。
+- 类型别名保留源码的赋值和方法集。`core/flow` 保留 `package pulse`，常见短标签可继续使用。定义包改变会影响 `reflect.Type.PkgPath()` 以及某些类型的 `String()`，包括含 Pulse 类型实参的泛型标签。Registry 继续精确校验登记类型，升级和回退时用各自应用的登记表验证配置。 [迁移说明](../../site/reference/migration.md)
 - 根包哨兵变量初始化为 `core/errors` 的常量。引擎和 YAML 适配器使用常量比较，给根变量赋值只会改变该变量。公开错误类型保留根包别名，`pulse.NoValue` 转发到 `core/errors.NoValue`。变量重绑定及反射身份的差异按 minor 处理。参见[错误契约迁移](../../site/reference/migration.md)。
 - Durable 的 Codec、持久记录指纹和双向恢复随 Durable 重构验收。相关阶段和试验见 [#593](https://github.com/Luo-root/pulse/issues/593)。
 
@@ -80,4 +82,4 @@ yaml ──────────┘                  ↑
 - [ ] 按同一工作量比较执行、校验和受管流热点的耗时与分配。出现退化时记录量级、归因和取舍。
 - [ ] PR 描述写明可独立回退的路径及回退后已有数据的读取方式。同步更新相关注释、指南和依赖约定，确认本阶段实际达成的边界。
 
-评审需确认公开 `core/...` 路径的维护范围，以及迁移试验如果触发类型身份变化，哪些类型保留在根包。设计通过后按 [#593](https://github.com/Luo-root/pulse/issues/593) 分期跟踪。
+公开 `core/...` 路径按源码和包文档维护。类型身份变化、调用方验收与后续阶段在提案中跟踪。 [#593](https://github.com/Luo-root/pulse/issues/593)

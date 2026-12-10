@@ -1,7 +1,7 @@
 # pulse 设计：图编排 + 图观测
 
 > 状态：Accepted（**对象模型按 [#311](https://github.com/Luo-root/pulse/issues/311) 迁移中：阶段 1 静态组合、阶段 2 `Execution` 拆分、阶段 3 事务性 `Retry` 已落地**）
-> 根包 `pulse` 提供图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
+> 根包 `pulse` 提供公开入口，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
 > 本篇写**当前实现**的编排与观测：类型、时序、冻结面。理念（为什么这样取舍）见
 > [`philosophy.md`](philosophy.md)；**目标对象模型**（`Graph` 定义 / `Execution` 运行，含现状差距与
 > 迁移策略）见 [`object-model.md`](object-model.md)——两者冲突时以 object-model 为准，**已经落地的阶段
@@ -18,12 +18,13 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 
 | 包 | 是什么 | 依赖 |
 |---|---|---|
-| `pulse`（根） | 图引擎 | 标准库、同模块的 `core/errors` |
+| `pulse`（根） | 公开入口和兼容转发 | 标准库、同模块的 `core/flow` 和 `core/errors` |
+| `pulse/core/flow` | 图定义、执行、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` |
 | `pulse/core/errors` | 公开哨兵、结构化错误、跳过构造和共享错误链判据 | 标准库 |
 | `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `pulse` |
-| `pulse/yaml` | 声明式装图：YAML → 图 | `pulse` + `yaml.v3` |
+| `pulse/yaml` | 从 YAML 声明式装图 | `pulse` + `core/errors` + `yaml.v3` |
 
-适配器通过根包接入，引擎可独立使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。
+适配器通过根包接入，引擎可直接使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
 
 ---
 
@@ -43,7 +44,7 @@ var Docs    = pulse.NewKey[[]Doc]("docs")
 - **编译期安全**：`Get(rc, Summary)` 直接得到 `string`，不需要断言；
 - **装配期的同名跨型拒绝**：同名 Key 必须以同一个 `T` 注册（`keyRegistry.register` / `Registry.RegisterKey`），不做「同名换类型」的静默覆盖。
 
-内部把 `Key[T]` 擦成 `keyRef{name, reflect.Type}`（未导出），运行期以类型指纹判等。
+引擎将 `Key[T]` 转为包含名称和 `reflect.Type` 的键引用。`core/flow` 通过 `KeyRef` 公开引用类型，引用字段由实现持有。
 
 ### 1.2 节点：声明读什么、写什么
 
@@ -137,7 +138,7 @@ return pulse.Skip(rc, OutA)
 `(*Execution).Start()` 把**全部节点一次性提交**，每个节点一个 goroutine，阻塞在自己的输入槽位上。`g.Run(ctx, in)` = `NewExecution` + `Start` + `Wait`。
 
 - **启动前静态校验三类**（判据本体在 `problems.go`，顺序固定：来源 → 出口 → 依赖环 → 流式 → 每处挂载的静态子树）：① 每个 `Requires` 都必须有来源（这一次运行喂进来的进口，或某个节点的 `Provides`，或声明过的入口）——没有来源的槽永远不会被写入；② **声明过的出口必须有人产出**（`DeclareOutput` 的一条键，既没节点 `Provides`、也不是同名入口透传）——它是这张图对外的承诺，没人产出时那句 `never arrived` 要等子图跑完才出现，而读一遍声明就能定；③ 依赖关系**无环**——有来源不等于能满足，环里每条 `Requires` 都有生产者，但没有任何节点能先进入 `Run`（门要等全部输入到达），所有槽永远停在 `pending`。三类都描述**不可能跑完**的图，也都是启动那一刻就能判定的，所以 `Start()` 直接拒绝并指出节点与 Key，而不是留到运行时挂死（有 deadline 时是一句看不出病因的超时，没有时进程会被 runtime 判为 `fatal deadlock`）。环报成一条具体路径：`pulse: dependency cycle: A -> B -> A (A requires "y", B requires "x")`（只按节点的生产者建图，进口不构成边——它们不来自某个节点）。校验不过时这次运行**仍未启动**（`started` 保持 false）：补上生产者可以重新 `Start`，含环的图则要**重新装一张**（引擎没有 `Remove`）；另外两类（进口这一次有没有交代）在**建执行那一刻**就判过了，见 §2；
-- **装配期校验使用 `(*Graph).Validate()`**。校验报告的 `Errors` 列出阻止通过的错误，`Warnings` 列出运行条件相关的风险，`Err()` 返回首错或 `nil`。它只检查定义，**没有某次 `Execution.started` 的判据，也不建 goroutine**；通过后仍可给独立 `Inputs` 种值，并为这张定义创建、启动新的执行。**通过即封口，而且封的是整棵子树**：那次之后 `Add` / `DeclareInput` / `DeclareOutput` / 挂子图在**这一层与它挂着的每一层子图**上都被拒（`ErrGraphStarted`——这是它的第二个触发点：不是「这一次运行已经启动」，而是「这张**定义**不再变化」）。为什么连子图一起封：挂上去的子图是这张定义的一部分，只封自己那句话就是半句空——子图还能接着 `Add`，刚校验过的那棵树会变。反过来不成立：子图自己 `Validate()` 通过只封它自己与它的子树；**已经封口的子图照样能被别处挂载**（挂载不改它的定义）。校验**失败一层都不封**（所以实现上是两趟：先判完整棵树，干净了再逐层封，`sealTreeLocked`），那只说明图还没装配完，补上缺的那块再校验正是要支持的用法。给**装配期**用：声明式装配（`pulse/yaml`）与静态组合（`Sub`）都拿它在装图那一刻把子图的静态毛病报出来（详见 §5 装配），而且沿静态挂载边**递归**——同一张子图挂两处时按引用点各报一条、报文点明挂载位置。**递归读子图时每往下一层都由那一层自己取锁**（`child.problemsWithStreamsAt` / `child.topologyAt`）：父图那把锁管不到子图，而子图在装配期一直躺在宿主手里（那头一边 `Add`、这头一边读就是一处竞态）；锁序恒为父 → 子，挂载边不成环所以不会互等，递归另带一条挂载链做兜底判环（见 §5 与 `mountChain`）。`problemsAtLocked` 先计算整棵树的流别名、额度池与生命周期诊断，再由 `problemsWithStreamsAt` 递归共享同一份 `streams`；不会在每层重建局部流模型。共同静态问题沿用相同判据与报文；定义检查仅对声明的 managed 根出口省略缺读者诊断，Start 另按本次真实订阅严格核验。已封口的定义按图共享一份去业务值与闭包的局部声明，并引用子声明；多个根不再各自常驻一棵重复的展开模板。每处挂载的节点、键、路径与额度池仍独立展开，普通无流模式只保留生命周期结论，流模式保留必要的挂载事实；切面存在性与 checkpoint 最多形成四种静态模式。任意根输入 skip 组合仅在临时工作树上求值，不累积缓存。有效额度、真实池身份和宿主订阅仍逐轮检查，输入与恢复计划仍由 Start 复验；冻结路径只取根图锁，开放定义的最终检查与封口继续共用装配锁；
+- **装配期校验使用 `(*Graph).Validate()`**。校验报告的 `Errors` 列出阻止通过的错误，`Warnings` 列出运行条件相关的风险，`Err()` 返回首错或 `nil`。它只检查定义，**没有某次 `Execution.started` 的判据，也不建 goroutine**；通过后仍可给独立 `Inputs` 种值，并为这张定义创建、启动新的执行。**通过即封口，而且封的是整棵子树**：那次之后 `Add` / `DeclareInput` / `DeclareOutput` / 挂子图在**这一层与它挂着的每一层子图**上都被拒（`ErrGraphStarted`——这是它的第二个触发点：不是「这一次运行已经启动」，而是「这张**定义**不再变化」）。为什么连子图一起封：挂上去的子图是这张定义的一部分，只封自己那句话就是半句空——子图还能接着 `Add`，刚校验过的那棵树会变。反过来不成立：子图自己 `Validate()` 通过只封它自己与它的子树；**已经封口的子图照样能被别处挂载**（挂载不改它的定义）。校验**失败一层都不封**（所以实现上是两趟：先判完整棵树，干净了再逐层封，`sealTreeLocked`），那只说明图还没装配完，补上缺的那块再校验正是要支持的用法。给**装配期**用：声明式装配（`pulse/yaml`）与静态组合（`Sub`）都拿它在装图那一刻把子图的静态毛病报出来（详见 §5 装配），而且沿静态挂载边**递归**——同一张子图挂两处时按引用点各报一条、报文点明挂载位置。**递归读子图时每往下一层都由那一层自己取锁**（`child.problemsWithStreamsAt` / `child.topologyAt`）：父图那把锁管不到子图，而子图在装配期一直躺在宿主手里（那头一边 `Add`、这头一边读就是一处竞态）；锁序恒为父 → 子，挂载边不成环所以不会互等，递归另带一条挂载链做兜底判环（见 §5 与 `mountChain`）。`problemsAtLocked` 先计算整棵树的流别名、额度池与生命周期诊断，再由 `problemsWithStreamsAt` 递归共享同一份 `streams`；不会在每层重建局部流模型。共同静态问题沿用相同判据与报文；定义检查仅对声明的 managed 根出口省略缺读者诊断，Start 另按本次真实订阅严格核验。已封口的定义按图共享一份去掉业务值与闭包的局部声明，并引用子声明。流图首次求值时为当前根构建一份只读挂载模板，各挂载点有独立的节点、键、路径与额度池身份。切面存在性和 checkpoint 最多形成四种静态求值结果，共用这份模板。任意根输入 skip 组合在同一模板上推导本轮到达状态，求值后丢弃这些状态。普通无流模式只保留生命周期结论。有效额度、真实池身份和宿主订阅仍逐轮检查，输入与恢复计划仍由 Start 复验；冻结路径只取根图锁，开放定义的最终检查与封口继续共用装配锁；
 - **首错即取消**：任一节点返回非跳过错误 → 记录首错 + `cancel()` 整图，所有等待者被唤醒；**取消优先于尚未完成的普通槽等待**——ctx 已取消时等待返回 `ctx.Err()`（「到达与取消同时就绪」也以取消为准），所以因首错而没跑的下游稳定报 `canceled`，不随调度在 `skipped` / `canceled` 之间抖。失败节点未写的 Provide 仍会补一条跳过，那只是解开阻塞，不是下游的终态；
 - **`WithMaxRunning(n)`** 限制**一棵图树里**同时进入 `Run` 的节点数（`n<=0` 无限）：名额**整棵树共享一份**——子图没自己声明时继承父图那份，挂子图那一步（`Sub`）**不吃名额**（它整段都在等子图，占着等于把额度锁在「等」上；共享之后那就是死锁）；子图自己声明 `WithMaxRunning(m)` 就是显式覆盖，那一层及其后代换成它自己那份（`m<=0` = 这一子树不限）。**等数据不占名额**（否则限流会退化成死锁）；**排队等名额也能被取消打断**（尚未进入业务的排队节点以 `canceled` 收尾；首次取额后复查 ctx。已在受管 I/O 等待中让出的额度必须在业务继续、取消返回和 panic 展开前取回，完成的交付保留成功；纯受管 pipeline 额度 1 可推进，任意业务 I/O 不自动让额）；
 - **四个终态的判据**（`NodeFinishReason`）：`completed` = Run 正常返回 nil（逐键 `Skip` 或返回后未写的 Provide 被自动跳过都不改变这一终态）；`skipped` = 一条输入值都没到而没进入 `Run`（全部 `Requires` 以跳过到达），或返回正常的 `NoValue()` / `*SkipError`（含 `WaitAll` 的跳过）；`failed` = 节点真实错误，**含 panic、`Timeout` 切面的节点超时，以及即使包装 `ErrSkipped` 也不能降级的可靠检查点故障**；`canceled` = 这一轮被从外面拆了——首错取消、**父 ctx 被取消或截止时间到期**、排队等名额期间被取消。宿主按 reason 分流，所以「父 ctx 到期」不能报成 `failed`：那会把它显示成一个并不存在的节点缺陷；
@@ -425,6 +426,8 @@ WithBuffer 限制排队加已读取未确认的总在途量，受管默认 1。C
 
 Stop 显式结束读取组，清理不算 Ack。ConsumeStream 回调返回精确 ErrStreamStopped 表示当前条成功，先 Ack 再 Stop；包装错误仍失败。ProduceStream 只有写端确实 stopped 且回调返回精确 ErrStreamStopped 才正常结束。TeeStream 单支 Stop 后其他继续，全支 Stop 后正常 Stop 输入；真实错误不能洗成正常停止。最后读取者提前返回、既未完成消费确认也未 Stop，会明确报读取义务错误。
 
+TeeStream 的输出状态变化共用一个通知通道。Tee 每轮先消费已有通知，再逐支读取状态。发生在扫描之后的变化会留下通知，唤醒阻塞的输入接收。`HandleMessage` 和检查点流收尾采用同一锁序。消息提交等待容量后复用已排好序的锁集合。
+
 宿主用 SubscribeStream(e,key)，必须在 NewExecution 后、Start 前登记并参与实际读取组/别名检查。Wait 等全部节点和必需宿主读取组完成、Ack 或 Stop，不代为排空。仅宿主读取的根流应 NewExecution → Subscribe → Start；可先 Validate 冻结定义。Graph.Validate/Topology 仅对已声明的 managed 根出口省略缺读者诊断，允许稍后接宿主，不算真实 host，不放行未导出流，也不改变原生 channel。Execution.Start 仍按实际订阅严格检查缺读者及静默分流，因此 Durable 可先冻结 schema，再在 BeforeStart 登记。被订阅的输入输出透传需本轮 Seed/SkipSeed，漏值启动前报错，skip 正常。ReadOutput 仍在 Wait 后读结果，没有启动后补订阅、补历史或无限缓冲。
 
 HandleMessage 是显式有限原子输出边界：默认一次，最多 64 条暂存，每输出批次不得超过容量，超限当场失败、不等自身回调结束。失败 Set/Skip/Send 不发布，重试同一条后再下一条；成功才确认输入，零输出与正常 NoValue/Skip 也成功，耗尽或提交错误不能吞成成功。WithMessageHandling(WithMessageRetry/WithMessageLimit) 仅配置 ConsumeStream/TeeStream，ProduceStream 拒绝非空配置。闭包、引用与外部副作用不回滚。渐进 token 在该边界外逐条 Send/SendAt，已发前缀不撤销；可续读来源显式 WithStreamSource，业务用 Position 游标续读，否则失败或新 Execution，不能自动整节点 Retry 拼两版。
@@ -526,6 +529,8 @@ pulse: subgraph "inner" (mounted at "step1/toInner"): pulse: node "leaf" require
 
 `g.Topology()` 回答「图长什么样」：Nodes 按 Add 声明序，完整子树在 Sub，Binds 保存父子接线，Graph.Path 按挂载位置推导。Graph.InPorts / OutPorts 保留完整声明接口，按首次成功声明序；unused 进口和透传两侧都在，普通内部键不自动成为出口。进口 From 为 SourceInput，出口 From 为 SourceNone，来源从节点或透传入口推导。副本中的结构与切片不影响定义。
 
+开放图的视图读取当前声明，同一次查询中的边表与普通依赖判环共用建边结果。封口后每张定义按需保存一份局部视图模板和一份必需输入索引。`Topology()` 复制模板中的可变切片，按本次查询的挂载位置展开子视图与流诊断。`NewExecution` 和 `Start` 各自对照本轮输入检查必需进口，子图挂载用相同索引检查 `In` 与 `Fix` 绑定。
+
 `e.Snapshot()` 回答「本轮跑到哪」，无需订阅 Observer：
 
 | 结构 | 字段与含义 |
@@ -564,7 +569,7 @@ progress := g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))
 _, _ = structure, progress
 ```
 
-序列化归根包，不让手写 Go 图为了出图依赖 YAML 或 observe。图、节点、端口与接线沿视图声明序展开，内部 ID 由遍历序数生成；map 只查找，不决定输出顺序。用户名字、描述、类型与 Key 名均作显示文本编码，不进入 Mermaid 指令位置。未使用口、透传、固定输入与同一子图多处挂载均有独立端点；Fix / FixSkip 只显示 fixed，不显示值。
+`core/flow` 实现 Mermaid 序列化，手写 Go 图可直接渲染。图、节点、端口与接线沿视图声明序展开，内部 ID 由遍历序数生成，map 用于查找。用户名字、描述、类型与 Key 名均作显示文本编码，不进入 Mermaid 指令位置。未使用口、透传、固定输入与同一子图多处挂载均有独立端点。Fix / FixSkip 只显示 fixed，不显示值。
 
 没有快照就只出结构，不猜状态、不着色。给 WithMermaidSnapshot 时，只按图 ID + Path + Node ID 匹配当前结构；未知状态和错图 / 错路径快照忽略。子状态从活 Child 逐层再采样，不能称为整树同一瞬间的快照；错误正文和业务值不进入图。nil Topology 返回 flowchart 声明，nil Snapshot 与未提供选项一致。渲染时调用方不能并发改传入的 Topology / Snapshot 副本。
 

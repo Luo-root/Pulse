@@ -33,6 +33,20 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 使用这些类型持久化业务数据的 Durable 应用需要单独验证旧记录、类型和指纹的兼容性。该验收由 Durable 的迁移跟踪。 [#593](https://github.com/Luo-root/pulse/issues/593)
 
+## 迁移至 core/flow
+
+图、执行、节点、键、流和检查点的类型定义位于 `github.com/Luo-root/pulse/core/flow`。已有根包调用可继续使用相同的名称和签名。根包的类型别名和函数转发可以与 `core/flow` 混用。同一文件同时使用两个导入路径时，可将新包导入为 `flow`。需要显式传递 Registry 解析的键引用时，可使用 `flow.KeyRef`，由 `ResolveKey`、`Requires` 或 `Provides` 取得有效引用。 [core/flow 包参考](../packages/core/flow/)
+
+从 Pulse 仓库根目录运行 `go doc ./core/flow Graph.Add` 等命令，查看别名所指类型的方法文档。
+
+`core/flow` 的包名为 `pulse`。普通类型标签如 `int`、`pulse.Site` 和 `pulse.Stream[int]` 保持原有拼写。搬迁的定义类型现在通过 `reflect.Type.PkgPath()` 返回 `github.com/Luo-root/pulse/core/flow`，使用根包别名时也是如此。依赖定义路径做类型匹配的代码需要更新。包含 Pulse 类型的泛型实例可能在标签中显示完整定义路径，例如应用自己的 `payload[pulse.Site]`。
+
+编码器也可能从定义路径生成类型名。例如 `encoding/gob` 用 `gob.Register(pulse.Site{})` 为接口里的 `pulse.Site` 值生成新名称。已有数据使用旧名称时，在升级后的读写端改用 `gob.RegisterName("github.com/Luo-root/pulse.Site", pulse.Site{})`，以沿用旧数据中的注册名。其他受影响的类型按各自已写入的名称注册。本节的类型身份和编码兼容变化随 minor 版本发布。
+
+用升级后的应用构建实际的 Registry，调用 `reg.TypeTagOf(name)` 核对受影响的键，并更新根图和子图中的 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。用同一 Registry 运行 `yaml.Load` 并执行应用回归。`yaml.Analyze` 按配置原样保留标签，类型匹配由 `yaml.Load` 检查。回退时一并恢复旧配置和旧二进制。
+
+Durable 应用需用升级前写入的记录验证旧定义指纹和恢复兼容性。本次配对联测验证同一候选写入并跨进程恢复，旧记录的升级验收在 Durable 迁移中进行。 [#593](https://github.com/Luo-root/pulse/issues/593)
+
 ## 迁移至校验报告
 
 `(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。

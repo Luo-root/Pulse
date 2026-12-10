@@ -23,7 +23,7 @@ Pulse 的产品方向是**数据驱动、可观测、可组合的 Go workflow-en
 
 **一句话**：节点只声明 `Requires` / `Provides`；边是「谁生产这条 Key、谁消费它」推出来的。
 
-**为什么**：写边就会写错边——漏一条、指错一端。而「这条 Key 谁生产」在声明里本来就唯一：一个 Key 至多一个来源（否则 `ErrDuplicateSource`，见 [`graph.go`](../../graph.go)）。既然唯一，边就是**派生视图**，不该是输入。`Topology().Edges` 因此是算出来的，不是存下来的。
+**为什么**：写边就会写错边——漏一条、指错一端。而「这条 Key 谁生产」在声明里本来就唯一：一个 Key 至多一个来源（否则 `ErrDuplicateSource`，见 [`graph.go`](../../core/flow/graph.go)）。既然唯一，边就是**派生视图**，不该是输入。`Topology().Edges` 因此是算出来的，不是存下来的。
 
 **代价**：不支持「同一对节点多条边、分别表达」这类图论玩法，也不支持同名 Key 多来源。要那种表达力，Edge 就得变成一等资产——那正是本仓刻意不要的复杂度。
 
@@ -33,7 +33,7 @@ Pulse 的产品方向是**数据驱动、可观测、可组合的 Go workflow-en
 
 **为什么**：把两者混起来，下游就会在「输入还没来」时以为自己该跳过了；而「谁在等谁」也就答不出来（看板会把「还没轮到」与「等名额」画成同一个样子）。
 
-**住哪**：`slot`（[`slot.go`](../../slot.go)）；`Get` 阻塞到到达、`TryGet` 非阻塞看一眼、`WaitAll` 报「谁没到」。零值与「没有」是**两件事**：要区分就写 `skipped`（显式的第三个状态），别拿零值当缺失。
+**住哪**：`slot`（[`slot.go`](../../core/flow/slot.go)）；`Get` 阻塞到到达、`TryGet` 非阻塞看一眼、`WaitAll` 报「谁没到」。零值与「没有」是**两件事**：要区分就写 `skipped`（显式的第三个状态），别拿零值当缺失。
 
 ### A3 缺失 / 跳过是正常语义，不升格为失败
 
@@ -63,13 +63,13 @@ Pulse 的产品方向是**数据驱动、可观测、可组合的 Go workflow-en
 
 **为什么**：两套口径就会漂——看板说 A、日志说 B，谁都对。而观测一旦能改语义，它就不再是观测，是隐式控制流。
 
-**住哪**：`runNode` 的几发回调（[`execution_run.go`](../../execution_run.go)）；`Record` + `Attrs` 与 `<component>.<field>` 键约定（[`observe/`](../../observe/)）；`MultiObserver` 的扇出隔离。
+**住哪**：`runNode` 的几发回调（[`execution_run.go`](../../core/flow/execution_run.go)）；`Record` + `Attrs` 与 `<component>.<field>` 键约定（[`observe/`](../../observe/)）；`MultiObserver` 的扇出隔离。
 
 **代价**：想加一个「引擎认识的业务字段」无处可写——只能进 `Attrs`，且键名归定义它的包所有。
 
 ### A6 引擎无第三方依赖，能力分层
 
-**一句话**　`pulse` 依赖标准库和同模块的 `core/errors`。`observe` 和 `yaml` 经根包接入，分别提供观测与声明式装图。
+**一句话**　根包 `pulse` 通过 `core/flow` 和 `core/errors` 提供公开入口。`core/flow` 依赖标准库和 `core/errors`。`observe` 和 `yaml` 经根包接入，分别提供观测与声明式装图。
 
 **为什么**：引擎是别人系统里的地基，不能把依赖树带进宿主的供应链；而观测 / 装配是可以选装的能力。
 

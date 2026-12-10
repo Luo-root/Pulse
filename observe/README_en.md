@@ -323,5 +323,5 @@ go test -run '^Example_hostRenderer$' ./observe
 - [Graph observation guide](https://luo-root.github.io/pulse/en/guide/observability)
 - [`ObserveConfig`](config.go), [`Record / Attrs / Sink`](record.go), [event adapter](graph_record.go)
 - [LineSink and encoding primitives](linelog.go), [SlogSink / MemorySink](sink.go), [AsyncSink](async.go)
-- [Execution snapshots](../snapshot.go), [Observer and Site](../observer.go)
+- [Execution snapshots](../core/flow/snapshot.go), [Observer and Site](../core/flow/observer.go)
 - The observation sections in the [design document](../docs/design/pulse.md)
