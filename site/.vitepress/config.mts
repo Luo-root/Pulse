@@ -37,6 +37,7 @@ function sidebar(prefix: string, en: boolean) {
     ]) },
     { text: labels[3], collapsed: true, items: pages([
       ['包总览', 'Package overview', 'packages/'],
+      ['core/errors', 'core/errors', 'packages/core/errors/'],
       ['observe', 'observe', 'packages/observe/'],
       ['yaml', 'yaml', 'packages/yaml/'],
     ]) },
@@ -67,7 +68,7 @@ function locale(en: boolean) {
       docFooter: { prev: en ? 'Previous' : '上一篇', next: en ? 'Next' : '下一篇' },
       editLink: {
         pattern: ({ filePath }: { filePath: string }) => {
-          const generated = filePath.match(/^(en\/)?packages\/(observe|yaml)\/index\.md$/)
+          const generated = filePath.match(/^(en\/)?packages\/(core\/errors|observe|yaml)\/index\.md$/)
           const source = generated
             ? `${generated[2]}/${generated[1] ? 'README_en.md' : 'README.md'}`
             : `site/${filePath}`

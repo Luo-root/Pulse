@@ -131,7 +131,7 @@ func main() {
 | 包 | 职责 | 依赖 |
 | --- | --- | --- |
 | `github.com/Luo-root/pulse` | 定义、执行、数据流、子图、检查点桥与状态视图 | Go 标准库、同模块的 `core/errors` |
-| `github.com/Luo-root/pulse/core/errors` | 错误哨兵、结构化错误与错误链判据 | Go 标准库 |
+| [github.com/Luo-root/pulse/core/errors](core/errors/README.md) | 错误哨兵、结构化错误与错误链判据 | Go 标准库 |
 | [`pulse/observe`](observe/README.md) | 将引擎事件转换为结构化记录，接入日志与自定义出口 | `pulse` |
 | [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | `pulse`、`yaml.v3` |
 
