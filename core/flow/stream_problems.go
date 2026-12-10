@@ -161,15 +161,7 @@ func (t *streamTree) collectLocked(g *Graph, at string, chain mountChain, pool *
 		def.requires = append([]keyRef(nil), n.requires...)
 		def.provides = append([]keyRef(nil), n.provides...)
 		def.binds = append([]SubBind(nil), n.binds...)
-		sn := &streamNode{index: len(t.nodes), def: &def, at: joinPath(at, n.id), site: s, sender: nodeStreamSender(&def)}
-		s.nodes = append(s.nodes, sn)
-		t.nodes = append(t.nodes, sn)
-		for _, ref := range def.requires {
-			t.key(s, ref)
-		}
-		for _, ref := range def.provides {
-			t.key(s, ref).writer = sn
-		}
+		t.addNode(s, &def, nodeStreamSender(&def))
 	}
 	// 只取节点声明和这一处实际绑定涉及的键。未使用端口不参与等待，
 	// 不应让不断增长的可选端口表放大每次 Topology 的流检查。
@@ -198,6 +190,18 @@ func (t *streamTree) collectLocked(g *Graph, at string, chain mountChain, pool *
 		child.mu.Unlock()
 	}
 	return s
+}
+
+func (t *streamTree) addNode(s *streamSite, def *Node, sender bool) {
+	n := &streamNode{index: len(t.nodes), def: def, at: joinPath(s.at, def.id), site: s, sender: sender}
+	s.nodes = append(s.nodes, n)
+	t.nodes = append(t.nodes, n)
+	for _, ref := range def.requires {
+		t.key(s, ref)
+	}
+	for _, ref := range def.provides {
+		t.key(s, ref).writer = n
+	}
 }
 
 func (t *streamTree) collectMountKeys(s *streamSite, mount *streamNode) {

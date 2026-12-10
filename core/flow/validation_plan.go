@@ -247,15 +247,7 @@ func (t *streamTree) collectValidation(d *validationDefinition, at string, pool 
 	t.sites = append(t.sites, s)
 	for i := range d.nodes {
 		dn := &d.nodes[i]
-		n := &streamNode{index: len(t.nodes), def: &dn.def, at: joinPath(at, dn.def.id), site: s, sender: dn.sender}
-		s.nodes = append(s.nodes, n)
-		t.nodes = append(t.nodes, n)
-		for _, ref := range n.def.requires {
-			t.key(s, ref)
-		}
-		for _, ref := range n.def.provides {
-			t.key(s, ref).writer = n
-		}
+		t.addNode(s, &dn.def, dn.sender)
 	}
 	t.collectMountKeys(s, mount)
 	for i, n := range s.nodes {
