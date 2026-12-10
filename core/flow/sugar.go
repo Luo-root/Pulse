@@ -150,11 +150,7 @@ func Join[T, O any](g *Graph, id, description string, ins []Key[T], out Key[O],
 		return fmt.Errorf("pulse: Join %q: nil fn", id)
 	}
 	ins = append([]Key[T](nil), ins...)
-	requires := make([]keyRef, len(ins))
-	for i, k := range ins {
-		requires[i] = k.asRef()
-	}
-	err := g.Add(NewNode(id, description, requires, Provides(out), func(rc *RunCtx) error {
+	err := g.Add(NewNode(id, description, Requires(ins...), Provides(out), func(rc *RunCtx) error {
 		b, err := collectBatch(rc, ins)
 		if err != nil {
 			return err

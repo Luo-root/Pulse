@@ -215,7 +215,7 @@ jobs:
     timeout-minutes: 15
     env:
       GOWORK: "off"
-      DURABLE_SHA: b928c7293194b6b091b15d2ef77c8b4257d9f96f # pulse-durable #159 merge
+      DURABLE_SHA: 12e37e1e443a55c13e63a0a67df74a34364fc62f # pulse-durable #164 合并提交
     defaults:
       run:
         shell: pwsh
@@ -266,7 +266,30 @@ jobs:
           "GOWORK=$env:GOWORK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Test Durable recovery contracts
         working-directory: paired-durable
-        run: go test -mod=readonly -race -count=1 -timeout=300s -run '^Test(LiveSubRecoveryAcrossProcessExit|FailedStreamRecoveryAcrossProcessExit)$' ./integration
+        env:
+          PULSE_TEST_TARGETED_OPEN: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $nestedTest = 'TestNestedRestoredCancellationAcrossProcesses'
+          $selectedTests = @(
+            'TestLiveSubRecoveryAcrossProcessExit'
+            'TestFailedStreamRecoveryAcrossProcessExit'
+            'TestRetryObservationAcrossProcessExit'
+            $nestedTest
+          )
+          $testPattern = '^(' + ($selectedTests -join '|') + ')$'
+          $passedTests = @()
+          go test -mod=readonly -race -count=1 -timeout=300s -json -run $testPattern ./integration | ForEach-Object {
+            $testEvent = ConvertFrom-Json -InputObject $_
+            if ($testEvent.Output) { Write-Host -NoNewline $testEvent.Output }
+            if ($testEvent.Action -eq 'pass' -and $testEvent.Test) {
+              $passedTests += $testEvent.Test
+            }
+          }
+          $requiredTests = $selectedTests + "$nestedTest/cancel-child-before-write"
+          $missingTests = $requiredTests | Where-Object { $_ -cnotin $passedTests }
+          if ($missingTests) { throw "Durable tests did not pass: $($missingTests -join ', ')" }
       - name: Test SQLite recovery contract
         working-directory: paired-durable/sqlitestore
         run: go test -mod=readonly -race -count=1 -timeout=180s -run '^TestSQLiteRuntimeRecovery$' .

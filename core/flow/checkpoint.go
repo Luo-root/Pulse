@@ -164,32 +164,8 @@ func (g *Graph) CheckpointPorts() []CheckpointPort {
 	if g == nil {
 		return nil
 	}
-	return g.checkpointPortsAt("", make(map[*Graph]struct{}), nil)
-}
-
-// 所有层追加到同一份结果；祖先集合随递归栈进出，同一子图在其他挂载位置仍完整展开。
-func (g *Graph) checkpointPortsAt(path string, ancestors map[*Graph]struct{}, out []CheckpointPort) []CheckpointPort {
-	if _, cycle := ancestors[g]; cycle {
-		return out
-	}
-	ancestors[g] = struct{}{}
-	defer delete(ancestors, g)
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for _, k := range g.inPortOrder {
-		_, alsoOutput := g.outPorts[k.name]
-		out = append(out, CheckpointPort{Graph: g.id, Path: path, Key: checkpointKey(k), Input: true, Output: alsoOutput})
-	}
-	for _, k := range g.outPortOrder {
-		if _, alsoInput := g.inPorts[k.name]; !alsoInput {
-			out = append(out, CheckpointPort{Graph: g.id, Path: path, Key: checkpointKey(k), Output: true})
-		}
-	}
-	for _, n := range g.nodes {
-		if n.child != nil {
-			out = n.child.checkpointPortsAt(joinPath(path, n.id), ancestors, out)
-		}
-	}
+	var out []CheckpointPort
+	g.collectCheckpointDeclarations("", make(map[*Graph]struct{}), &out, nil)
 	return out
 }
 
@@ -199,24 +175,39 @@ func (g *Graph) CheckpointNodes() []CheckpointNode {
 	if g == nil {
 		return nil
 	}
-	return g.checkpointNodesAt("", make(map[*Graph]struct{}), nil)
+	var out []CheckpointNode
+	g.collectCheckpointDeclarations("", make(map[*Graph]struct{}), nil, &out)
+	return out
 }
 
-func (g *Graph) checkpointNodesAt(path string, ancestors map[*Graph]struct{}, out []CheckpointNode) []CheckpointNode {
+// 各入口只收集自己请求的声明。祖先随递归栈进出，同一子图在其他挂载位置仍完整展开。
+func (g *Graph) collectCheckpointDeclarations(path string, ancestors map[*Graph]struct{}, ports *[]CheckpointPort, nodes *[]CheckpointNode) {
 	if _, cycle := ancestors[g]; cycle {
-		return out // 未验证的非法组合环不递归；Validate 提供正式诊断。
+		return // 未验证的非法组合环不递归；Validate 提供正式诊断。
 	}
 	ancestors[g] = struct{}{}
 	defer delete(ancestors, g)
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for _, n := range g.nodes {
-		out = append(out, checkpointNode(g.id, path, n))
-		if n.child != nil {
-			out = n.child.checkpointNodesAt(joinPath(path, n.id), ancestors, out)
+	if ports != nil {
+		for _, k := range g.inPortOrder {
+			_, alsoOutput := g.outPorts[k.name]
+			*ports = append(*ports, CheckpointPort{Graph: g.id, Path: path, Key: checkpointKey(k), Input: true, Output: alsoOutput})
+		}
+		for _, k := range g.outPortOrder {
+			if _, alsoInput := g.inPorts[k.name]; !alsoInput {
+				*ports = append(*ports, CheckpointPort{Graph: g.id, Path: path, Key: checkpointKey(k), Output: true})
+			}
 		}
 	}
-	return out
+	for _, n := range g.nodes {
+		if nodes != nil {
+			*nodes = append(*nodes, checkpointNode(g.id, path, n))
+		}
+		if n.child != nil {
+			n.child.collectCheckpointDeclarations(joinPath(path, n.id), ancestors, ports, nodes)
+		}
+	}
 }
 
 func checkpointNode(graph, path string, n *Node) CheckpointNode {
