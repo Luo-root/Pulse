@@ -2,13 +2,19 @@ package pulse_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Luo-root/pulse"
 	coreerrors "github.com/Luo-root/pulse/core/errors"
 	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/observe"
+	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
 func TestFlowFacadeComposesGraph(t *testing.T) {
@@ -128,6 +134,136 @@ func TestFlowFacadeComposesManagedStream(t *testing.T) {
 		t.Fatalf("Receive after Ack = %v, want io.EOF", err)
 	}
 	managedPublicOK(t, execution.Wait())
+}
+
+func TestFlowFacadeComposesAdapters(t *testing.T) {
+	const document = `
+version: 1
+seeds:
+  - key: {name: input, type: int}
+    from: {kind: literal, value: 40}
+graphs:
+  child:
+    nodes:
+      - id: work
+        uses: increment
+        requires: [{name: argument, type: int}]
+        provides: [{name: computed, type: int}]
+nodes:
+  - id: mount
+    graph: child
+    in: {argument: input}
+    out: {computed: output}
+`
+	input := pulse.NewKey[int]("input")
+	argument := flow.NewKey[int]("argument")
+	computed := pulse.NewKey[int]("computed")
+	output := flow.NewKey[int]("output")
+	registry := flow.NewRegistry()
+	managedPublicOK(t, flow.RegisterKey(registry, input))
+	managedPublicOK(t, pulse.RegisterKey(registry, argument))
+	managedPublicOK(t, flow.RegisterKey(registry, computed))
+	managedPublicOK(t, pulse.RegisterKey(registry, output))
+	var runs atomic.Int32
+	var increment pulse.RunFunc = func(rc *flow.RunCtx) error {
+		runs.Add(1)
+		value, err := pulse.Get(rc, argument)
+		if err != nil {
+			return err
+		}
+		return flow.Set(rc, computed, value+2)
+	}
+	managedPublicOK(t, registry.Register("increment", increment))
+
+	sink := &observe.MemorySink{}
+	observer, err := observe.NewRecordObserver(observe.ObserveConfig{Sink: sink})
+	managedPublicOK(t, err)
+	var mounts []string
+	opts := pulseyaml.LoadOptions{
+		GraphID: "adapter",
+		Graph: []flow.Option{pulse.WithObserver(observer), func(g *flow.Graph) {
+			managedPublicOK(t, g.DeclareOutput(pulse.NewPort(output)))
+		}},
+		ObserverFor: func(path string) flow.Observer {
+			mounts = append(mounts, path)
+			return observer
+		},
+	}
+	analyzed, err := pulseyaml.Analyze([]byte(document), opts)
+	managedPublicOK(t, err)
+	if len(mounts) != 0 || sink.Len() != 0 || runs.Load() != 0 {
+		t.Fatalf("Analyze caused side effects: observers=%v records=%d runs=%d", mounts, sink.Len(), runs.Load())
+	}
+	var graph *flow.Graph
+	graph, plan, err := pulseyaml.Load([]byte(document), registry, opts)
+	managedPublicOK(t, err)
+	if loaded := graph.Topology(); !reflect.DeepEqual(analyzed, loaded) || len(analyzed.Problems) != 0 {
+		t.Fatalf("Analyze topology = %+v, Load topology = %+v", analyzed, loaded)
+	}
+	if !reflect.DeepEqual(mounts, []string{"mount"}) || sink.Len() != 0 || runs.Load() != 0 {
+		t.Fatalf("Load side effects: observers=%v records=%d runs=%d", mounts, sink.Len(), runs.Load())
+	}
+
+	// 把子图自产的 computed 再接成输入，两个入口都应返回同一来源冲突。
+	conflict := strings.Replace(document, "in: {argument: input}", "in: {argument: input, computed: input}", 1)
+	badTopology, analyzeErr := pulseyaml.Analyze([]byte(conflict), opts)
+	badGraph, badPlan, loadErr := pulseyaml.Load([]byte(conflict), registry, opts)
+	for _, result := range []struct {
+		entry string
+		err   error
+	}{{"Analyze", analyzeErr}, {"Load", loadErr}} {
+		if !errors.Is(result.err, pulse.ErrDuplicateSource) || !errors.Is(result.err, coreerrors.ErrDuplicateSource) {
+			t.Errorf("%s conflict = %v, want ErrDuplicateSource through both imports", result.entry, result.err)
+		}
+	}
+	if badTopology != nil || badGraph != nil || badPlan != nil || len(mounts) != 1 || sink.Len() != 0 || runs.Load() != 0 {
+		t.Fatal("rejected assembly returned partial results or invoked observers or nodes")
+	}
+
+	in, err := plan.Inputs(nil)
+	managedPublicOK(t, err)
+	execution, err := graph.NewExecution(managedPublicContext(t), in)
+	managedPublicOK(t, err)
+	defer execution.Cancel()
+	managedPublicOK(t, execution.Start())
+	managedPublicOK(t, execution.Wait())
+	value, state, err := pulse.ReadOutput(execution, output)
+	managedPublicOK(t, err)
+	if value != 42 || state != flow.SlotStateReady || runs.Load() != 1 {
+		t.Fatalf("ReadOutput = (%d, %s), runs = %d; want (42, ready), 1 run", value, state, runs.Load())
+	}
+
+	nodes := execution.Snapshot().Nodes
+	if len(nodes) != 1 || nodes[0].Child == nil {
+		t.Fatalf("root nodes = %+v, want mount with its child execution", nodes)
+	}
+	child := nodes[0].Child.Site()
+	if child.Execution == execution.ID() || child.Path != "mount" || child.Graph != "adapter/mount" {
+		t.Fatalf("unexpected child execution site: %+v", child)
+	}
+	records := sink.Snapshot()
+	wantEvents := []string{observe.EventGraphStarted, observe.EventNodeWaitFinished, observe.EventNodeRunFinished, observe.EventGraphFinished}
+	for _, site := range []flow.Site{execution.Site(), child} {
+		var events []string
+		for _, record := range records {
+			id, _ := observe.Get[string](record.Attrs, flow.AttrExecution)
+			if id != site.Execution {
+				continue
+			}
+			graphID, _ := observe.Get[string](record.Attrs, pulse.AttrGraph)
+			path, hasPath := observe.Get[string](record.Attrs, flow.AttrPath)
+			if graphID != site.Graph || path != site.Path || hasPath != (site.Path != "") || record.Err != nil {
+				t.Fatalf("unexpected observer record for %v: %+v", site, record)
+			}
+			events = append(events, record.Event)
+		}
+		if !reflect.DeepEqual(events, wantEvents) {
+			t.Fatalf("events for %v = %v, want %v", site, events, wantEvents)
+		}
+	}
+	if len(records) != 2*len(wantEvents) {
+		t.Fatalf("record count = %d, want %d", len(records), 2*len(wantEvents))
+	}
 }
 
 func TestFlowFacadeStopUsesCanonicalSentinel(t *testing.T) {
