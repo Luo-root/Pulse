@@ -2,6 +2,7 @@ package pulse
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -208,7 +209,7 @@ type Topology struct {
 	// 节点之间谁先谁后**（这里给的是「剥叶」的自然顺序，同一张图每次一样，
 	// 但别把它当业务语义）。有环时它只含剥得掉的那批，环写进 `Problems`。
 	Order []string
-	// Problems 是**静态可判定**的毛病，一次给全（`Validate` 只报第一条）。
+	// Problems 是拓扑视图中的静态问题。校验报告及条件性告警由 [Graph.Validate] 提供。
 	// 顺序固定：来源 → 出口 → 依赖环 → 流式。空 = 没毛病。
 	//
 	// 依赖环那一类：**每个环分量（强连通分量）一条**具体见证，不是「每条简单环一条」
@@ -249,7 +250,11 @@ func (g *Graph) Topology() *Topology {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	chain, capacity := mountChain{g}, g.declaredCapacity()
-	streams := g.problemsTopologyStreamsLocked("", chain, capacity)
+	var streams map[string][]error
+	// 成功封口的普通图已有无流通过标记。
+	if g.validation == nil || g.validation.definition != nil {
+		streams = g.problemsTopologyStreamsLocked("", chain, capacity)
+	}
 	return g.topologyAtLocked("", chain, capacity, streams)
 }
 
@@ -271,55 +276,29 @@ func (g *Graph) topologyAt(at string, chain mountChain, capacity int, streams ma
 // streams 是本次根检查的诊断，保留挂载点 FixSkip / 别名 / 额度池的上下文；
 // 子层不能再把已经确定的输入当成未知。定义字段仍逐层加锁采样。
 func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, streams map[string][]error) *Topology {
-	d := g.depGraphLocked()
-	inDeg := make([]int, len(g.nodes))
-	outDeg := make([]int, len(g.nodes))
-	for ci := range g.nodes {
-		inDeg[ci] = len(d.in[ci])
-		for _, e := range d.in[ci] {
-			outDeg[e.from]++
+	useLocalDAG := g.useLocalDAGLocked(at, streams)
+	template := g.topologyTemplate
+	if template == nil {
+		template = g.buildTopologyLocked(g.sealed || useLocalDAG)
+		if g.sealed {
+			g.topologyTemplate = template
 		}
 	}
-
-	t := &Topology{
-		Graph: GraphShape{
-			ID: g.id, Description: g.desc, Path: at,
-			InPorts: g.keyShapes(g.inPortOrder, true), OutPorts: g.keyShapes(g.outPortOrder, false),
-		},
-		Nodes: make([]NodeShape, 0, len(g.nodes)),
-		Edges: make([]EdgeShape, 0),
-		Order: d.order(g.nodes),
+	t := template.local
+	if g.sealed {
+		t = template.cloneLocal()
 	}
+	t.Graph.Path = at
+	if useLocalDAG {
+		t.Problems = append(t.Problems, template.cycles...)
+	}
+	t.Problems = append(t.Problems, streams[at]...)
 	for i, n := range g.nodes {
-		ns := NodeShape{
-			ID:          n.id,
-			Description: n.desc,
-			Requires:    g.keyShapes(n.requires, true),
-			Provides:    g.keyShapes(n.provides, false),
-			InDegree:    inDeg[i],
-			OutDegree:   outDeg[i],
-		}
-		if n.child != nil {
-			ns.Binds = bindShapes(n.binds)
-			// 递归展开静态子树：路径按**挂载位置**推下去（`outer/inner`），子图那份
-			// 定义自己的字段一个字都不改——路径是这次视图里现推的，从不上定义。
-			// 环那一处**就地收住**（`Sub` 之后没有了）：展开不完，报由 Problems 出。
-			if !chain.has(n.child) {
-				ns.Sub = n.child.topologyAt(joinPath(at, n.id), chain.push(n.child), n.child.effectiveCapacity(capacity), streams)
-			}
-		}
-		t.Nodes = append(t.Nodes, ns)
-	}
-	for ci := range g.nodes {
-		for _, e := range d.in[ci] {
-			t.Edges = append(t.Edges, EdgeShape{
-				From: g.nodes[e.from].id,
-				To:   g.nodes[ci].id,
-				Keys: append([]string(nil), e.keys...),
-			})
+		// 每个挂载点单独展开，路径与流诊断取自本次查询。
+		if n.child != nil && !chain.has(n.child) {
+			t.Nodes[i].Sub = n.child.topologyAt(joinPath(at, n.id), chain.push(n.child), n.child.effectiveCapacity(capacity), streams)
 		}
 	}
-	t.Problems = g.problemsLocalWithStreamsAtLocked(at, streams)
 	for i, n := range g.nodes {
 		if n.child == nil {
 			continue
@@ -343,6 +322,68 @@ func (g *Graph) topologyAtLocked(at string, chain mountChain, capacity int, stre
 				n.child.id, here, err))
 		}
 	}
+	return &t
+}
+
+// topologyTemplate 只存一层定义的形状和静态诊断。挂载路径、子视图及流诊断按查询组装。
+// cycles 独立保存，因为是否采用本层普通 DAG 判据取决于整树的流模型。
+type topologyTemplate struct {
+	local  Topology
+	cycles []error
+}
+
+func (g *Graph) buildTopologyLocked(checkCycles bool) *topologyTemplate {
+	d := g.depGraphLocked()
+	edges := 0
+	for _, in := range d.in {
+		edges += len(in)
+	}
+	result := &topologyTemplate{local: Topology{
+		Graph: GraphShape{
+			ID: g.id, Description: g.desc,
+			InPorts: g.keyShapes(g.inPortOrder, true), OutPorts: g.keyShapes(g.outPortOrder, false),
+		},
+		Nodes:    make([]NodeShape, len(g.nodes)),
+		Edges:    make([]EdgeShape, 0, edges),
+		Order:    d.order(g.nodes),
+		Problems: g.problemsSourcesAndOutputsLocked(),
+	}}
+	if checkCycles {
+		result.cycles = g.cycleProblemsLocked(d)
+	}
+	t := &result.local
+	for i, n := range g.nodes {
+		t.Nodes[i] = NodeShape{
+			ID: n.id, Description: n.desc,
+			Requires: g.keyShapes(n.requires, true), Provides: g.keyShapes(n.provides, false),
+			InDegree: len(d.in[i]), OutDegree: len(d.out[i]),
+			Binds: bindShapes(n.binds),
+		}
+		for _, e := range d.in[i] {
+			// 推导图只供本次构造，键切片随边移交给视图模板。
+			t.Edges = append(t.Edges, EdgeShape{From: g.nodes[e.from].id, To: n.id, Keys: e.keys})
+		}
+	}
+	return result
+}
+
+func (p *topologyTemplate) cloneLocal() Topology {
+	t := p.local
+	t.Graph.InPorts = slices.Clone(t.Graph.InPorts)
+	t.Graph.OutPorts = slices.Clone(t.Graph.OutPorts)
+	t.Order = slices.Clone(t.Order)
+	t.Nodes = slices.Clone(t.Nodes)
+	for i := range t.Nodes {
+		n := &t.Nodes[i]
+		n.Requires = slices.Clone(n.Requires)
+		n.Provides = slices.Clone(n.Provides)
+		n.Binds = slices.Clone(n.Binds)
+	}
+	t.Edges = slices.Clone(t.Edges)
+	for i := range t.Edges {
+		t.Edges[i].Keys = slices.Clone(t.Edges[i].Keys)
+	}
+	t.Problems = slices.Clone(t.Problems)
 	return t
 }
 

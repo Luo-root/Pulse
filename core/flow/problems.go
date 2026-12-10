@@ -75,30 +75,30 @@ func (g *Graph) problemsWithStreamsAtLocked(at string, chain mountChain, capacit
 
 // problemsLocalWithStreamsAtLocked 只判当前层，子视图由调用方聚合。调用方持 g.mu。
 func (g *Graph) problemsLocalWithStreamsAtLocked(at string, streams map[string][]error) []error {
-	var out []error
-	out = append(out, g.problemsSourcesLocked()...)
-	out = append(out, g.problemsOutputsLocked()...)
+	out := g.problemsSourcesAndOutputsLocked()
+	if g.useLocalDAGLocked(at, streams) {
+		out = append(out, g.problemsCycleLocked()...)
+	}
+	return append(out, streams[at]...)
+}
+
+func (g *Graph) problemsSourcesAndOutputsLocked() []error {
+	return append(g.problemsSourcesLocked(), g.problemsOutputsLocked()...)
+}
+
+func (g *Graph) useLocalDAGLocked(at string, streams map[string][]error) bool {
 	// 结构组合已在事件图中展开。把 Sub 的全部父 Requires 压成一个原子
 	// 节点，会误拒实时流反馈，或把可选且无人读取的 In 变成整个 child 的门。
 	// 只有本层已纳入事件模型才替代原 DAG；其它层的检查结果不能证明本层无环。
 	// 没有挂载的简单图保留原 DAG 判据、顺序与报文。
-	expanded := false
 	if _, checked := streams[at]; checked {
 		for _, n := range g.nodes {
 			if n.child != nil {
-				expanded = true
-				break
+				return false
 			}
 		}
 	}
-	if !expanded {
-		out = append(out, g.problemsCycleLocked()...)
-	}
-	out = append(out, streams[at]...)
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return true
 }
 
 // problemsSubAtLocked 按**引用点**报静态子树里的毛病，一处挂载一条。
@@ -228,7 +228,14 @@ func (g *Graph) problemsCycleLocked() []error {
 	if len(g.nodes) < 2 {
 		return nil // 自环在 Add 就被拒，单节点图不可能有环
 	}
-	d := g.depGraphLocked()
+	return g.cycleProblemsLocked(g.depGraphLocked())
+}
+
+// cycleProblemsLocked 也接受拓扑视图已推导的依赖边。调用方持 g.mu。
+func (g *Graph) cycleProblemsLocked(d depGraph) []error {
+	if len(g.nodes) < 2 {
+		return nil
+	}
 	var out []error
 	for _, comp := range d.cyclicSCCs() {
 		if err := g.sccWitness(d, comp); err != nil {

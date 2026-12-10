@@ -15,12 +15,14 @@ type streamTree struct {
 	keys   []*streamKey
 	pools  []*streamPool
 	groups []*streamGroup
+	skip   *streamSkipIndex // 冻结根复用的传播索引。开放定义按本次快照构建。
 
 	includeUnbound bool // 仅 Topology 的根级补充检查展开漏绑子树，既有绑定仍沿真实挂载解释。
 	unbound        bool // 正常检查是否因绑定失败跳过了子树。
 }
 
 type streamSite struct {
+	index      int
 	at         string
 	graphID    string
 	pool       *streamPool
@@ -33,36 +35,34 @@ type streamSite struct {
 }
 
 type streamNode struct {
-	def         *Node // 开放检查的局部副本，或封口后共享的纯声明。
-	at          string
-	site        *streamSite
-	child       *streamSite
-	sender      bool // 每个节点只扫描一次 Provides，别名输出复用这个声明事实。
-	bodySkipped bool // 普通节点的全输入确定 skip；结构 Sub 始终可进入
+	index  int
+	def    *Node // 开放检查的局部副本，或封口后共享的纯声明。
+	at     string
+	site   *streamSite
+	child  *streamSite
+	sender bool // 每个节点只扫描一次 Provides，别名输出复用这个声明事实。
 }
 
 type streamKey struct {
-	ref     keyRef
-	site    *streamSite
-	writer  *streamNode
-	parent  *streamKey // channel 别名的并查集；普通值不合并到达事件
-	group   *streamGroup
-	skipped bool // 确定的到达状态；没有事实的入口仍是未知，不能当作 skip
+	index     int
+	ref       keyRef
+	site      *streamSite
+	writer    *streamNode
+	parent    *streamKey // channel 别名的并查集；普通值不合并到达事件
+	group     *streamGroup
+	fixedSkip bool // 本挂载点的 FixSkip，供每次校验独立推导到达状态。
 }
 
 type streamPool struct {
 	capacity int
-	live     []*streamNode
+	live     []*streamNode // 声明中可能持额的节点，求值时排除被跳过的 body。
 }
 
 type streamGroup struct {
-	key      *streamKey
-	source   *streamKey // Produce / Tee 的真实 channel 来源；每条出口独立
-	readers  []*streamNode
-	known    bool
-	host     bool
-	outlet   bool     // 定义检查允许受管根出口稍后登记宿主；不算真实读者，Start 仍严查。
-	hostKeys []string // 同一实际流上的根出口名，按名字排序；两个别名订阅也算两个读者
+	key     *streamKey
+	source  *streamKey    // Produce / Tee 的真实 channel 来源；每条出口独立
+	readers []*streamNode // 按声明顺序登记的可能读者。
+	known   bool
 }
 
 // problemsStreamLocked 展开整个检查范围，再把诊断放回最小共同图层，保持
@@ -103,31 +103,28 @@ func (g *Graph) problemsStreamModelLocked(at string, chain mountChain, capacity 
 		facts = known[0]
 	}
 	root := t.collectLocked(g, at, chain, pool, nil, facts.hasAspects)
-	var hostOutlets []*streamKey
+	var hostOutlets []keyRef
 	if len(known) == 0 {
 		// 定义尚无这轮宿主的注册事实，只接受声明出口的连接可能。
 		// 不把它算成一次订阅；Start 总会以本轮 known 重新严格核查。
 		for _, ref := range g.outPortOrder {
 			if isManagedStreamType(ref.typ) {
-				hostOutlets = append(hostOutlets, t.key(root, ref))
+				t.key(root, ref)
+				hostOutlets = append(hostOutlets, ref)
 			}
 		}
 	}
-	t.propagateSkips(facts.skipped)
 	t.connectAliases()
-	for _, outlet := range hostOutlets {
-		outlet.group.outlet = true
-	}
-	t.collectHostReaders(facts.hostReads)
 	t.collectReaders()
+	evaluation, _ := t.evaluateSkips(facts.hasAspects, facts.skipped)
 	// 键存在表示这一处挂载已纳入事件模型；没有诊断也登记，不能与未检查的子树混淆。
 	out := make(map[string][]error, len(t.sites))
 	for _, site := range t.sites {
 		out[site.at] = nil
 	}
-	t.problemsSlots(out)
-	t.problemsReaders(out)
-	t.problemsLifecycle(out, facts.checkpoint, warnings)
+	evaluation.problemsSlots(out, capacity)
+	evaluation.problemsReaders(out, t.outletAliases(hostOutlets, facts.hostReads), len(known) == 0, facts.hostReads)
+	evaluation.problemsLifecycle(out, facts.checkpoint, warnings)
 	return out, t.unbound
 }
 
@@ -156,7 +153,7 @@ func (g *Graph) needsWaitTreeLocked() bool {
 // 调用方持 g.mu。Node 在入图后不可改；仍复制切片，后续推导只读这份副本。
 // checkBinds 自己取子锁，必须在 collect 的子锁之外调用；组合环先挡住重入。
 func (t *streamTree) collectLocked(g *Graph, at string, chain mountChain, pool *streamPool, mount *streamNode, hasAspects bool) *streamSite {
-	s := &streamSite{at: at, graphID: g.id, pool: pool, mount: mount, keys: make(map[string]*streamKey),
+	s := &streamSite{index: len(t.sites), at: at, graphID: g.id, pool: pool, mount: mount, keys: make(map[string]*streamKey),
 		hasAspects: hasAspects, ownAspects: len(g.aspects) != 0, aspectsCut: g.aspectsCut}
 	t.sites = append(t.sites, s)
 	for _, n := range g.nodes {
@@ -164,7 +161,7 @@ func (t *streamTree) collectLocked(g *Graph, at string, chain mountChain, pool *
 		def.requires = append([]keyRef(nil), n.requires...)
 		def.provides = append([]keyRef(nil), n.provides...)
 		def.binds = append([]SubBind(nil), n.binds...)
-		sn := &streamNode{def: &def, at: joinPath(at, n.id), site: s, sender: nodeStreamSender(&def)}
+		sn := &streamNode{index: len(t.nodes), def: &def, at: joinPath(at, n.id), site: s, sender: nodeStreamSender(&def)}
 		s.nodes = append(s.nodes, sn)
 		t.nodes = append(t.nodes, sn)
 		for _, ref := range def.requires {
@@ -210,7 +207,7 @@ func (t *streamTree) collectMountKeys(s *streamSite, mount *streamNode) {
 	for _, b := range mount.def.binds {
 		if b.fix != nil {
 			for _, ref := range b.fixKeys() {
-				t.key(s, ref).skipped = b.fix.in.entries[ref.name].skip
+				t.key(s, ref).fixedSkip = b.fix.in.entries[ref.name].skip
 			}
 		} else {
 			t.key(s, b.child)
@@ -222,7 +219,7 @@ func (t *streamTree) key(s *streamSite, ref keyRef) *streamKey {
 	if k := s.keys[ref.name]; k != nil {
 		return k
 	}
-	k := &streamKey{ref: ref, site: s}
+	k := &streamKey{index: len(t.keys), ref: ref, site: s}
 	k.parent = k
 	s.keys[ref.name] = k
 	t.keys = append(t.keys, k)
@@ -278,23 +275,34 @@ func (t *streamTree) connectAliases() {
 	}
 }
 
-// 宿主注册在 Start 前完成；沿真实别名组计数，不能把两个根出口当作两份广播。
-func (t *streamTree) collectHostReaders(reads map[string]bool) {
-	names := make([]string, 0, len(reads))
+// 按实际别名组收集声明出口或本次宿主注册名，组内按名字排序。
+// 开放 Start 只使用本轮注册名。封口模型一次收下所有可注册的出口。
+func (t *streamTree) outletAliases(outlets []keyRef, reads map[string]bool) map[*streamGroup][]string {
+	if len(outlets) == 0 && len(reads) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(outlets)+len(reads))
+	for _, ref := range outlets {
+		names = append(names, ref.name)
+	}
 	for name, registered := range reads {
 		if registered {
 			names = append(names, name)
 		}
 	}
 	sort.Strings(names)
+	aliases := make(map[*streamGroup][]string)
 	for _, name := range names {
 		k := t.sites[0].keys[name]
 		if k == nil || !isManagedStreamType(k.ref.typ) || k.group == nil {
 			continue // 公开注册入口已核方向和类型；这里不推测未声明的宿主消费。
 		}
-		k.group.host = true
-		k.group.hostKeys = append(k.group.hostKeys, name)
+		list := aliases[k.group]
+		if len(list) == 0 || list[len(list)-1] != name {
+			aliases[k.group] = append(list, name)
+		}
 	}
+	return aliases
 }
 
 func streamSender(n *streamNode) bool { return n.sender }
@@ -326,7 +334,7 @@ func (t *streamTree) collectReaders() {
 		}
 	}
 	for _, n := range t.nodes {
-		if n.def.sub || n.bodySkipped {
+		if n.def.sub {
 			continue
 		}
 		live := n.def.streamKind != ""
@@ -350,63 +358,75 @@ func (t *streamTree) collectReaders() {
 
 // 仍保守地为同一池里的全部流参与者留名额，避免逐个抢额造成互相阻塞。
 // 一名节点读几个别名也只计一次；不同池彼此独立，Sub 代理完全不占额。
-func (t *streamTree) problemsSlots(out map[string][]error, rootCapacity ...int) {
-	for i, p := range t.pools {
+func (e streamEvaluation) problemsSlots(out map[string][]error, rootCapacity int) {
+	for i, p := range e.tree.pools {
 		capacity := p.capacity
-		if i == 0 && len(rootCapacity) != 0 {
-			capacity = rootCapacity[0] // 池身份不变，只替换本轮根池的有效容量。
+		if i == 0 {
+			capacity = rootCapacity // 池身份不变，只替换本轮根池的有效容量。
 		}
 		if capacity <= 0 || capacity >= len(p.live) {
 			continue
 		}
-		ids, at := streamNodeNames(p.live)
+		live := e.activeNodes(p.live)
+		if capacity >= len(live) {
+			continue
+		}
+		ids, at := streamNodeNames(live)
 		out[at] = append(out[at], fmt.Errorf("pulse: stream needs %d slots at the same time, but WithMaxRunning(%d): %s",
-			len(p.live), capacity, strings.Join(ids, ", ")))
+			len(live), capacity, strings.Join(ids, ", ")))
 	}
 }
 
-func (t *streamTree) problemsReaders(out map[string][]error) {
-	for _, gr := range t.groups {
-		t.problemsReader(out, gr)
+func (e streamEvaluation) problemsReaders(out map[string][]error, aliases map[*streamGroup][]string, definition bool, reads map[string]bool) {
+	for _, gr := range e.tree.groups {
+		var hosts []string
+		names := aliases[gr]
+		for _, name := range names {
+			if reads[name] {
+				hosts = append(hosts, name)
+			}
+		}
+		e.problemsReader(out, gr, definition && len(names) != 0, hosts)
 	}
 }
 
-// 单组判据也供冻结模型使用；调用方给本轮宿主事实的私有浅副本。
-func (t *streamTree) problemsReader(out map[string][]error, gr *streamGroup) {
+func (e streamEvaluation) problemsReader(out map[string][]error, gr *streamGroup, outlet bool, hosts []string) {
 	if !gr.known {
 		return
 	}
-	if gr.host && len(gr.readers)+len(gr.hostKeys) > 1 {
-		ids := make([]string, 0, len(gr.readers)+len(gr.hostKeys))
-		for _, name := range gr.hostKeys {
+	readers := e.readers(gr)
+	if len(hosts) != 0 && len(readers)+len(hosts) > 1 {
+		ids := make([]string, 0, len(readers)+len(hosts))
+		for _, name := range hosts {
 			ids = append(ids, fmt.Sprintf("host output %q", name))
 		}
-		for _, n := range gr.readers {
+		for _, n := range readers {
 			ids = append(ids, fmt.Sprintf("node %q", n.at))
 		}
-		out[t.sites[0].at] = append(out[t.sites[0].at], fmt.Errorf("pulse: stream output %q is read by %d readers (%s), "+
+		at := e.tree.sites[0].at
+		out[at] = append(out[at], fmt.Errorf("pulse: stream output %q is read by %d readers (%s), "+
 			"so its values would be split between them: a host subscription and graph readers, or two subscribed outlet aliases, "+
 			"must use separate Tee outputs", gr.key.ref.name, len(ids), strings.Join(ids, ", ")))
 		return
 	}
 	// 业务体被输入门跳过时，门外切面仍可发布流；只有输出确定
 	// skipped（没有端点）才不需要读者，复用 propagateSkips 的事实。
-	if gr.source != nil && gr.source.skipped {
+	if gr.source != nil && e.keySkipped(gr.source) {
 		return
 	}
-	if len(gr.readers) == 0 && !gr.host && !gr.outlet && gr.source != nil {
+	if len(readers) == 0 && len(hosts) == 0 && !outlet && gr.source != nil {
 		n := gr.source.writer
 		out[n.site.at] = append(out[n.site.at], fmt.Errorf("pulse: node %q provides %q but nothing consumes it: "+
 			"a stream output nobody reads blocks the sender forever", n.at, gr.source.ref.name))
 		return
 	}
-	if len(gr.readers) > 1 && !streamSameFanOut(gr.readers) {
-		ids, at := streamNodeNames(gr.readers)
+	if len(readers) > 1 && !streamSameFanOut(readers) {
+		ids, at := streamNodeNames(readers)
 		at = streamCommonPath(at, gr.key.site.at)
 		out[at] = append(out[at], fmt.Errorf("pulse: stream output %q is read by %d nodes (%s), "+
 			"so its values would be split between them: one stream output feeds one downstream — "+
 			"add a Tee output per downstream to broadcast, or make it one FanOut to compete",
-			gr.key.ref.name, len(gr.readers), strings.Join(ids, ", ")))
+			gr.key.ref.name, len(readers), strings.Join(ids, ", ")))
 	}
 }
 
@@ -464,33 +484,34 @@ type streamSkipWork struct {
 type streamSkipBind struct {
 	mount *streamNode
 	to    *streamKey
+	out   bool
 }
 
-// propagateSkips 区分「body 不进入」与「输出一定 skip」：门在全部输入
-// skipped 时不调用 body，但门外切面仍可能先写 Provides 或短路返回。
-// 所以只有无有效切面的跳过节点才推导输出 skip；有切面的输出仍是未知。
-// In / Out 转送到达状态，不把不同挂载点的事实存回共享定义。
-func (t *streamTree) propagateSkips(rootSkipped map[string]bool) streamSkipWork {
+type streamSkipIndex struct {
+	readers [][]*streamNode
+	binds   [][]streamSkipBind
+	fixed   []*streamKey
+}
+
+func (t *streamTree) indexSkips() (*streamSkipIndex, streamSkipWork) {
+	index := &streamSkipIndex{
+		readers: make([][]*streamNode, len(t.keys)),
+		binds:   make([][]streamSkipBind, len(t.keys)),
+	}
 	var work streamSkipWork
-	for name, skipped := range rootSkipped {
-		work.inputs++
-		if k := t.sites[0].keys[name]; skipped && k != nil && k.writer == nil {
-			k.skipped = true
+	for _, k := range t.keys {
+		work.keys++
+		if k.fixedSkip {
+			index.fixed = append(index.fixed, k)
 		}
 	}
-	// 只作单调的声明事实传播，不执行节点，也不安排运行顺序。反向索引只建
-	// 一次；新增 skip 只通知直接依赖者，避免倒序声明的长链反复全图扫描。
-	readers := make(map[*streamKey][]*streamNode)
-	binds := make(map[*streamKey][]streamSkipBind)
-	remaining := make(map[*streamNode]int, len(t.nodes))
 	for _, n := range t.nodes {
 		work.nodes++
-		remaining[n] = len(n.def.requires)
 		for _, ref := range n.def.requires {
 			work.requires++
 			if !n.def.sub {
 				k := n.site.keys[ref.name]
-				readers[k] = append(readers[k], n)
+				index.readers[k.index] = append(index.readers[k.index], n)
 			}
 		}
 		if n.child == nil {
@@ -499,72 +520,126 @@ func (t *streamTree) propagateSkips(rootSkipped map[string]bool) streamSkipWork 
 		for _, b := range n.def.binds {
 			work.binds++
 			if b.fix != nil {
-				continue // collectLocked 已收下固定输入的 skip 标记
+				continue // 固定输入已登记在 index.fixed。
 			}
 			from, to := n.site.keys[b.parent.name], n.child.keys[b.child.name]
+			if from == nil || to == nil {
+				continue // 缺少端点的绑定由子图诊断处理，无法传播 skip。
+			}
 			if !b.in {
-				if n.site.hasAspects || len(n.def.aspects) != 0 {
-					continue // 挂载步骤的切面也可能抢先写父侧 Provides
-				}
 				from, to = to, from
 			}
-			binds[from] = append(binds[from], streamSkipBind{mount: n, to: to})
+			index.binds[from.index] = append(index.binds[from.index], streamSkipBind{mount: n, to: to, out: !b.in})
 		}
 	}
-	var keys []*streamKey
-	for _, k := range t.keys {
-		work.keys++
-		if k.skipped {
-			keys = append(keys, k)
+	return index, work
+}
+
+// streamEvaluation 为本轮保留到达状态。反向索引、读组和池成员属于挂载声明。
+type streamEvaluation struct {
+	tree      *streamTree
+	skipped   []bool
+	bodySkips []bool
+}
+
+func (e streamEvaluation) keySkipped(k *streamKey) bool {
+	return len(e.skipped) != 0 && e.skipped[k.index]
+}
+
+func (e streamEvaluation) bodySkipped(n *streamNode) bool {
+	return len(e.bodySkips) != 0 && e.bodySkips[n.index]
+}
+
+func (e streamEvaluation) activeNodes(nodes []*streamNode) []*streamNode {
+	if len(e.bodySkips) == 0 {
+		return nodes
+	}
+	count := 0
+	for _, n := range nodes {
+		if !e.bodySkipped(n) {
+			count++
 		}
 	}
+	if count == 0 || count == len(nodes) {
+		return nodes[:count]
+	}
+	active := make([]*streamNode, 0, count)
+	for _, n := range nodes {
+		if !e.bodySkipped(n) {
+			active = append(active, n)
+		}
+	}
+	return active
+}
+
+func (e streamEvaluation) readers(group *streamGroup) []*streamNode {
+	return e.activeNodes(group.readers)
+}
+
+// evaluateSkips 在全部输入跳过时禁用节点 body。门外切面仍可写输出，
+// 因此只有无有效切面的跳过节点才推导输出 skip。新增事实只通知直接依赖者。
+func (t *streamTree) evaluateSkips(rootAspects bool, rootSkipped map[string]bool) (streamEvaluation, streamSkipWork) {
+	e := streamEvaluation{tree: t}
+	var work streamSkipWork
+	index := t.skip
+	if index == nil {
+		index, work = t.indexSkips()
+	}
+	if len(index.fixed) == 0 && len(rootSkipped) == 0 {
+		return e, work
+	}
+	e.skipped = make([]bool, len(t.keys))
+	keys := make([]*streamKey, 0, len(t.keys))
 	markKey := func(k *streamKey) {
-		if streamMarkSkipped(k) {
+		if !e.skipped[k.index] {
+			e.skipped[k.index] = true
 			keys = append(keys, k)
 		}
 	}
-	var bodies []*streamNode
-	markBody := func(n *streamNode) {
-		if !n.bodySkipped {
-			n.bodySkipped = true
-			bodies = append(bodies, n)
+	for _, k := range index.fixed {
+		markKey(k)
+	}
+	for name, skipped := range rootSkipped {
+		work.inputs++
+		if k := t.sites[0].keys[name]; skipped && k != nil && k.writer == nil {
+			markKey(k)
 		}
 	}
-	for keyAt, bodyAt := 0, 0; keyAt < len(keys); keyAt++ {
+	if len(keys) == 0 {
+		return e, work
+	}
+	e.bodySkips = make([]bool, len(t.nodes))
+	arrived := make([]int, len(t.nodes))
+	hasAspects := make([]bool, len(t.sites))
+	hasAspects[0] = rootAspects
+	for _, s := range t.sites[1:] {
+		hasAspects[s.index] = s.ownAspects || (!s.aspectsCut && hasAspects[s.mount.site.index])
+	}
+	for keyAt := 0; keyAt < len(keys); keyAt++ {
 		k := keys[keyAt]
 		work.keys++
-		for _, n := range readers[k] {
+		for _, n := range index.readers[k.index] {
 			work.requires++
-			remaining[n]--
-			if remaining[n] == 0 {
-				markBody(n)
+			arrived[n.index]++
+			if arrived[n.index] != len(n.def.requires) {
+				continue
 			}
-		}
-		// Sub 不设整体输入门；只传播真实普通节点按自己 Requires 得到的 skip。
-		for ; bodyAt < len(bodies); bodyAt++ {
-			n := bodies[bodyAt]
+			e.bodySkips[n.index] = true
 			work.nodes++
-			if remaining[n] == 0 && len(n.def.requires) != 0 && !n.site.hasAspects && len(n.def.aspects) == 0 {
+			if !hasAspects[n.site.index] && len(n.def.aspects) == 0 {
 				for _, ref := range n.def.provides {
 					work.provides++
 					markKey(n.site.keys[ref.name])
 				}
 			}
 		}
-		for _, b := range binds[k] {
+		for _, b := range index.binds[k.index] {
 			work.binds++
-			if !b.mount.bodySkipped {
-				markKey(b.to)
+			if b.out && (hasAspects[b.mount.site.index] || len(b.mount.def.aspects) != 0) {
+				continue // 挂载步骤的切面也可能抢先写父侧 Provides。
 			}
+			markKey(b.to)
 		}
 	}
-	return work
-}
-
-func streamMarkSkipped(k *streamKey) bool {
-	if k.skipped {
-		return false
-	}
-	k.skipped = true
-	return true
+	return e, work
 }

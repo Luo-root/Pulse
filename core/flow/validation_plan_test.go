@@ -412,28 +412,22 @@ func validationPlanReference(g *Graph, capacity int, known streamKnownInputs, de
 	pool := &streamPool{capacity: capacity}
 	tree.pools = append(tree.pools, pool)
 	root := tree.collectLocked(g, "", mountChain{g}, pool, nil, known.hasAspects)
+	var outlets []keyRef
 	if definition {
 		for _, ref := range g.outPortOrder {
 			if isManagedStreamType(ref.typ) {
 				tree.key(root, ref)
+				outlets = append(outlets, ref)
 			}
 		}
 	}
-	tree.propagateSkips(known.skipped)
 	tree.connectAliases()
-	if definition {
-		for _, ref := range g.outPortOrder {
-			if isManagedStreamType(ref.typ) {
-				root.keys[ref.name].group.outlet = true
-			}
-		}
-	}
-	tree.collectHostReaders(known.hostReads)
 	tree.collectReaders()
+	evaluation, _ := tree.evaluateSkips(known.hasAspects, known.skipped)
 	streams := make(map[string][]error)
-	tree.problemsSlots(streams)
-	tree.problemsReaders(streams)
-	tree.problemsLifecycle(streams, known.checkpoint, nil)
+	evaluation.problemsSlots(streams, capacity)
+	evaluation.problemsReaders(streams, tree.outletAliases(outlets, known.hostReads), definition, known.hostReads)
+	evaluation.problemsLifecycle(streams, known.checkpoint, nil)
 	if problems := g.problemsWithStreamsAtLocked("", mountChain{g}, capacity, streams); len(problems) != 0 {
 		return problems[0]
 	}
@@ -540,12 +534,18 @@ func TestValidationPlanSharedModesConcurrentAndDisposable(t *testing.T) {
 	f := g.validation.modes[0]
 	left, right := f.tree.sites[1], f.tree.sites[2]
 	if left == right || left.nodes[0] == right.nodes[0] || left.keys["stream"] == right.keys["stream"] ||
-		left.nodes[0].def != right.nodes[0].def || left.keys["trigger"].skipped || right.keys["trigger"].skipped {
+		left.nodes[0].def != right.nodes[0].def || f.keySkipped(left.keys["trigger"]) || f.keySkipped(right.keys["trigger"]) {
 		t.Fatal("shared declarations conflated mount identities or retained disposable skip facts")
+	}
+	for _, mode := range g.validation.modes {
+		if mode == nil || mode.tree != g.validation.template {
+			t.Fatal("the four evaluated modes must share one frozen stream template")
+		}
 	}
 }
 
-func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
+func validationPlanStreamBenchmarkGraph(b *testing.B, nested bool) *Graph {
+	b.Helper()
 	root, err := New("stream-root", "")
 	if err != nil {
 		b.Fatal(err)
@@ -569,6 +569,19 @@ func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+	if nested {
+		middle, err := New("stream-middle", "")
+		if err != nil {
+			b.Fatal(err)
+		}
+		if err := middle.DeclareInput(NewPort(trigger)); err != nil {
+			b.Fatal(err)
+		}
+		if err := Sub(middle, "nested", "", []SubBind{In(trigger, trigger)}, child); err != nil {
+			b.Fatal(err)
+		}
+		child = middle
+	}
 	for _, mount := range []string{"left", "right"} {
 		if err := Sub(root, mount, "", []SubBind{In(trigger, trigger)}, child); err != nil {
 			b.Fatal(err)
@@ -577,6 +590,11 @@ func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
 	if err := root.Validate().Err(); err != nil {
 		b.Fatal(err)
 	}
+	return root
+}
+
+func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
+	root := validationPlanStreamBenchmarkGraph(b, false)
 	b.Run("first-mode", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -587,6 +605,16 @@ func BenchmarkValidationPlanStreamEvaluation(b *testing.B) {
 		}
 	})
 	b.Run("dynamic-skip", func(b *testing.B) {
+		known := streamKnownInputs{skipped: map[string]bool{"trigger": true}}
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := root.validation.check(0, known, false); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("nested-dynamic-skip", func(b *testing.B) {
+		root := validationPlanStreamBenchmarkGraph(b, true)
 		known := streamKnownInputs{skipped: map[string]bool{"trigger": true}}
 		b.ReportAllocs()
 		for b.Loop() {

@@ -289,12 +289,12 @@ func TestManagedFailedReceiveRestoresQuota(t *testing.T) {
 				defer readerRC.lease.release()
 				witness := &managedResumeWitness{Context: readerRC.ctx, waiting: make(chan struct{}), resuming: make(chan struct{})}
 				readerRC.ctx = witness
-				var changes []<-chan struct{}
+				var changed <-chan struct{}
 				if tee {
-					changes = []<-chan struct{}{make(chan struct{})} // 分支仍健康，只有输入失败。
+					changed = make(chan struct{}) // 分支仍健康，只有输入失败。
 				}
 				result := make(chan error, 1)
-				go func() { _, err := stream.receive(readerRC, changes); result <- err }()
+				go func() { _, err := stream.receive(readerRC, changed); result <- err }()
 				select {
 				case <-witness.waiting:
 				case <-writerRC.Context().Done():

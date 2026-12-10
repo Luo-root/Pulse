@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"runtime"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	coreerrors "github.com/Luo-root/pulse/core/errors"
@@ -178,7 +180,7 @@ func TestTeeStopBranchFailureIsNotNormalStop(t *testing.T) {
 	managedTestOK(t, stream.Stop(readerRC))
 	cause := errors.New("branch writer failed after Stop")
 	writer.state.recordFailure(cause)
-	if _, err := streamWriterChanges([]*StreamWriter[int]{writer}); !errors.Is(err, cause) {
+	if _, err := teeActiveOutputs([]*StreamWriter[int]{writer}, nil); !errors.Is(err, cause) {
 		t.Fatalf("stopped branch failure became normal stop: %v", err)
 	}
 	if err := writerRC.finishStreams(nil); !errors.Is(err, cause) {
@@ -203,7 +205,7 @@ func TestTeeReceiveCompletionSurvivesCancelWhileResumingQuota(t *testing.T) {
 	}
 	outcome := make(chan result, 1)
 	go func() {
-		delivery, err := stream.receive(readerRC, []<-chan struct{}{changed})
+		delivery, err := stream.receive(readerRC, changed)
 		outcome <- result{delivery, err}
 	}()
 	select {
@@ -256,6 +258,227 @@ func teeStopWait(rc *RunCtx, signal <-chan struct{}) error {
 			return ctx.Err()
 		}
 	})
+}
+
+type teeBlockedReceive struct {
+	input   Stream[int]
+	writer  *StreamWriter[int]
+	reader  *RunCtx
+	outputs []*StreamWriter[int]
+	waiting <-chan struct{}
+	changed <-chan struct{}
+	result  chan error
+	cancel  context.CancelFunc
+}
+
+func newTeeBlockedReceive(t testing.TB, fanout int) teeBlockedReceive {
+	t.Helper()
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	g, err := New("tee-blocked", "")
+	must(err)
+	in := NewKey[Stream[int]]("input")
+	outs := make([]Key[Stream[int]], fanout)
+	for i := range outs {
+		outs[i] = NewKey[Stream[int]](fmt.Sprintf("output-%d", i))
+	}
+	source := NewNode("source", "", nil, Provides(in), nil)
+	tee := NewNode("tee", "", Requires(in), Provides(outs...), nil)
+	must(g.Add(source))
+	must(g.Add(tee))
+	ctx, cancel := context.WithCancel(t.Context())
+	e, err := g.NewExecution(ctx, Inputs{})
+	must(err)
+	writerRC := newRunCtx(e, source, e.Context())
+	readerRC := newRunCtx(e, tee, e.Context())
+	writer, err := OpenStream(writerRC, in)
+	must(err)
+	outputs := make([]*StreamWriter[int], fanout)
+	for i, out := range outs {
+		outputs[i], err = OpenStream(readerRC, out)
+		must(err)
+	}
+	input, err := Get(readerRC, in)
+	must(err)
+	witness := &managedWaitWitness{Context: readerRC.ctx, entered: make(chan struct{})}
+	readerRC.ctx = witness
+	return teeBlockedReceive{
+		input: input, writer: writer, reader: readerRC, outputs: outputs,
+		waiting: witness.entered, result: make(chan error, 1), cancel: cancel,
+	}
+}
+
+func (w teeBlockedReceive) receive() {
+	active, err := teeActiveOutputs(w.outputs, w.changed)
+	if err == nil && active == 0 {
+		err = errors.New("benchmark Tee has no active outputs")
+	}
+	if err == nil {
+		var delivery Delivery[int]
+		delivery, err = w.input.receive(w.reader, w.changed)
+		if err == nil {
+			if delivery.Value != 42 {
+				err = fmt.Errorf("Receive = %d, want 42", delivery.Value)
+			} else {
+				err = delivery.Ack()
+			}
+		}
+	}
+	w.result <- err
+}
+
+var errTeeBlockedProducer = errors.New("producer failed during blocked Tee Receive")
+var errTeeBlockedOutput = errors.New("branch failed during blocked Tee Receive")
+
+type teeReceiveWakeup struct {
+	name string
+	wake func(teeBlockedReceive) error
+	want error
+}
+
+func teeReceiveWakeups() []teeReceiveWakeup {
+	return []teeReceiveWakeup{
+		{"message", func(w teeBlockedReceive) error { return w.writer.Send(42) }, nil},
+		{"cancel", func(w teeBlockedReceive) error { w.reader.Cancel(); return nil }, context.Canceled},
+		{"stop", func(w teeBlockedReceive) error { return w.input.Stop(w.writer.rc) }, io.EOF},
+		{"output-stop", func(w teeBlockedReceive) error {
+			last := w.outputs[len(w.outputs)-1]
+			return (Stream[int]{state: last.state}).Stop(last.rc)
+		}, errStreamReceiveInterrupted},
+		{"output-failure", func(w teeBlockedReceive) error {
+			w.outputs[len(w.outputs)-1].state.finish(errTeeBlockedOutput)
+			return nil
+		}, errStreamReceiveInterrupted},
+		{"producer-failure", func(w teeBlockedReceive) error { w.writer.state.finish(errTeeBlockedProducer); return nil }, errTeeBlockedProducer},
+	}
+}
+
+func TestTeeBlockedReceiveWakeups(t *testing.T) {
+	for _, fanout := range []int{2, 8, 32, 33} {
+		for _, wakeup := range teeReceiveWakeups() {
+			t.Run(fmt.Sprintf("%d/%s", fanout, wakeup.name), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					w := newTeeBlockedReceive(t, fanout)
+					defer w.cancel()
+					w.changed = teeOutputChanges(w.outputs)
+					go w.receive()
+					synctest.Wait()
+					select {
+					case <-w.waiting:
+					default:
+						t.Fatal("Receive did not reach its blocking select")
+					}
+					select {
+					case err := <-w.result:
+						t.Fatalf("Receive returned before wakeup: %v", err)
+					default:
+					}
+					managedTestOK(t, wakeup.wake(w))
+					if got := <-w.result; got != wakeup.want {
+						t.Fatalf("Receive = %v, want %v", got, wakeup.want)
+					}
+					switch wakeup.name {
+					case "output-stop":
+						active, err := teeActiveOutputs(w.outputs, w.changed)
+						if active != fanout-1 || err != nil {
+							t.Fatalf("Tee branch scan = %d branches, %v", active, err)
+						}
+					case "output-failure":
+						if _, err := teeActiveOutputs(w.outputs, w.changed); err != errTeeBlockedOutput {
+							t.Fatalf("Tee branch scan = %v, want %v", err, errTeeBlockedOutput)
+						}
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestTeeOutputChangesCoalesceAcrossScans(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newTeeBlockedReceive(t, 4)
+		defer w.cancel()
+		stop := func(i int) {
+			output := w.outputs[i]
+			managedTestOK(t, (Stream[int]{state: output.state}).Stop(output.rc))
+		}
+
+		// 流从 OpenStream 返回时已经发布，下游可以在登记通知前 Stop。
+		stop(0)
+		w.changed = teeOutputChanges(w.outputs)
+		if active, err := teeActiveOutputs(w.outputs, w.changed); active != 3 || err != nil {
+			t.Fatalf("first scan = %d, %v, want 3, nil", active, err)
+		}
+
+		// 两个分支都在扫描与等待之间变化，共用一个待接收通知。
+		stop(1)
+		stop(2)
+		result := make(chan error, 1)
+		go func() { _, err := w.input.receive(w.reader, w.changed); result <- err }()
+		synctest.Wait()
+		select {
+		case got := <-result:
+			if got != errStreamReceiveInterrupted {
+				t.Fatalf("Receive = %v, want branch notification", got)
+			}
+		default:
+			t.Fatal("Receive did not wake for branch stops after scan")
+		}
+		if active, err := teeActiveOutputs(w.outputs, w.changed); active != 1 || err != nil {
+			t.Fatalf("second scan = %d, %v, want 1, nil", active, err)
+		}
+
+		stop(3)
+		if active, err := teeActiveOutputs(w.outputs, w.changed); active != 0 || err != nil {
+			t.Fatalf("third scan = %d, %v, want 0, nil", active, err)
+		}
+	})
+}
+
+func BenchmarkTeeBlockedReceive(b *testing.B) {
+	for _, fanout := range []int{2, 8, 32} {
+		for _, wakeup := range teeReceiveWakeups() {
+			b.Run(fmt.Sprintf("%d/%s", fanout, wakeup.name), func(b *testing.B) {
+				var wakeTime time.Duration
+				// 成批装配端点，计时仅覆盖分支采样、接收等待及唤醒，不混入建图成本。
+				batch := make([]teeBlockedReceive, 32)
+				n := 0
+				for b.Loop() {
+					if n%len(batch) == 0 {
+						b.StopTimer()
+						for i := range batch {
+							batch[i] = newTeeBlockedReceive(b, fanout)
+							batch[i].changed = teeOutputChanges(batch[i].outputs)
+						}
+						b.StartTimer()
+					}
+					w := batch[n%len(batch)]
+					go w.receive()
+					<-w.waiting
+					// Done 的求值见证空队列等待。让接收者继续到 select 再发送通知。
+					runtime.Gosched()
+					started := time.Now()
+					if err := wakeup.wake(w); err != nil {
+						b.Fatal(err)
+					}
+					if got := <-w.result; got != wakeup.want {
+						b.Fatalf("Receive = %v, want %v", got, wakeup.want)
+					}
+					wakeTime += time.Since(started)
+					w.cancel()
+					n++
+				}
+				for i := range batch {
+					batch[i].cancel()
+				}
+				b.ReportMetric(float64(wakeTime.Nanoseconds())/float64(b.N), "wake-ns/op")
+				b.ReportAllocs()
+			})
+		}
+	}
 }
 
 type teeReceiveWitness struct {

@@ -45,15 +45,32 @@ func (w *streamWaitGraph) sendWait(from, to int, reason string) {
 	w.sends = append(w.sends, streamWaitEdge{from: from, to: to, reason: reason})
 }
 
-func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
+func (evaluation streamEvaluation) problemsLifecycle(out map[string][]error, checkpoint bool, warnings *[]error) {
+	t := evaluation.tree
 	// 含 Sub 的层由这份展开图核真实依赖；普通简单图仍走既有 DAG 判据。
 	expanded := make(map[string]bool)
+	eventCount := 2*len(t.nodes) + len(t.sites) + len(t.keys)
 	for _, n := range t.nodes {
 		if n.child != nil {
 			expanded[n.site.at] = true
+			eventCount++
+		}
+		if streamSender(n) {
+			eventCount++
 		}
 	}
-	w := &streamWaitGraph{}
+	for _, group := range t.groups {
+		if group.known {
+			eventCount++
+		}
+	}
+	w := &streamWaitGraph{
+		dep: depGraph{
+			in:  make([][]depIn, 0, eventCount),
+			out: make([][]depOut, 0, eventCount),
+		},
+		events: make([]streamWaitEvent, 0, eventCount),
+	}
 	starts, finishes := make(map[*streamNode]int), make(map[*streamNode]int)
 	arrivals, completed := make(map[*streamKey]int), make(map[*streamSite]int)
 	closed, sent := make(map[*streamGroup]int), make(map[*streamNode]int)
@@ -91,7 +108,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 	}
 	for _, n := range t.nodes {
 		start, finish := starts[n], finishes[n]
-		if n.bodySkipped {
+		if evaluation.bodySkipped(n) {
 			// body 不进入，不发生同步 send / 等 close / child.Wait。门仍等
 			// 输入以 skip 到达；无切面时，未写输出随后由收尾标成 skipped。
 			for _, ref := range n.def.requires {
@@ -99,7 +116,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 			}
 			for _, ref := range n.def.provides {
 				k := n.site.keys[ref.name]
-				if k.skipped {
+				if evaluation.keySkipped(k) {
 					w.wait(arrivals[k], finish, "skipped node settles its unwritten output")
 				}
 			}
@@ -163,7 +180,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 			}
 			for _, ref := range n.def.requires {
 				key := n.site.keys[ref.name]
-				if closeEvent, ok := closed[key.group]; ok && !key.skipped {
+				if closeEvent, ok := closed[key.group]; ok && !evaluation.keySkipped(key) {
 					conditional = append(conditional, streamWaitEdge{from, closeEvent, "managed stream reader may wait for input EOF"})
 				}
 			}
@@ -182,7 +199,7 @@ func (t *streamTree) problemsLifecycle(out map[string][]error, checkpoint bool, 
 			closeEvent := closed[gr]
 			w.wait(finish, closeEvent, "stream sender closes its channels before finishing")
 			w.wait(closeEvent, sent[n], "stream channel closes after all synchronous sends complete")
-			readers := gr.readers
+			readers := evaluation.readers(gr)
 			if len(readers) > 1 && streamSameFanOut(readers) {
 				// 同组的 gate 与挂载位置相同；发送只需要这组开始竞争。
 				readers = readers[:1]

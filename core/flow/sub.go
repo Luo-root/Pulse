@@ -249,19 +249,14 @@ func checkBinds(child *Graph, id string, binds []SubBind) error {
 // 判据只读子图的定义（端口表 + 节点声明）与这一处的绑定，不看任何一次运行留下的痕迹；
 // 两个循环都按声明序 / 绑定序走，报文不会因 map 迭代顺序而变。
 func (g *Graph) checkInletsFedLocked(stepID string, fed map[string]struct{}, outs []keyRef) error {
-	for _, n := range g.nodes {
-		for _, k := range n.requires {
-			if _, isIn := g.inPorts[k.name]; !isIn {
-				continue // 不是声明过的进口：那是子图自己的来源问题，它的静态校验会报
-			}
-			if _, ok := fed[k.name]; ok {
-				continue
-			}
-			return fmt.Errorf("pulse: Sub %q: child inlet %s has no value for this mount: "+
-				"node %q inside the child requires it, and it is a declared input of graph %q - "+
-				"bind it with In, or give this mount site a value with Fix / FixSkip",
-				stepID, k, n.id, g.id)
+	for ref, nodeID := range g.requiredInputsLocked {
+		if _, ok := fed[ref.name]; ok {
+			continue
 		}
+		return fmt.Errorf("pulse: Sub %q: child inlet %s has no value for this mount: "+
+			"node %q inside the child requires it, and it is a declared input of graph %q - "+
+			"bind it with In, or give this mount site a value with Fix / FixSkip",
+			stepID, ref, nodeID, g.id)
 	}
 	for _, k := range outs {
 		if _, isIn := g.inPorts[k.name]; !isIn {

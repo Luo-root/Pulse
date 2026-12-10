@@ -611,6 +611,113 @@ func TestStartRejectsLateRequiredInput(t *testing.T) {
 	}
 }
 
+func TestExecutionRequiredInletOrderAcrossSeal(t *testing.T) {
+	ctx := context.Background()
+	a, z := NewKey[int]("a"), NewKey[int]("z")
+	g := mustNew(t, ctx, "ordered-inputs")
+	declareIn(t, g, NewPort(z), NewPort(a))
+	early, err := g.NewExecution(ctx, Inputs{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer early.Cancel()
+	mustAdd(t, g, NewNode("first", "", Requires(z, a), nil, nil))
+	mustAdd(t, g, NewNode("second", "", Requires(a), nil, nil))
+
+	_, openErr := g.NewExecution(ctx, Inputs{})
+	if openErr == nil || !strings.Contains(openErr.Error(), `input a:int has no value for this run: node "first"`) {
+		t.Fatalf("开放定义的首个缺失输入报错 = %v", openErr)
+	}
+	if err := g.Validate().Err(); err != nil {
+		t.Fatal(err)
+	}
+	_, sealedErr := g.NewExecution(ctx, Inputs{})
+	startErr := early.Start()
+	if sealedErr == nil || startErr == nil || sealedErr.Error() != openErr.Error() || startErr.Error() != openErr.Error() {
+		t.Fatalf("封口后的创建与启动报错 = %v / %v，期望 %v", sealedErr, startErr, openErr)
+	}
+}
+
+func benchmarkDefinitionChain(b *testing.B, count int) (*Graph, Inputs, Key[int]) {
+	b.Helper()
+	g, err := New("definition-chain", "")
+	if err != nil {
+		b.Fatal(err)
+	}
+	input := NewKey[int]("input")
+	if err := g.DeclareInput(NewPort(input)); err != nil {
+		b.Fatal(err)
+	}
+	previous := input
+	for i := range count {
+		in, out := previous, NewKey[int](fmt.Sprintf("step-%d", i))
+		n := NewNode(out.Name(), "", Requires(in), Provides(out), func(rc *RunCtx) error {
+			v, err := Get(rc, in)
+			if err != nil {
+				return err
+			}
+			return Set(rc, out, v+1)
+		})
+		if err := g.Add(n); err != nil {
+			b.Fatal(err)
+		}
+		previous = out
+	}
+	if err := g.DeclareOutput(NewPort(previous)); err != nil {
+		b.Fatal(err)
+	}
+	var inputs Inputs
+	if err := Seed(&inputs, input, 1); err != nil {
+		b.Fatal(err)
+	}
+	return g, inputs, previous
+}
+
+func BenchmarkExecutionDefinitionReuse(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		for _, sealed := range []bool{false, true} {
+			b.Run(fmt.Sprintf("NewExecution/N%d/sealed=%t", count, sealed), func(b *testing.B) {
+				g, in, _ := benchmarkDefinitionChain(b, count)
+				if sealed {
+					if err := g.Validate().Err(); err != nil {
+						b.Fatal(err)
+					}
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					e, err := g.NewExecution(b.Context(), in)
+					if err != nil {
+						b.Fatal(err)
+					}
+					e.Cancel()
+				}
+			})
+		}
+		b.Run(fmt.Sprintf("Run/N%d/sealed", count), func(b *testing.B) {
+			g, in, out := benchmarkDefinitionChain(b, count)
+			e, err := g.NewExecution(b.Context(), in)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if err := e.Start(); err != nil {
+				b.Fatal(err)
+			}
+			if err := e.Wait(); err != nil {
+				b.Fatal(err)
+			}
+			if v, state, err := ReadOutput(e, out); err != nil || state != SlotStateReady || v != count+1 {
+				b.Fatalf("结果 = %d, %s, %v", v, state, err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := g.Run(b.Context(), in); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 // TestWaitLatchesCancellation 钉住 #327：没有节点读到的真实取消也必须进入终态。
 // 变异对照：退回先 done 后 Err，空图与可选透传会从 canceled 变成 completed。
 func TestWaitLatchesCancellation(t *testing.T) {

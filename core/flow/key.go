@@ -93,6 +93,53 @@ func (r *keyRegistry) typeOf(name string) (reflect.Type, bool) {
 	return t, ok
 }
 
+type requiredInlet struct {
+	ref    keyRef
+	nodeID string
+}
+
+// requiredInputsLocked 按读取节点的声明顺序访问必须供给的进口。调用方持 g.mu。
+// 开放图读当前声明，封口后按需索引每个被读取的进口及其第一个读取节点。
+func (g *Graph) requiredInputsLocked(yield func(keyRef, string) bool) {
+	if len(g.inPorts) == 0 {
+		return
+	}
+	if !g.sealed {
+		g.scanRequiredInputsLocked(yield)
+		return
+	}
+	if g.requiredInlets == nil {
+		inlets := []requiredInlet{}
+		seen := make(map[string]struct{})
+		g.scanRequiredInputsLocked(func(ref keyRef, id string) bool {
+			if _, exists := seen[ref.name]; !exists {
+				seen[ref.name] = struct{}{}
+				inlets = append(inlets, requiredInlet{ref: ref, nodeID: id})
+			}
+			return true
+		})
+		g.requiredInlets = inlets
+	}
+	for _, inlet := range g.requiredInlets {
+		if !yield(inlet.ref, inlet.nodeID) {
+			return
+		}
+	}
+}
+
+// scanRequiredInputsLocked 只访问有读者的声明进口。未声明且没有来源的键由静态校验报告。
+func (g *Graph) scanRequiredInputsLocked(yield func(keyRef, string) bool) {
+	for _, n := range g.nodes {
+		for _, ref := range n.requires {
+			if _, declared := g.inPorts[ref.name]; declared && !g.producer[ref.name].present() {
+				if !yield(ref, n.id) {
+					return
+				}
+			}
+		}
+	}
+}
+
 // Port 是一条**端口声明**：这张图对外接受 / 产出的那条 Key。方向由声明它的方法决定
 // （`DeclareInput` 是入口、`DeclareOutput` 是出口），所以端口本身不记方向——同一条键
 // 可以既是入口又是出口（透传）。

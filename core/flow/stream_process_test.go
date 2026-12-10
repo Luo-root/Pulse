@@ -569,6 +569,111 @@ func TestMessageAcceptedCommitSurvivesSubsequentCancellation(t *testing.T) {
 	}
 }
 
+func TestMessageAndCheckpointFinishShareStreamLockOrder(t *testing.T) {
+	for _, finish := range []bool{false, true} {
+		name := "message-commit"
+		if finish {
+			name = "checkpoint-finish"
+		}
+		for _, canceled := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/canceled=%t", name, canceled), func(t *testing.T) {
+				checkMessageAndCheckpointStreamLockOrder(t, finish, canceled)
+			})
+		}
+	}
+}
+
+func checkMessageAndCheckpointStreamLockOrder(t *testing.T, finish, canceled bool) {
+	t.Helper()
+	f := newMessageTestFixture(t, 2)
+	delivery := f.delivery(t, 1)
+	firstOutput, lastOutput := streamLifecycle(f.writer.state), streamLifecycle(f.otherWriter.state)
+	first, last := f.output.state.streamLock(), f.other.state.streamLock()
+	firstSend := func() error { return f.writer.Send(2) }
+	lastSend := func() error { return f.otherWriter.Send("value") }
+	if reflect.ValueOf(first.state).Pointer() > reflect.ValueOf(last.state).Pointer() {
+		first, last = last, first
+		firstOutput, lastOutput = lastOutput, firstOutput
+		firstSend, lastSend = lastSend, firstSend
+	}
+	run := func() error {
+		if finish {
+			// 以逆序登记，且两条记录指向同一端点。
+			f.rc.streams.outputs = []streamLifecycle{lastOutput, firstOutput, lastOutput}
+			unlock, err := lockCheckpointStreamFinishes(f.rc)
+			if err == nil {
+				unlock()
+			}
+			return err
+		}
+		return HandleMessage(f.rc, delivery, func(*RunCtx, int) error {
+			if err := lastSend(); err != nil {
+				return err
+			}
+			if err := firstSend(); err != nil {
+				return err
+			}
+			return lastSend() // 两次发送共享同一端点，只追加到原批次。
+		})
+	}
+	messageTestOK(t, last.operation.lock(nil))
+	held := true
+	defer func() {
+		if held {
+			last.operation.unlock()
+		}
+	}()
+	ctx := f.rc.ctx
+	witness := &messageWaitWitness{Context: ctx, waiting: make(chan struct{})}
+	f.rc.ctx = witness
+	result := make(chan error, 1)
+	go func() { result <- run() }()
+	messageTestWait(t, ctx, witness.waiting)
+	if len(first.operation.gate) != 1 {
+		t.Error("the earlier operation gate was not held before waiting on the later one")
+	}
+	for _, state := range []*sync.Mutex{first.state, last.state} {
+		if state.TryLock() {
+			state.Unlock()
+		} else {
+			t.Error("state lock held during operation gate wait")
+		}
+	}
+	if canceled {
+		f.rc.Cancel()
+		select {
+		case err := <-result:
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("operation gate wait after cancellation = %v, want context.Canceled", err)
+			}
+		case <-f.sourceRC.Context().Done():
+			t.Fatal("operation gate wait did not return after cancellation")
+		}
+		if len(first.operation.gate) != 0 || len(last.operation.gate) != 1 {
+			t.Error("cancellation must release the acquired gate and leave the contended one owned")
+		}
+		messageTestNoCommit(t, f)
+		return
+	}
+	last.operation.unlock()
+	held = false
+	select {
+	case err := <-result:
+		messageTestOK(t, err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if len(first.operation.gate) != 0 || len(last.operation.gate) != 0 {
+		t.Error("completion did not release the operation gates")
+	}
+	if !finish {
+		out, other := f.output.Snapshot(), f.other.Snapshot()
+		if f.input.Snapshot().AckedThrough != 1 || out.LastSequence+other.LastSequence != 3 || out.LastSequence == 0 || other.LastSequence == 0 {
+			t.Error("message and both batches were not committed together")
+		}
+	}
+}
+
 // 只验证 Core 消息协议；真正的存储恢复/所有权检查由 Durable 联调验证。
 func messageTestCheckpoint(f *messageTestFixture, hooks *CheckpointStreamHooks) {
 	e := f.rc.exec
@@ -1177,5 +1282,124 @@ func TestLifecycleMessageCancellationDuringFailureConfirmation(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// 两种提交路径使用真实端点和交付。顺序送入一条消息并清空全部输出，
+// 保证计量包含提交与确认，同一轮的容量状态和消息数固定。
+func BenchmarkHandleMessageOutputs(b *testing.B) {
+	for _, checkpoint := range []bool{false, true} {
+		mode := "local"
+		if checkpoint {
+			mode = "checkpoint"
+		}
+		for _, count := range []int{1, 2, 4, 8} {
+			name := fmt.Sprintf("%s/%d", mode, count)
+			b.Run(name, func(b *testing.B) {
+				benchmarkHandleMessageOutputs(b, count, checkpoint)
+			})
+		}
+	}
+}
+
+func benchmarkHandleMessageOutputs(b *testing.B, count int, checkpoint bool) {
+	must := func(err error) {
+		if err != nil {
+			b.Fatal(err)
+		}
+	}
+	input := NewKey[Stream[int]]("input")
+	outputs := make([]Key[Stream[int]], count)
+	writers := make([]*StreamWriter[int], count)
+	streams := make([]Stream[int], count)
+	for i := range outputs {
+		outputs[i] = NewKey[Stream[int]](fmt.Sprintf("output-%d", i))
+	}
+	g, err := New("message-benchmark", "")
+	must(err)
+	sourceNode := NewNode("source", "", nil, Provides(input), nil)
+	handlerNode := NewNode("handler", "", Requires(input), Provides(outputs...), nil)
+	sinkNode := NewNode("sink", "", Requires(outputs...), nil, nil)
+	for _, n := range []*Node{sourceNode, handlerNode, sinkNode} {
+		must(g.Add(n))
+	}
+	ctx, cancel := context.WithTimeout(b.Context(), 30*time.Second)
+	defer cancel()
+	e, err := g.NewExecution(ctx, Inputs{})
+	must(err)
+	defer e.Cancel()
+	sourceRC, rc, sinkRC := newRunCtx(e, sourceNode, ctx), newRunCtx(e, handlerNode, ctx), newRunCtx(e, sinkNode, ctx)
+	defer sourceRC.Cancel()
+	defer rc.Cancel()
+	defer sinkRC.Cancel()
+	source, err := OpenStream(sourceRC, input)
+	must(err)
+	stream, err := Get(rc, input)
+	must(err)
+	for i, key := range outputs {
+		writers[i], err = OpenStream(rc, key)
+		must(err)
+		streams[i], err = Get(sinkRC, key)
+		must(err)
+	}
+	var committed int
+	if checkpoint {
+		// 已打开端点的测试记录配合内存钩子，执行可靠消息提交且排除存储耗时。
+		e.checkpoint = &checkpointConfig{
+			scope: "run", failure: &checkpointFailure{root: e}, hooks: CheckpointHooks{StreamHooks: &CheckpointStreamHooks{
+				Append: func(context.Context, CheckpointStreamAppend) error { return nil },
+				OpenMessage: func(context.Context, CheckpointMessageAttemptRequest) (CheckpointMessageAttempt, error) {
+					return CheckpointMessageAttempt{Attempt: CheckpointAttempt{Scope: "message", Index: 1}}, nil
+				},
+				Commit: func(_ context.Context, record CheckpointMessageCommit) error {
+					if len(record.Outputs) != 0 {
+						if len(record.Inputs) != 1 || len(record.Outputs) != count {
+							b.Fatalf("incomplete message transaction: %+v", record)
+						}
+						committed++
+					}
+					return nil
+				},
+			}},
+		}
+		rc.checkpointAttempt = CheckpointAttempt{Scope: "handler-attempt", Index: 1}
+		checkpointStreamFor := func(node, key string) *checkpointStream {
+			return &checkpointStream{exec: e, descriptor: CheckpointStreamDescriptor{
+				ID:      CheckpointStreamID{Scope: "run", NodeID: node, Key: key, Group: "default", Generation: 1},
+				Attempt: node + "-attempt", Element: reflect.TypeFor[int](), Capacity: 1,
+			}}
+		}
+		stream.state.checkpoint = checkpointStreamFor("source", input.Name())
+		for i, key := range outputs {
+			streams[i].state.checkpoint = checkpointStreamFor("handler", key.Name())
+		}
+	}
+	send := func(_ *RunCtx, value int) error {
+		for i := len(writers) - 1; i >= 0; i-- {
+			if err := writers[i].Send(value); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	b.ReportAllocs()
+	value := 0
+	for b.Loop() {
+		must(source.Send(value))
+		delivery, err := stream.Receive(rc)
+		must(err)
+		must(HandleMessage(rc, delivery, send))
+		for _, output := range streams {
+			delivery, err := output.Receive(sinkRC)
+			must(err)
+			if delivery.Value != value {
+				b.Fatalf("received %d, want %d", delivery.Value, value)
+			}
+			must(delivery.Ack())
+		}
+		value++
+	}
+	if checkpoint && committed != value {
+		b.Fatalf("committed %d transactions for %d messages", committed, value)
 	}
 }

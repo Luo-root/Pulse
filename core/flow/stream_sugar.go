@@ -26,10 +26,14 @@ func streamWriterStopped[T any](writer *StreamWriter[T]) bool {
 
 var errTeeOutputsStopped = errors.New("pulse: all TeeStream outputs stopped before message commit")
 
-// 同一眼取得活动分支和通知，Stop 发生在检查后也不会漏掉唤醒。
-// 已停止的分支不再加入等待；真实失败仍须传回，不能当作正常停止。
-func streamWriterChanges[T any](writers []*StreamWriter[T]) ([]<-chan struct{}, error) {
-	changes := make([]<-chan struct{}, 0, len(writers))
+// 扫描前消耗上一轮的通知。并发变化要么被本次扫描读到，要么留下通知唤醒接收者。
+// 已停止的分支仍要检查真实失败，活动分支数只用于判断 Tee 是否继续读取。
+func teeActiveOutputs[T any](writers []*StreamWriter[T], changed <-chan struct{}) (int, error) {
+	select {
+	case <-changed:
+	default:
+	}
+	active := 0
 	for _, writer := range writers {
 		state := writer.state
 		state.mu.Lock()
@@ -41,14 +45,26 @@ func streamWriterChanges[T any](writers []*StreamWriter[T]) ([]<-chan struct{}, 
 			cause = state.err
 		}
 		if !state.stopped {
-			changes = append(changes, state.changed)
+			active++
 		}
 		state.mu.Unlock()
 		if cause != nil {
-			return nil, cause
+			return 0, cause
 		}
 	}
-	return changes, nil
+	return active, nil
+}
+
+// 各写端向同一个单槽通道通知，不持有其他分支的状态锁。
+func teeOutputChanges[T any](writers []*StreamWriter[T]) <-chan struct{} {
+	changed := make(chan struct{}, 1)
+	for _, writer := range writers {
+		state := writer.state
+		state.mu.Lock()
+		state.teeChanged = changed
+		state.mu.Unlock()
+	}
+	return changed
 }
 
 // streamOpenOption 只传递打开端点的配置，不把节点切面或消息处理预算传给 OpenStream。
@@ -192,15 +208,16 @@ func TeeStream[T any](g *Graph, id, description string, in Key[Stream[T]], outs 
 				return err
 			}
 		}
+		changed := teeOutputChanges(writers)
 		for {
-			changes, err := streamWriterChanges(writers)
+			active, err := teeActiveOutputs(writers, changed)
 			if err != nil {
 				return err
 			}
-			if len(changes) == 0 {
+			if active == 0 {
 				return stream.Stop(rc)
 			}
-			delivery, err := stream.receive(rc, changes)
+			delivery, err := stream.receive(rc, changed)
 			if err == errStreamReceiveInterrupted {
 				continue
 			}

@@ -27,18 +27,19 @@ type validationNode struct {
 }
 
 // validationPlan 只在最终检查全部通过后安装。来源、端口、接线及普通 DAG
-// 已在同一装配边界内通过；各根共享声明，不常驻保留展开后的模板树。
+// 已在同一装配边界内通过。流图按根保留一份只读挂载模板，模式共享模板。
 // modes 的下标只有根有效切面 / checkpoint 两个布尔位，不按输入组合缓存。
-// plan 与 modes 的发布均由所属 Graph.mu 保护；求值不再锁任何子定义。
+// plan 的发布由所属 Graph.mu 保护。求值不再锁任何子定义。
 type validationPlan struct {
 	definition *validationDefinition
+	template   *streamTree
+	outlets    map[*streamGroup][]string
 	modes      [4]*validationFacts
 	pending    bool // 已封子图首次独立检查的候选；成功发布，否则解锁前撤下。
 }
 
 type validationFacts struct {
-	tree            *streamTree
-	outlets         map[*streamGroup][]string
+	streamEvaluation
 	lifecycle       map[string][]error
 	firstLifecycle  error
 	lifecycleErrors []error // 仅报告模式需要，且仅在释放普通 Sub 工作树时保留。
@@ -156,7 +157,7 @@ func (p *validationPlan) checkWithReport(capacity int, known streamKnownInputs, 
 	}
 	var facts *validationFacts
 	if len(known.skipped) != 0 {
-		// 根 skip 是任意输入组合：只在私有副本上求值，完成即丢弃。
+		// 各次根 skip 求值共享接线和读组，推导到达状态随本轮丢弃。
 		facts = p.evaluate(known, report != nil)
 	} else {
 		mode := 0
@@ -183,19 +184,8 @@ func (p *validationPlan) checkWithReport(capacity int, known streamKnownInputs, 
 	}
 	out := make(map[string][]error)
 	t := facts.tree
-	t.problemsSlots(out, capacity)
-	for _, group := range t.groups {
-		gr := *group // 本轮 host/outlet 事实不写回已发布的模型。
-		aliases := facts.outlets[group]
-		gr.outlet = definition && len(aliases) != 0
-		for _, name := range aliases {
-			if known.hostReads[name] {
-				gr.host = true
-				gr.hostKeys = append(gr.hostKeys, name)
-			}
-		}
-		t.problemsReader(out, &gr)
-	}
+	facts.problemsSlots(out, capacity)
+	facts.problemsReaders(out, p.outlets, definition, known.hostReads)
 	if len(out) == 0 {
 		if report != nil {
 			report.Errors = t.validationProblems(facts.lifecycle)
@@ -213,36 +203,38 @@ func (p *validationPlan) checkWithReport(capacity int, known streamKnownInputs, 
 }
 
 func (p *validationPlan) evaluate(known streamKnownInputs, withWarnings bool) *validationFacts {
-	t := &streamTree{}
-	pool := &streamPool{capacity: p.definition.capacity}
-	t.pools = append(t.pools, pool)
-	root := t.collectValidation(p.definition, "", pool, nil, known.hasAspects)
-	for _, ref := range p.definition.outlets {
-		t.key(root, ref)
+	t := p.template
+	if t == nil {
+		t = &streamTree{}
+		pool := &streamPool{capacity: p.definition.capacity}
+		t.pools = append(t.pools, pool)
+		root := t.collectValidation(p.definition, "", pool, nil, false)
+		for _, ref := range p.definition.outlets {
+			t.key(root, ref)
+		}
+		t.connectAliases()
+		t.collectReaders()
+		if len(t.groups) != 0 {
+			t.skip, _ = t.indexSkips()
+			p.outlets = t.outletAliases(p.definition.outlets, nil)
+			p.template = t
+		}
 	}
-	t.propagateSkips(known.skipped)
-	t.connectAliases()
-	t.collectReaders()
-	f := &validationFacts{tree: t, lifecycle: make(map[string][]error), withWarnings: withWarnings}
+	evaluation, _ := t.evaluateSkips(known.hasAspects, known.skipped)
+	f := &validationFacts{streamEvaluation: evaluation, lifecycle: make(map[string][]error), withWarnings: withWarnings}
 	var warnings *[]error
 	if withWarnings {
 		warnings = &f.warnings
 	}
-	t.problemsLifecycle(f.lifecycle, known.checkpoint, warnings)
+	evaluation.problemsLifecycle(f.lifecycle, known.checkpoint, warnings)
 	f.firstLifecycle = t.firstValidationProblem(f.lifecycle)
 	if len(t.groups) == 0 {
 		// 普通 Sub 的四种模式只保留生命周期结论，整棵展开工作树随即释放。
 		if withWarnings && f.firstLifecycle != nil {
 			f.lifecycleErrors = t.validationProblems(f.lifecycle)
 		}
-		f.tree = nil
+		f.streamEvaluation = streamEvaluation{}
 		f.lifecycle = nil
-	} else {
-		f.outlets = make(map[*streamGroup][]string)
-		for _, ref := range p.definition.outlets {
-			gr := root.keys[ref.name].group
-			f.outlets[gr] = append(f.outlets[gr], ref.name)
-		}
 	}
 	return f
 }
@@ -250,12 +242,12 @@ func (p *validationPlan) evaluate(known streamKnownInputs, withWarnings bool) *v
 // collectValidation 每处挂载新建 site/node/key/pool，只有纯局部声明共享。
 // 即使子定义相同、额度数值相同，也不能复用这些求值身份。
 func (t *streamTree) collectValidation(d *validationDefinition, at string, pool *streamPool, mount *streamNode, hasAspects bool) *streamSite {
-	s := &streamSite{at: at, graphID: d.graphID, pool: pool, mount: mount, keys: make(map[string]*streamKey),
+	s := &streamSite{index: len(t.sites), at: at, graphID: d.graphID, pool: pool, mount: mount, keys: make(map[string]*streamKey),
 		hasAspects: hasAspects, ownAspects: d.ownAspects, aspectsCut: d.aspectsCut}
 	t.sites = append(t.sites, s)
 	for i := range d.nodes {
 		dn := &d.nodes[i]
-		n := &streamNode{def: &dn.def, at: joinPath(at, dn.def.id), site: s, sender: dn.sender}
+		n := &streamNode{index: len(t.nodes), def: &dn.def, at: joinPath(at, dn.def.id), site: s, sender: dn.sender}
 		s.nodes = append(s.nodes, n)
 		t.nodes = append(t.nodes, n)
 		for _, ref := range n.def.requires {

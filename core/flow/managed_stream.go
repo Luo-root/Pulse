@@ -61,6 +61,7 @@ type managedStream[T any] struct {
 	sourceKey   string
 	queue       chan Delivery[T]
 	changed     chan struct{}
+	teeChanged  chan<- struct{} // 仅 Tee 拥有的写端设置，与 changed 共用状态锁。
 	done        chan struct{}
 	capacity    int
 	pending     map[uint64]*managedMessage[T]
@@ -242,7 +243,7 @@ func (s Stream[T]) Receive(rc *RunCtx) (Delivery[T], error) {
 	return s.receive(rc, nil)
 }
 
-func (s Stream[T]) receive(rc *RunCtx, changes []<-chan struct{}) (Delivery[T], error) {
+func (s Stream[T]) receive(rc *RunCtx, branchChanged <-chan struct{}) (Delivery[T], error) {
 	var delivery Delivery[T]
 	if err := s.checkReader(rc, "Receive"); err != nil {
 		return delivery, err
@@ -274,37 +275,14 @@ func (s Stream[T]) receive(rc *RunCtx, changes []<-chan struct{}) (Delivery[T], 
 		var err error
 		if !received {
 			err = rc.waitStream(func(ctx context.Context) error {
-				if len(changes) != 0 {
-					// Tee 同时等输入自身和各分支的状态通知，不另起观察 goroutine。
-					cases := make([]reflect.SelectCase, 3, len(changes)+3)
-					cases[0] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(s.state.queue)}
-					cases[1] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}
-					cases[2] = reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(changed)}
-					for _, changed := range changes {
-						cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(changed)})
-					}
-					chosen, value, open := reflect.Select(cases)
-					switch chosen {
-					case 0:
-						ok, received = open, true
-						if ok {
-							delivery = value.Interface().(Delivery[T])
-						}
-						return nil // 已取得的交付保留成功，恢复额度时的取消不改写它。
-					case 1:
-						return ctx.Err()
-					case 2:
-						return nil // 自身状态变化，恢复额度后重新判断交付与失败。
-					default:
-						return errStreamReceiveInterrupted
-					}
-				}
 				select {
 				case delivery, ok = <-s.state.queue:
 					received = true
 					return nil
 				case <-changed:
 					return nil
+				case <-branchChanged:
+					return errStreamReceiveInterrupted
 				case <-ctx.Done():
 					return ctx.Err()
 				}
@@ -629,6 +607,13 @@ func (s Stream[T]) pulseReaderFinished(rc *RunCtx, err error) error {
 func (s *managedStream[T]) signalLocked() {
 	close(s.changed)
 	s.changed = make(chan struct{})
+	// 槽中已有通知时，Tee 会在下一轮一起重读所有分支状态。
+	if s.teeChanged != nil {
+		select {
+		case s.teeChanged <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func (s *managedStream[T]) closeQueueLocked() {

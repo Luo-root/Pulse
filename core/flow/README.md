@@ -86,9 +86,11 @@ func run(ctx context.Context) error {
 | 图定义和单次执行 | `Graph` 保存声明，`Execution` 管理单轮状态。`Graph.NewExecution` 创建执行，`Execution.Graph` 返回所属定义。校验报告和条件性告警由 `Validate` 返回。 [定义](graph.go) · [校验计划](validation_plan.go) · [执行](execution.go) |
 | 节点、键与端口 | `Node` 和 `RunCtx` 定义节点和读写边界。`Key[T]` 是节点及宿主调用使用的类型化键，`Port` 声明图的接线面，`Inputs` 提供本轮的值。 [节点](node.go) · [键、端口和 Registry](key.go) · [输入](inputs.go) |
 | 子图与组合 | `Sub` 挂载已有的图定义。`In`、`Out` 和 `Fix` 描述挂载点的绑定。`Join` 与 `FanOut` 组织批量输入及处理。 [子图](sub.go) · [组合函数](sugar.go) |
-| 切面、重试与取消 | `Aspect` 包裹节点执行。`Retry` 隔离失败尝试的引擎输出，`Timeout` 为内层执行设置协作式时限。 [切面](aspect.go) · [运行时](execution_run.go) |
+| 节点调度、切面、重试与取消 | `Aspect` 包裹节点执行。`Retry` 隔离失败尝试的引擎输出，`Timeout` 为内层执行设置协作式时限。节点运行和并发配额共用运行时入口。 [切面](aspect.go) · [节点执行与配额](execution_run.go) |
 | 流与消息 | `Produce`、`Consume` 和 `Tee` 使用原生 channel。受管流通过 `OpenStream`、`Stream.Receive` 和 `Delivery.Ack` 或 `Nack` 传递与确认消息。宿主可在启动前用 `SubscribeStream` 登记读取组，节点可用 `HandleMessage` 处理交付及暂存写入。 [原生流](stream.go) · [受管流](managed_stream.go) · [交付](managed_delivery.go) · [宿主订阅](host_stream.go) · [消息处理](stream_process.go) |
-| 检查点桥 | 用 `WithExecCheckpoint` 提供 `CheckpointHooks`。受管流可接入 `CheckpointStreamHooks`。持久化存储由集成方提供。 [检查点桥](checkpoint.go) · [受管流检查点](checkpoint_stream.go) |
+| 子执行与流收尾 | 子执行绑定实时流，成功后桥接普通输出。运行期流收尾处理读者与写者的终态。 [子执行](execution_sub.go) · [流收尾](execution_stream.go) |
+| 节点和子图检查点 | 用 `WithExecCheckpoint` 提供 `CheckpointHooks`。持久化存储由集成方提供。 [检查点桥](checkpoint.go) · [节点尝试](checkpoint_run.go) · [恢复与值校验](checkpoint_restore.go) · [子图作用域](checkpoint_sub.go) |
+| 受管流检查点 | `CheckpointStreamHooks` 提供受管流的持久化边界。 [协议与记录](checkpoint_stream.go) · [共享 Open 与端点恢复](checkpoint_stream_open.go) · [发送、确认与收尾](checkpoint_stream_io.go) · [消息尝试与提交](checkpoint_message.go) |
 | 事件与查询 | `Observer` 接收生命周期事件，`AspectObserver` 接收切面事件。`Graph.Topology` 提供静态图，`Topology.Mermaid` 可将其渲染为 Mermaid。`Execution.Snapshot` 读取进度，`ReadOutput` 读取声明出口。 [事件](observer.go) · [拓扑](topology.go) · [渲染](mermaid.go) · [快照与输出](snapshot.go) |
 
 ## 动态装配与类型身份

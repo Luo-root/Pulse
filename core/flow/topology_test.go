@@ -532,6 +532,12 @@ func TestTopologyStableAndIsolated(t *testing.T) {
 	if !reflect.DeepEqual(second, fourth) {
 		t.Fatalf("运行改变了形状：\n%+v\n%+v", second, fourth)
 	}
+	fourth.Order[0] = "MUTATED"
+	fourth.Nodes[1].Requires[0].From.NodeID = "MUTATED"
+	fourth.Edges[0].Keys[0] = "MUTATED"
+	if got := g.Topology(); !reflect.DeepEqual(second, got) {
+		t.Fatalf("修改封口视图影响了后续查询：%+v", got)
+	}
 }
 
 // TestTopologyIgnoresDescription 钉住描述**不参与**拓扑：除描述外逐字段相同。
@@ -1361,6 +1367,37 @@ func TestTopologyDeepChainAllocationGrowth(t *testing.T) {
 		t.Fatalf("深度 32→128 分配次数 %.0f→%.0f，仍在重复检查子树", smallAllocs, largeAllocs)
 	}
 	t.Logf("深度 32→128 分配次数 %.0f→%.0f", smallAllocs, largeAllocs)
+}
+
+func BenchmarkTopologyDefinitionReuse(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		for _, sealed := range []bool{false, true} {
+			b.Run(fmt.Sprintf("N%d/sealed=%t", count, sealed), func(b *testing.B) {
+				g, _, _ := benchmarkDefinitionChain(b, count)
+				if sealed {
+					if err := g.Validate().Err(); err != nil {
+						b.Fatal(err)
+					}
+				}
+				top := g.Topology()
+				if len(top.Nodes) != count || len(top.Edges) != count-1 || len(top.Order) != count || len(top.Problems) != 0 {
+					b.Fatalf("节点 %d，边 %d，拓扑序 %d，诊断 %v", len(top.Nodes), len(top.Edges), len(top.Order), top.Problems)
+				}
+				b.ReportAllocs()
+				for b.Loop() {
+					_ = g.Topology()
+				}
+			})
+		}
+	}
+	b.Run("nested/depth=128", func(b *testing.B) {
+		g := topologyDeepGraph(b, 128)
+		_ = g.Topology()
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = g.Topology()
+		}
+	})
 }
 
 // TestTopologyReportsForgedSubgraphCycle 钉的是递归的**兜底判环**。

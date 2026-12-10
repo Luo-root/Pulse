@@ -3,7 +3,6 @@ package pulse
 import (
 	"context"
 	"fmt"
-	"reflect"
 	"sort"
 	"sync"
 	"time"
@@ -276,8 +275,7 @@ func stageMessageValue[T any](rc *RunCtx, s *managedStream[T], value T) (bool, e
 }
 
 type messageBatch interface {
-	mutex() *sync.Mutex
-	operation() *streamOperation
+	streamLock() streamLock
 	readyLocked() (<-chan struct{}, error)
 	acceptsMessageLocked() bool
 	checkpointAppends(Site) []CheckpointStreamAppend
@@ -290,8 +288,7 @@ type messageOutput[T any] struct {
 	ignoreStopped bool
 }
 
-func (b *messageOutput[T]) mutex() *sync.Mutex          { return &b.stream.mu }
-func (b *messageOutput[T]) operation() *streamOperation { return &b.stream.operation }
+func (b *messageOutput[T]) streamLock() streamLock { return b.stream.streamLock() }
 
 func (b *messageOutput[T]) productionErrorLocked() error {
 	status, cause := b.stream.sendStatusLocked()
@@ -343,20 +340,6 @@ func (b *messageOutput[T]) publishLocked() {
 	}
 }
 
-// 不同泛型的输出统一按锁地址排序，含输入；不靠流类型/回调发送顺序决定锁序。
-// 只在本地发布期间持锁，用户回调、容量等待与重试延迟都在锁外。
-func (m *messageAttempt) locks() []*sync.Mutex {
-	locks := make([]*sync.Mutex, 1, len(m.batches)+1)
-	locks[0] = m.input
-	for _, batch := range m.batches {
-		locks = append(locks, batch.mutex())
-	}
-	sort.Slice(locks, func(i, j int) bool {
-		return reflect.ValueOf(locks[i]).Pointer() < reflect.ValueOf(locks[j]).Pointer()
-	})
-	return locks
-}
-
 func waitMessageCapacity(rc *RunCtx, changed <-chan struct{}) error {
 	return rc.waitStream(func(ctx context.Context) error {
 		select {
@@ -390,13 +373,19 @@ func (m *messageAttempt) waitCapacity(rc *RunCtx, changed <-chan struct{}, input
 
 // 类型不同的输入交付由包内确认接口收口，提交期间不运行用户回调。
 func (m *messageAttempt) commit(rc *RunCtx, input messageConfirmation) error {
-	locks := m.locks()
+	// 容量变化只会重试预检。输入和各批次的端点在回调退出后已固定。
+	var small [9]streamLock // 容纳一个输入和最多八个输出。
+	locks := append(streamLocks(small[:0]), input.messageLock())
+	for _, batch := range m.batches {
+		locks = append(locks, batch.streamLock())
+	}
+	locks = locks.ordered()
 	for {
 		if err := rc.Context().Err(); err != nil {
 			return err
 		}
 		for _, batch := range m.batches {
-			mu := batch.mutex()
+			mu := batch.streamLock().state
 			mu.Lock()
 			changed, err := batch.readyLocked()
 			mu.Unlock()
@@ -422,36 +411,18 @@ func (m *messageAttempt) commit(rc *RunCtx, input messageConfirmation) error {
 type messageConfirmation interface {
 	activeLocked() bool
 	messageChangedLocked() <-chan struct{}
-	messageOperation() *streamOperation
+	messageLock() streamLock
 	checkpointAcknowledgement() CheckpointStreamAcknowledgement
 	confirmMessageLocked()
 }
 
-func (a *managedAck[T]) messageChangedLocked() <-chan struct{} { return a.stream.changed }
-func (a *managedAck[T]) messageOperation() *streamOperation    { return &a.stream.operation }
-
 // operation 门与状态锁用同一地址顺序；容量不足时先退出本方法释放所有门，再等待。
-func (m *messageAttempt) commitWithOperations(rc *RunCtx, input messageConfirmation, locks []*sync.Mutex) (<-chan struct{}, error) {
-	operations := map[*sync.Mutex]*streamOperation{m.input: input.messageOperation()}
-	for _, batch := range m.batches {
-		operations[batch.mutex()] = batch.operation()
+func (m *messageAttempt) commitWithOperations(rc *RunCtx, input messageConfirmation, locks streamLocks) (<-chan struct{}, error) {
+	if err := locks.lockOperations(rc); err != nil {
+		return nil, err
 	}
-	for i, mu := range locks {
-		if err := operations[mu].lock(rc); err != nil {
-			for j := i - 1; j >= 0; j-- {
-				operations[locks[j]].unlock()
-			}
-			return nil, err
-		}
-	}
-	defer func() {
-		for i := len(locks) - 1; i >= 0; i-- {
-			operations[locks[i]].unlock()
-		}
-	}()
-	for _, mu := range locks {
-		mu.Lock()
-	}
+	defer locks.unlockOperations()
+	locks.lockStates()
 	changed, err := m.preflightLocked(rc, input)
 	var acknowledgement CheckpointStreamAcknowledgement
 	var appends []CheckpointStreamAppend
@@ -461,9 +432,7 @@ func (m *messageAttempt) commitWithOperations(rc *RunCtx, input messageConfirmat
 			appends = append(appends, batch.checkpointAppends(rc.exec.site)...)
 		}
 	}
-	for i := len(locks) - 1; i >= 0; i-- {
-		locks[i].Unlock()
-	}
+	locks.unlockStates()
 	if err != nil || changed != nil {
 		return changed, err
 	}
@@ -474,14 +443,8 @@ func (m *messageAttempt) commitWithOperations(rc *RunCtx, input messageConfirmat
 	if err := m.checkpointCommit(rc, acknowledgement, appends); err != nil {
 		return nil, err
 	}
-	for _, mu := range locks {
-		mu.Lock()
-	}
-	defer func() {
-		for i := len(locks) - 1; i >= 0; i-- {
-			locks[i].Unlock()
-		}
-	}()
+	locks.lockStates()
+	defer locks.unlockStates()
 	if m.checkpoint == nil {
 		if err := rc.Context().Err(); err != nil {
 			return nil, err

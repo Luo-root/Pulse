@@ -725,15 +725,15 @@ func TestStreamSkipWorkDeclarationOrderLinear(t *testing.T) {
 						t.Fatalf("chain link %d is not the declared dependency at %d", i, at)
 					}
 				}
-				work := tree.propagateSkips(map[string]bool{keys[0].Name(): true})
+				evaluation, work := tree.evaluateSkips(false, map[string]bool{keys[0].Name(): true})
 				streamSkipWorkBound(t, tree, work)
 				for _, n := range tree.nodes {
-					if !n.bodySkipped {
+					if !evaluation.bodySkipped(n) {
 						t.Fatalf("skip did not reach %q", n.at)
 					}
 				}
 				for _, k := range tree.keys {
-					if !k.skipped {
+					if !evaluation.keySkipped(k) {
 						t.Fatalf("skip did not reach key %q", k.ref.name)
 					}
 				}
@@ -777,9 +777,9 @@ func TestStreamSkipWorkBindingsLinear(t *testing.T) {
 			if len(tree.sites) != size+1 || len(tree.nodes) != 2*size+3 || len(tree.keys) != 3*size+4 {
 				t.Fatalf("unexpected mounted chain: sites=%d nodes=%d keys=%d", len(tree.sites), len(tree.nodes), len(tree.keys))
 			}
-			work := tree.propagateSkips(map[string]bool{keys[0].Name(): true})
+			evaluation, work := tree.evaluateSkips(false, map[string]bool{keys[0].Name(): true})
 			streamSkipWorkBound(t, tree, work)
-			if !tree.sites[0].keys[out.Name()].skipped || work.binds != 5*size || work.mounts != 0 {
+			if !evaluation.keySkipped(tree.sites[0].keys[out.Name()]) || work.binds != 5*size || work.mounts != 0 {
 				t.Fatalf("did not traverse the real In/Out chain once: %+v", work)
 			}
 			seen := make(map[*streamKey]bool)
@@ -788,8 +788,8 @@ func TestStreamSkipWorkBindingsLinear(t *testing.T) {
 					continue
 				}
 				k := n.child.keys[port.Name()]
-				if n.bodySkipped || n.def.child != pass || len(n.def.requires) != 2 || len(n.def.binds) != 3 ||
-					!k.skipped || seen[k] || n.child.keys[warm.Name()].skipped || n.child.nodes[0].bodySkipped {
+				if evaluation.bodySkipped(n) || n.def.child != pass || len(n.def.requires) != 2 || len(n.def.binds) != 3 ||
+					!evaluation.keySkipped(k) || seen[k] || evaluation.keySkipped(n.child.keys[warm.Name()]) || evaluation.bodySkipped(n.child.nodes[0]) {
 					t.Fatalf("mount %q lost its live gate or isolated facts", n.at)
 				}
 				seen[k] = true
@@ -815,30 +815,30 @@ func TestStreamSkipWorkSubKeepsItsOwnInputGates(t *testing.T) {
 	}
 	streamSkipWorkMust(t, Sub(root, "middle", "", []SubBind{In(trigger, trigger)}, middle))
 	tree := streamSkipWorkTree(root)
-	work := tree.propagateSkips(map[string]bool{trigger.Name(): true})
+	evaluation, work := tree.evaluateSkips(false, map[string]bool{trigger.Name(): true})
 	streamSkipWorkBound(t, tree, work)
 	if work.mounts != 0 || work.provides != 16*128 {
 		t.Fatalf("Sub must propagate bindings and let each ordinary node decide its own skip: %+v", work)
 	}
 	for _, n := range tree.nodes {
-		if n.bodySkipped == n.def.sub {
-			t.Fatalf("node %q skipped=%t; structural Sub must start, ordinary all-skip node must skip", n.at, n.bodySkipped)
+		if evaluation.bodySkipped(n) == n.def.sub {
+			t.Fatalf("node %q skipped=%t; structural Sub must start, ordinary all-skip node must skip", n.at, evaluation.bodySkipped(n))
 		}
 		for _, ref := range n.def.provides {
-			if !n.site.keys[ref.name].skipped {
+			if !evaluation.keySkipped(n.site.keys[ref.name]) {
 				t.Fatalf("skipped child node did not settle output %q", ref.name)
 			}
 		}
 	}
 	// 同一定义的下一次检查没有本次 root skip；FixSkip 仍逐挂载生效，
 	// 但它不能反过来污染根入口或其它未知入口。
-	next := streamSkipWorkTree(root)
-	streamSkipWorkBound(t, next, next.propagateSkips(nil))
-	if next.sites[0].keys[trigger.Name()].skipped || next.nodes[0].bodySkipped {
+	next, nextWork := tree.evaluateSkips(false, nil)
+	streamSkipWorkBound(t, tree, nextWork)
+	if next.keySkipped(tree.sites[0].keys[trigger.Name()]) || next.bodySkipped(tree.nodes[0]) {
 		t.Fatal("execution skip facts leaked into the shared definition")
 	}
-	for _, n := range next.nodes {
-		if len(n.def.provides) != 0 && !n.site.keys[n.def.provides[0].name].skipped {
+	for _, n := range tree.nodes {
+		if len(n.def.provides) != 0 && !next.keySkipped(n.site.keys[n.def.provides[0].name]) {
 			t.Fatalf("mount-local FixSkip fact was lost at %q", n.at)
 		}
 	}

@@ -149,6 +149,10 @@ func (a *managedAck[T]) activeLocked() bool {
 		a.stream.pending[a.message.sequence] == a.message
 }
 
+func (a *managedAck[T]) messageChangedLocked() <-chan struct{} { return a.stream.changed }
+
+func (a *managedAck[T]) messageLock() streamLock { return a.stream.streamLock() }
+
 func (a *managedAck[T]) beginMessageCallback(rc *RunCtx) error {
 	s := a.stream
 	if err := rc.Context().Err(); err != nil {

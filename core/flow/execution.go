@@ -140,7 +140,6 @@ func (g *Graph) newExecution(ctx, control context.Context, parentID, path string
 		cancel:        cancel,
 		controlCtx:    controlCtx,
 		controlCancel: controlCancel,
-		slots:         make(map[string]*slot),
 		mounted:       parent != nil,
 	}
 	if parent != nil {
@@ -161,16 +160,13 @@ func (g *Graph) newExecution(ctx, control context.Context, parentID, path string
 		e.Cancel()
 		return nil, err
 	}
-	e.seeded = make(map[string]struct{}, len(entries)+len(bound))
 	for ref, source := range bound {
 		if err := e.slotOf(ref).bindTo(source); err != nil {
 			e.Cancel()
 			return nil, fmt.Errorf("pulse: input %s: %w", ref, err)
 		}
-		e.seeded[ref.name] = struct{}{}
 	}
 	for _, en := range entries {
-		e.seeded[en.ref.name] = struct{}{}
 		s := e.slotOf(en.ref)
 		if en.skip {
 			_ = s.resolveSkip()
@@ -215,25 +211,8 @@ func (g *Graph) prepareExecution(e *Execution, cfg execConfig, in Inputs, bound 
 		e.lim = newLimiter(g.maxRunning)
 	}
 
-	// —— 槽位表：这次运行里可能被读写的每一条键 ——
-	for _, n := range g.nodes {
-		for _, k := range n.requires {
-			e.slotOfLocked(k)
-		}
-		for _, k := range n.provides {
-			e.slotOfLocked(k)
-		}
-	}
-	for _, k := range g.inPorts {
-		e.slotOfLocked(k)
-	}
-	for _, k := range g.outPorts {
-		e.slotOfLocked(k)
-	}
-
 	// —— 判这一次的输入 ——
-	required := g.requiredInputsLocked()
-	seeded := make(map[string]struct{}, len(in.entries))
+	seeded := make(map[string]struct{}, len(in.entries)+len(bound))
 
 	names := make([]string, 0, len(in.entries))
 	for name := range in.entries {
@@ -269,8 +248,14 @@ func (g *Graph) prepareExecution(e *Execution, cfg execConfig, in Inputs, bound 
 		}
 		seeded[ref.name] = struct{}{}
 	}
-	if err := g.missingInputErrorLocked(required, seeded); err != nil {
+	if err := g.missingInputErrorLocked(seeded); err != nil {
 		return nil, err
+	}
+	e.seeded = seeded
+	// Add 和端口声明在 g.mu 下登记全部键。按唯一键建槽，多个读者共用同一槽。
+	e.slots = make(map[string]*slot, len(g.keys.seen))
+	for name := range g.keys.seen {
+		e.slots[name] = newSlot()
 	}
 	return entries, nil
 }
@@ -297,53 +282,27 @@ func (g *Graph) checkExecutionInputLocked(ref keyRef) error {
 	return nil
 }
 
-// requiredInputsLocked 是「这一次运行**必须交代**的进口」：被某个节点 `Requires`、图内没人
-// 产出、且声明成了进口的那些键。调用方持 g.mu。
-//
-// 判据是**这一次运行**的，不是定义的：没人 `Requires` 的进口不逼调用方编个值出来（留作公共
-// 接口是合法的）。「既没人产出、也不是声明过的进口」那种键归静态校验（`Validate` / `Start`
-// 报 nothing provides it），这里不重复。
-func (g *Graph) requiredInputsLocked() map[string]keyRef {
-	// 只有声明过的进口才可能成为本轮必需输入；无进口时无需扫描节点或分配大表。
-	if len(g.inPorts) == 0 {
-		return nil
-	}
-	required := make(map[string]keyRef, len(g.inPorts))
-	for _, n := range g.nodes {
-		for _, k := range n.requires {
-			if src, ok := g.producer[k.name]; ok && src.kind == sourceNode {
-				continue // 内部有人产出，不需要外部喂
-			}
-			if _, ok := g.inPorts[k.name]; !ok {
-				continue // 既没人产出、也不是声明的进口：那是静态错，静态校验会报
-			}
-			required[k.name] = k
-		}
-	}
-	return required
-}
-
 // missingInputErrorLocked 报「被 `Requires` 的进口还有谁没交代」。调用方持 g.mu。
 //
 // **一份报文两个入口共用**：`NewExecution`（创建那一刻）与 `Start`（封口之前再审一次，见
-// checkStartInputsLocked），所以同一份缺失在两个时刻报出来逐字相同——`supplied` 是这份执行
-// 已经收下的键名，`required` 按**当时那张定义**算。
-func (g *Graph) missingInputErrorLocked(required map[string]keyRef, supplied map[string]struct{}) error {
-	missing := make([]string, 0, len(required))
-	for name := range required {
-		if _, ok := supplied[name]; ok {
+// checkStartInputsLocked）。缺多个进口时按键名选第一条，报告第一个声明它的节点。
+func (g *Graph) missingInputErrorLocked(supplied map[string]struct{}) error {
+	var missing keyRef
+	var nodeID string
+	for ref, id := range g.requiredInputsLocked {
+		if _, ok := supplied[ref.name]; ok {
 			continue
 		}
-		missing = append(missing, name)
+		if nodeID == "" || ref.name < missing.name {
+			missing, nodeID = ref, id
+		}
 	}
-	if len(missing) == 0 {
+	if nodeID == "" {
 		return nil
 	}
-	sort.Strings(missing)
-	k := required[missing[0]]
-	return fmt.Errorf("pulse: input %s has no value for this run: node %s requires it, "+
+	return fmt.Errorf("pulse: input %s has no value for this run: node %q requires it, "+
 		"and it is a declared input of graph %q - supply it with Seed, mark it with SkipSeed, "+
-		"or (inside a parent graph) bind it with In", k, requiredByLocked(g, k.name), g.id)
+		"or (inside a parent graph) bind it with In", missing, nodeID, g.id)
 }
 
 // checkStartInputsLocked 在**封口之前**按当前定义再判一次这份执行的启动条件（调用方持 g.mu
@@ -355,19 +314,7 @@ func (g *Graph) missingInputErrorLocked(required map[string]keyRef, supplied map
 // 那一刻：**判过的定义 = 封上的定义 = 真正要跑的那张**，三者必须是同一个版本。少了这一眼，
 // 那个节点会等在一条永远不来的槽上，直到 ctx 到期——一句看不出病因的超时。
 func (g *Graph) checkStartInputsLocked(supplied map[string]struct{}) error {
-	return g.missingInputErrorLocked(g.requiredInputsLocked(), supplied)
-}
-
-// requiredByLocked 找出图中第一个 Requires 这条键的节点 id（报文点名用）。调用方持 g.mu。
-func requiredByLocked(g *Graph, name string) string {
-	for _, n := range g.nodes {
-		for _, k := range n.requires {
-			if k.name == name {
-				return fmt.Sprintf("%q", n.id)
-			}
-		}
-	}
-	return "(unknown)"
+	return g.missingInputErrorLocked(supplied)
 }
 
 // Graph 返回这张执行读的**定义**（不可变）。
