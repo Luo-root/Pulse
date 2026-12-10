@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -78,14 +79,14 @@ nodes:
 // 已知标签的树与 Load / 手写 Go 图逐字段一致；比较包括图身份、挂载路径、描述、
 // 端口、键来源、接线、边、度数、拓扑序和 Problems，不依赖运行结果补形状。
 func TestAnalyzeMatchesLoadAndGoTopology(t *testing.T) {
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	for _, name := range []string{"z.raw", "child.in", "child.out", "z.skip", "mid.in", "mid.out", "root.left", "root.right"} {
-		pulse.MustRegisterKey(reg, pulse.NewKey[string](name))
+		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
 	for _, name := range []string{"a.raw", "child.extra", "pass", "mid.pass", "mid.echo", "root.pass1", "root.pass2"} {
-		pulse.MustRegisterKey(reg, pulse.NewKey[[]string](name))
+		flow.MustRegisterKey(reg, pulse.NewKey[[]string](name))
 	}
-	pulse.MustRegisterKey(reg, pulse.NewKey[int]("m.fixed"))
+	flow.MustRegisterKey(reg, pulse.NewKey[int]("m.fixed"))
 	neverRun := func(*pulse.RunCtx) error {
 		t.Error("读取静态形状不应运行工厂")
 		return nil
@@ -94,12 +95,12 @@ func TestAnalyzeMatchesLoadAndGoTopology(t *testing.T) {
 	reg.MustRegister("sink", neverRun)
 
 	var observerCalls, outletCalls, aspectCalls atomic.Int32
-	obs := pulse.ObserverFunc{
-		GraphStarted:  func(pulse.Site) { observerCalls.Add(1) },
-		GraphFinished: func(pulse.Site, pulse.NodeFinishReason, error) { observerCalls.Add(1) },
-		Waiting:       func(pulse.Site, string) { observerCalls.Add(1) },
-		Running:       func(pulse.Site, string) { observerCalls.Add(1) },
-		Finished:      func(pulse.Site, string, pulse.NodeFinishReason, error) { observerCalls.Add(1) },
+	obs := flow.ObserverFunc{
+		GraphStarted:  func(flow.Site) { observerCalls.Add(1) },
+		GraphFinished: func(flow.Site, flow.NodeFinishReason, error) { observerCalls.Add(1) },
+		Waiting:       func(flow.Site, string) { observerCalls.Add(1) },
+		Running:       func(flow.Site, string) { observerCalls.Add(1) },
+		Finished:      func(flow.Site, string, flow.NodeFinishReason, error) { observerCalls.Add(1) },
 	}
 	aspect := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
 		aspectCalls.Add(1)
@@ -107,8 +108,8 @@ func TestAnalyzeMatchesLoadAndGoTopology(t *testing.T) {
 	}
 	opts := pulseyaml.LoadOptions{
 		GraphID: "analysis", MaxRunning: 3,
-		Graph: []pulse.Option{pulse.WithMaxRunning(1), pulse.WithObserver(obs), pulse.WithAspects(aspect)},
-		ObserverFor: func(string) pulse.Observer {
+		Graph: []pulse.Option{pulse.WithMaxRunning(1), flow.WithObserver(obs), pulse.WithAspects(aspect)},
+		ObserverFor: func(string) flow.Observer {
 			outletCalls.Add(1)
 			return obs
 		},
@@ -251,15 +252,15 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 					}, child))
 				}
 			})
-			obs := pulse.ObserverFunc{GraphStarted: func(pulse.Site) { observerCalls.Add(1) }}
+			obs := flow.ObserverFunc{GraphStarted: func(flow.Site) { observerCalls.Add(1) }}
 			outletCalls := 0
 			opts := pulseyaml.LoadOptions{
 				GraphID: "typed-options", MaxRunning: 3,
-				Graph: []pulse.Option{pulse.WithMaxRunning(2), pulse.WithObserver(obs), pulse.WithAspects(func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+				Graph: []pulse.Option{pulse.WithMaxRunning(2), flow.WithObserver(obs), pulse.WithAspects(func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
 					aspectCalls.Add(1)
 					return next(rc)
 				}), host},
-				ObserverFor: func(string) pulse.Observer { outletCalls++; return obs },
+				ObserverFor: func(string) flow.Observer { outletCalls++; return obs },
 			}
 			data := []byte("description: option graph\n" + tc.doc)
 			top, err := pulseyaml.Analyze(data, opts)
@@ -267,13 +268,13 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 			if len(top.Problems) != 0 || outletCalls != 0 || observerCalls.Load() != 0 || aspectCalls.Load() != 0 || hostCalls.Load() != 0 {
 				t.Fatalf("Analyze must preserve sources without execution or observer side effects: top=%+v", top)
 			}
-			reg := pulse.NewRegistry()
-			pulse.MustRegisterKey(reg, value)
+			reg := flow.NewRegistry()
+			flow.MustRegisterKey(reg, value)
 			input := value
 			if tc.name == "mount-input" {
 				input = pulse.NewKey[int]("child.value")
-				pulse.MustRegisterKey(reg, input)
-				pulse.MustRegisterKey(reg, pulse.NewKey[int]("result"))
+				flow.MustRegisterKey(reg, input)
+				flow.MustRegisterKey(reg, pulse.NewKey[int]("result"))
 			}
 			reg.MustRegister("read", func(rc *pulse.RunCtx) error {
 				factoryCalls.Add(1)
@@ -291,9 +292,9 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 			loaded := g.Topology()
 			// 宿主键只接受 YAML 通过绑定传播的标签：host.out 连接到文档的 value；
 			// 其余内部键仍未知，不能从宿主 Go 类型补标签。
-			var clearHostTypes func(*pulse.Topology)
-			clearHostTypes = func(top *pulse.Topology) {
-				clear := func(keys []pulse.KeyShape) {
+			var clearHostTypes func(*flow.Topology)
+			clearHostTypes = func(top *flow.Topology) {
+				clear := func(keys []flow.KeyShape) {
 					for i := range keys {
 						if strings.HasPrefix(keys[i].Name, "host.") && keys[i].Name != "host.out" {
 							keys[i].Type = ""
@@ -372,8 +373,8 @@ func TestAnalyzeTypedGraphOptionsKeepTypeBoundaries(t *testing.T) {
 	if err != nil || len(top.Problems) != 0 || top.Nodes[0].Provides[0].Type != "string" || top.Nodes[1].Requires[0].Type != "string" {
 		t.Fatalf("only the YAML label is authoritative during Analyze: top=%+v err=%v", top, err)
 	}
-	reg := pulse.NewRegistry()
-	pulse.MustRegisterKey(reg, pulse.NewKey[string]("value"))
+	reg := flow.NewRegistry()
+	flow.MustRegisterKey(reg, pulse.NewKey[string]("value"))
 	reg.MustRegister("read", func(*pulse.RunCtx) error { t.Error("must not run real factory"); return nil })
 	if g, plan, err := pulseyaml.Load(data, reg, opts); err == nil || !strings.Contains(err.Error(), "already registered as int, cannot reuse as string") || g != nil || plan != nil {
 		t.Fatalf("Load must retain actual Go type rejection: graph=%v plan=%v err=%v", g, plan, err)
@@ -447,7 +448,7 @@ func TestAnalyzeAllowsUnregisteredFactory(t *testing.T) {
 	if err != nil || top == nil || len(top.Nodes) != 1 {
 		t.Fatalf("无注册表仍应分析工厂节点：top=%+v err=%v", top, err)
 	}
-	if _, _, err := pulseyaml.Load(data, pulse.NewRegistry(), opts); err == nil || !strings.Contains(err.Error(), "unknown factory") {
+	if _, _, err := pulseyaml.Load(data, flow.NewRegistry(), opts); err == nil || !strings.Contains(err.Error(), "unknown factory") {
 		t.Fatalf("Load 仍应校验工厂登记：%v", err)
 	}
 }
@@ -489,16 +490,16 @@ nodes:
 		t.Fatal(err)
 	}
 	n := top.Nodes[0]
-	for _, keys := range [][]pulse.KeyShape{n.Requires, n.Provides, n.Sub.Graph.InPorts, n.Sub.Graph.OutPorts} {
+	for _, keys := range [][]flow.KeyShape{n.Requires, n.Provides, n.Sub.Graph.InPorts, n.Sub.Graph.OutPorts} {
 		for _, k := range keys {
 			if k.Type != "" {
 				t.Fatalf("没有任何 typed KeySpec，键类型应未知：%+v", k)
 			}
 		}
 	}
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	for _, name := range []string{"pass", "external", "output"} {
-		pulse.MustRegisterKey(reg, pulse.NewKey[string](name))
+		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
 	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
 	g, _, err := pulseyaml.Load([]byte(doc), reg, opts)

@@ -1,7 +1,7 @@
 # pulse 设计：图编排 + 图观测
 
 > 状态：Accepted（**对象模型按 [#311](https://github.com/Luo-root/pulse/issues/311) 迁移中：阶段 1 静态组合、阶段 2 `Execution` 拆分、阶段 3 事务性 `Retry` 已落地**）
-> 根包 `pulse` 提供公开入口，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
+> 根包 `pulse` 提供普通工作流入口，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
 > 本篇写**当前实现**的编排与观测：类型、时序、冻结面。理念（为什么这样取舍）见
 > [`philosophy.md`](philosophy.md)；**目标对象模型**（`Graph` 定义 / `Execution` 运行，含现状差距与
 > 迁移策略）见 [`object-model.md`](object-model.md)——两者冲突时以 object-model 为准，**已经落地的阶段
@@ -18,13 +18,13 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 
 | 包 | 是什么 | 依赖 |
 |---|---|---|
-| `pulse`（根） | 公开入口和兼容转发 | 标准库、同模块的 `core/flow` 和 `core/errors` |
+| `pulse`（根） | 定义、装配、运行普通工作流和读取结果 | 标准库、同模块的 `core/flow` |
 | `pulse/core/flow` | 图定义、执行、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` |
 | `pulse/core/errors` | 公开哨兵、结构化错误、跳过构造和共享错误链判据 | 标准库 |
-| `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `pulse` |
-| `pulse/yaml` | 从 YAML 声明式装图 | `pulse` + `core/errors` + `yaml.v3` |
+| `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `core/flow`、标准库 |
+| `pulse/yaml` | 从 YAML 声明式装图 | `core/flow`、`core/errors`、`yaml.v3`、标准库 |
 
-适配器通过根包接入，引擎可直接使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
+适配器直接使用 `core/flow`。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
 
 ---
 
@@ -186,9 +186,9 @@ type Aspect func(rc *RunCtx, next func(*RunCtx) error) error
 **命令式**（`Registry` 登记具名 Run 工厂，Go 侧装图）：
 
 ```go
-reg := pulse.NewRegistry()
+reg := flow.NewRegistry()
 reg.MustRegister("summarize", summarizeRun)
-pulse.MustRegisterKey(reg, Docs)
+flow.MustRegisterKey(reg, Docs)
 ```
 
 **声明式**（`pulse/yaml`，拓扑归 YAML）：下面假定 `Doc` 定义在 `main` 包，因此 `Docs` 的登记类型标签为 `[]main.Doc`。实际项目以 `reg.TypeTagOf("docs")` 返回值为准；命名类型的包名不能省略。
@@ -226,7 +226,7 @@ text := top.Mermaid()
 _ = text
 ```
 
-Analyze 共用 Load 的解码、assembler、核心静态校验，返回同一种 `*pulse.Topology`。它不接收 Registry，但仍要求 GraphID，静态选项与 Load 相同。根层诊断保留在 Topology.Problems；子图与装配错误返回 error。不创建 Execution、不执行工厂或切面、不解析外部 seed、不调用 ObserverFor。
+Analyze 共用 Load 的解码、assembler、核心静态校验，返回同一种 `*flow.Topology`。它不接收 Registry，但仍要求 GraphID，静态选项与 Load 相同。根层诊断保留在 Topology.Problems；子图与装配错误返回 error。不创建 Execution、不执行工厂或切面、不解析外部 seed、不调用 ObserverFor。
 
 Type 是 YAML 标签，可沿 in/out 传播；显式 KeySpec 必须有 type，同名键及绑定两端的已知标签冲突会报错。纯接线中没有已知标签可推导的键，Type 为空串。任意标签原样保留，不能由此证明真实 Go 类型、宿主登记或 literal 可赋值性；这些仍由 Load / SeedPlan.Inputs 检查。不从 literal 猜类型，也不能推测普通工厂内部的 Go 流糖行为。标签预检查早于装配，多处同时出错时不承诺两个入口的首条诊断完全相同。
 
@@ -298,7 +298,7 @@ err := pulse.Join(g, "collect", "汇总多路结果", pulse.Keys(a, b, c), out,
 err = pulse.FanOut(g, "worker", "处理文档分片", docs, pulse.Keys(r1, r2, r3),
     func(rc *pulse.RunCtx, shard int, doc string) (Result, error) {
         if nothingFor(shard) {
-            return Result{}, pulse.NoValue() // 这一份没有产出：整个实例跳过，不是失败
+            return Result{}, pulseerrors.NoValue() // 这一份没有产出：整个实例跳过，不是失败
         }
         return work(shard, doc)
     })
@@ -472,7 +472,7 @@ err := pulse.Sub(parent, "step1", "交给子图跑的一步",
 	[]pulse.SubBind{pulse.In(topic, topicKey), pulse.Out(summaryKey, summary)}, child)
 ```
 
-**端口是唯一的接线面**：`In(父, 子)` 的子侧端必须是 `DeclareInput` 声明过的**入口**，`Out(子, 父)` 的子侧端必须是 `DeclareOutput` 声明过的**出口**；接到子图**内部的中间 Key**（某个节点 `Provides` 但没声明成出口的）是**静态错**——想让父图用那条 Key，就显式声明成出口（意图明确）；不声明等于「这是我的实现细节，不承诺」。声明过的入口在静态校验里**不再算「无来源」**：`Validate` 因此分得清「你忘了接线」与「这本来就是外部输入」，静态拓扑里它们的来源是 `pulse.SourceInput`——`Seed` 是**运行期**的动作（写的是这一次运行的输入），不该出现在定义的结构里。**出口对称地多一条判据**：`DeclareOutput` 了一条**没人产出**的键（既没节点 `Provides`、也不是同名入口透传）是静态错——装配期就报，而不是等子图跑完由 `bridgeOutputs` 说一句 `never arrived`（那时已经跑了一半，病根也不在那句话里）。端口是**静态**的：它只参与拓扑与校验，不携带任何一次运行的值。
+**端口是唯一的接线面**：`In(父, 子)` 的子侧端必须是 `DeclareInput` 声明过的**入口**，`Out(子, 父)` 的子侧端必须是 `DeclareOutput` 声明过的**出口**；接到子图**内部的中间 Key**（某个节点 `Provides` 但没声明成出口的）是**静态错**——想让父图用那条 Key，就显式声明成出口（意图明确）；不声明等于「这是我的实现细节，不承诺」。声明过的入口在静态校验里**不再算「无来源」**：`Validate` 因此分得清「你忘了接线」与「这本来就是外部输入」，静态拓扑里它们的来源是 `flow.SourceInput`——`Seed` 是**运行期**的动作（写的是这一次运行的输入），不该出现在定义的结构里。**出口对称地多一条判据**：`DeclareOutput` 了一条**没人产出**的键（既没节点 `Provides`、也不是同名入口透传）是静态错——装配期就报，而不是等子图跑完由 `bridgeOutputs` 说一句 `never arrived`（那时已经跑了一半，病根也不在那句话里）。端口是**静态**的：它只参与拓扑与校验，不携带任何一次运行的值。
 
 **接线的形状判据（`checkBinds`，三个入口共用一份：`Sub` / `Validate` / `Topology().Problems`）**：
 
@@ -565,7 +565,7 @@ Wait 会合登记的可靠流工作后，在同一执行锁内先锁存结果再
 
 ```go
 structure := g.Topology().Mermaid()
-progress := g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))
+progress := g.Topology().Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))
 _, _ = structure, progress
 ```
 
@@ -684,7 +684,7 @@ Finished-only 的 completed/skipped 恢复节点不伪造业务计时记录，�
 嵌套时再加第三个维度 `pulse.path`：不透明字符串、`/` 连接各层，**段是子图在它父图里的那个节点 id**（不是图 id）。两者分工是硬的——`pulse.graph` 是**你起的图 id**，`pulse.path` 是**引擎记的层级**：同一份子图定义挂在两处，path 不同；同一挂载位置跑两轮则 path 相同、execution 不同，靠执行身份分得开；反过来，id 里带不带斜杠都影响不到 path。段是节点 id 还有一条硬理由：**子图的记录正好挂在父图那个节点的记录下面**——父图 `step1` 那条记录没有 path、节点 id 就是 `step1`，子图记录的 path 也是 `step1`，拼树时不用去解析任何图 id。规则三条：
 
 - **取值面在引擎手里**：这一层的**挂载路径**（根执行 `""`；一层子图 `"step1"`；两层 `"outer/inner"`）随每条回调由引擎发出来（`Site.Path`，装配时就定得下来），出口直接读它，**不必再按层各建一个出口**；`ObserveConfig.Path` 只在 site 给不出位置时兜底（旧装配的用法）；
-- **出口写记录**：非空时**每一条**记录（含运行级两条）都带 `pulse.AttrPath`；**为空不写**这个 key——空串会让「根」与「忘了传」长得一样；
+- **出口写记录**：非空时**每一条**记录（含运行级两条）都带 `flow.AttrPath`；**为空不写**这个 key——空串会让「根」与「忘了传」长得一样；
 - **记录层级自己拆**：按 `/` 分出挂载路径；Record 保持平面信封，静态树与活子执行分别从 Topology / Execution 快照查看。
 
 这条维度以前只能靠「按层各建一个出口」拿到（出口实例上带一个固定 path），阶段 2 之后引擎把位置随回调发出来，宿主少一层装配负担——`observe` 不认识图结构，它只是把回调里的 `Site.Path` 抄进记录。
@@ -695,7 +695,7 @@ Finished-only 的 completed/skipped 恢复节点不伪造业务计时记录，�
 obs, err := observe.NewRecordObserver(observe.ObserveConfig{
     Sink: sink, HostID: "host-1", TraceID: observe.NewTraceID(),
 })
-g, _ := pulse.New("demo", "演示图", pulse.WithObserver(obs))
+g, _ := pulse.New("demo", "演示图", flow.WithObserver(obs))
 ```
 
 单实例可复用于多图并发、也可复用于同一张图的多次运行：内部按 `(本次运行, 节点 id)` 记账（`Site.Execution` 进键），所以同一张图并发跑两次不串扰——记录靠 `pulse.execution` 分得开。

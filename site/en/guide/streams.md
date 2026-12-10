@@ -1,6 +1,6 @@
 # Streams
 
-Use `Key[pulse.Stream[T]]` for continuous production, individual acknowledgements, or live results across subgraphs. The slot publishes an endpoint; the endpoint manages sequences, a reading group, backpressure, and production status.
+For continuous production, individual acknowledgements, or live results across subgraphs, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `pulse.Key[flow.Stream[T]]`. The slot publishes an endpoint, which manages sequences, a reading group, backpressure, and production status.
 
 ## Complete example: one quota slot, two broadcast consumers
 
@@ -16,39 +16,40 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func run() error {
-	numbers := pulse.NewKey[pulse.Stream[int]]("numbers")
-	left := pulse.NewKey[pulse.Stream[int]]("left")
-	right := pulse.NewKey[pulse.Stream[int]]("right")
+	numbers := pulse.NewKey[flow.Stream[int]]("numbers")
+	left := pulse.NewKey[flow.Stream[int]]("left")
+	right := pulse.NewKey[flow.Stream[int]]("right")
 	g, err := pulse.New("stream-demo", "Managed broadcast", pulse.WithMaxRunning(1))
 	if err != nil {
 		return err
 	}
-	if err := pulse.ProduceStream(g, "source", "Produce numbers", numbers,
-		func(rc *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(g, "source", "Produce numbers", numbers,
+		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
 				}
 			}
 			return nil
-		}, pulse.WithBuffer(1)); err != nil {
+		}, flow.WithBuffer(1)); err != nil {
 		return err
 	}
-	if err := pulse.TeeStream(g, "broadcast", "Copy to both branches", numbers, pulse.Keys(left, right)); err != nil {
+	if err := flow.TeeStream(g, "broadcast", "Copy to both branches", numbers, pulse.Keys(left, right)); err != nil {
 		return err
 	}
 	var leftSum, rightSum int
-	if err := pulse.ConsumeStream(g, "left-sink", "Sum the left branch", left,
+	if err := flow.ConsumeStream(g, "left-sink", "Sum the left branch", left,
 		func(rc *pulse.RunCtx, value int) error {
 			leftSum += value
 			return nil
 		}); err != nil {
 		return err
 	}
-	if err := pulse.ConsumeStream(g, "right-sink", "Sum the right branch", right,
+	if err := flow.ConsumeStream(g, "right-sink", "Sum the right branch", right,
 		func(rc *pulse.RunCtx, value int) error {
 			rightSum += value
 			return nil
@@ -105,20 +106,20 @@ The sums are host demonstration state for one run, each written by one consumer 
 | `ConsumeStream` | `fn(*RunCtx, T) error` | Receive → HandleMessage → Ack on success |
 | `TeeStream` | `outs []Key[Stream[T]]` | Confirm one input's output batches, then Ack that input |
 
-All take `g, id, description, ...` and use the ordinary `NewNode` chain. `WithStreamAspects(pulse.Timeout(time.Second))` configures node aspects. Graph and execution aspects remain outside local aspects; repeated options append in declaration order, earlier aspects outermost. Options copy slices, while captured business state remains shared. Timeout waits for inner work to exit; real errors and panics remain failures.
+All take `g, id, description, ...` and use the ordinary `NewNode` chain. `flow.WithStreamAspects(pulse.Timeout(time.Second))` configures node aspects. Graph and execution aspects wrap local aspects. Repeated options append in declaration order, with earlier aspects outermost. Options copy slices, while captured business state remains shared. Timeout waits for inner work to exit and preserves real errors and panics as failures.
 
 `WithBuffer(n)` limits **queued + received but unacknowledged** messages. Managed streams default to 1; nonpositive sizes leave configuration unchanged. Receive does not release capacity; Ack does. ConsumeStream creates no buffer and rejects a positive size during assembly. TeeStream gives each output its own capacity. A slow branch applies bounded backpressure; it does not wait for every descendant's business work to finish or promise simultaneous visibility across outputs.
 
 Read `g.Validate().Warnings` after assembly to check for conditional managed-stream wait cycles. A `ConsumeStream` in a child graph can read one `TeeStream` branch to EOF while the other branch's reader waits for an ordinary `Out` that is published after the child finishes. If the second branch fills its buffer, the Tee can stall and leave the child and reader waiting for each other. The warning lists the mount paths and keys involved. The same wiring can complete when the messages fit in the buffer or a consumer stops early enough, so `Validate` and `Start` allow this topology.
 
-`WithMessageHandling(pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))` configures the current-message attempts of ConsumeStream/TeeStream. ProduceStream has no input message and rejects nonempty message configuration. `WithStreamSource(id, resumable)` declares source continuation capability, with the responsibilities described below.
+`flow.WithMessageHandling(flow.WithMessageRetry(3, 0), flow.WithMessageLimit(8))` configures the current-message attempts of ConsumeStream/TeeStream. ProduceStream has no input message and rejects nonempty message configuration. `flow.WithStreamSource(id, resumable)` declares source continuation capability, with the responsibilities described below.
 
 ## Manual NewNode, Receive, and Ack
 
-Add this function to an existing Go program with `fmt`, `io`, and `pulse` imports; an upstream producer supplies the input key. Use writers within their owning node's call chain, never in a goroutine that outlives the node. Serialize I/O on one RunCtx, including its Forks.
+Add this function to an existing Go program. Use the example's `pulse`, `flow`, and `fmt` imports and add `io`. An upstream producer supplies the input key. Use writers within their owning node's call chain. Serialize I/O on one RunCtx, including its Forks.
 
 ```go
-func addReader(g *pulse.Graph, key pulse.Key[pulse.Stream[int]]) error {
+func addReader(g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
 	return g.Add(pulse.NewNode("reader", "Handle and acknowledge each item", pulse.Requires(key), nil,
 		func(rc *pulse.RunCtx) error {
 			stream, err := pulse.Get(rc, key)
@@ -142,7 +143,7 @@ func addReader(g *pulse.Graph, key pulse.Key[pulse.Stream[int]]) error {
 }
 ```
 
-The matching producer calls `writer, err := pulse.OpenStream(rc, key, pulse.WithBuffer(1))` inside a node declaring `Provides(key)`, checks the error, and calls `writer.Send(value)`. Attach aspects directly to NewNode; OpenStream rejects WithStreamAspects and WithMessageHandling.
+The matching producer calls `writer, err := flow.OpenStream(rc, key, flow.WithBuffer(1))` inside a node declaring `Provides(key)`, checks the error, and calls `writer.Send(value)`. Attach aspects directly to NewNode; OpenStream rejects WithStreamAspects and WithMessageHandling.
 
 Delivery sequences start at 1. Ack is idempotent on the same acknowledged delivery. Nack expires that delivery and requeues the same sequence in the same reading group; it releases no capacity and advances no acknowledgement frontier. An old delivery after Nack/Stop returns `ErrDeliveryExpired` on acknowledgement. Cancellation never automatically Acks. Completed Send/Receive operations retain success even if cancellation arrives while they are reacquiring quota.
 
@@ -151,13 +152,13 @@ Delivery sequences start at 1. Ack is idempotent on the same acknowledged delive
 Messages returns the same queue as `<-chan Delivery[T]>` without a forwarding goroutine. It supports one reader only; competing FanOut workers must use Receive to register delivery ownership. This function needs `context` and `fmt`:
 
 ```go
-func readNative(rc *pulse.RunCtx, stream pulse.Stream[int]) error {
+func readNative(rc *pulse.RunCtx, stream flow.Stream[int]) error {
 	messages, err := stream.Messages(rc)
 	if err != nil {
 		return err
 	}
 	for {
-		var delivery pulse.Delivery[int]
+		var delivery flow.Delivery[int]
 		var ok bool
 		if err := rc.WaitStream(func(ctx context.Context) error {
 			select {
@@ -192,22 +193,22 @@ Use `err == io.EOF` to detect normal completion. If production fails with `io.EO
 
 The reader check exempts only **an output proven skipped, with no endpoint**, not merely a skipped business body. With all inputs skipped, node, graph, inherited, or execution aspects can still publish a stream before `next`, so these outputs still need a reader. For example, with capacity 1 and no reader, the first Send can finish while the second waits for capacity. A buffer is not a reader, and static checks do not infer how many messages an aspect sends. Normal skipping without effective aspects still succeeds. `WithoutAspects()` cuts inheritance only, not local, node, or explicitly supplied execution aspects. Topology/Validate use definition and FixSkip facts; Start also uses this run's SkipSeed and effective execution aspects. The definition-only allowance for host outlets still follows the next section.
 
-`stream.Stop(rc)` explicitly ends the entire reading group, expires remaining messages, and wakes the producer without counting cleanup as Ack. Returning **exactly** `pulse.ErrStreamStopped` from a ConsumeStream callback means the current item succeeded: Ack it first, then Stop. A wrapped stop error remains failure. ProduceStream finishes normally only when the writer really was stopped and its callback returns exact ErrStreamStopped. Manual producers handle normal stopping themselves; real wrapped failures must remain failures. A stopped TeeStream branch leaves other branches running; all branches stopped causes a normal upstream Stop.
+`stream.Stop(rc)` explicitly ends the entire reading group, expires remaining messages, and wakes the producer without counting cleanup as Ack. Returning **exactly** `pulseerrors.ErrStreamStopped` from a ConsumeStream callback means the current item succeeded: Ack it first, then Stop. A wrapped stop error remains failure. ProduceStream finishes normally only when the writer really was stopped and its callback returns exact ErrStreamStopped. Manual producers handle normal stopping themselves; real wrapped failures must remain failures. A stopped TeeStream branch leaves other branches running; all branches stopped causes a normal upstream Stop.
 
 The producer can also stop a stream it opened without becoming a reader.
 
 ## Subscribe from the host during execution
 
-Declare `g.DeclareOutput(pulse.NewPort(key))` and add a producer first, then use this function. It also needs `errors`; a skipped output is a normal outcome.
+Declare `g.DeclareOutput(pulse.NewPort(key))` and add a producer first, then use this function. Import the standard `errors` package and `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. A skipped output is a normal outcome.
 
 ```go
-func readHost(ctx context.Context, g *pulse.Graph, key pulse.Key[pulse.Stream[int]]) error {
+func readHost(ctx context.Context, g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
 	e, err := g.NewExecution(ctx, pulse.Inputs{})
 	if err != nil {
 		return err
 	}
 	defer e.Cancel()
-	subscription, err := pulse.SubscribeStream(e, key)
+	subscription, err := flow.SubscribeStream(e, key)
 	if err != nil {
 		return err
 	}
@@ -216,7 +217,7 @@ func readHost(ctx context.Context, g *pulse.Graph, key pulse.Key[pulse.Stream[in
 	}
 	for {
 		delivery, err := subscription.Receive(ctx)
-		if err == io.EOF || errors.Is(err, pulse.ErrSkipped) {
+		if err == io.EOF || errors.Is(err, pulseerrors.ErrSkipped) {
 			break
 		}
 		if err == nil {
@@ -242,8 +243,8 @@ A root stream read only by the host follows NewExecution → SubscribeStream →
 This assembly function works with readHost: create a parent, call addSubSource, declare the parent output, then call readHost. The child can produce independently without an input.
 
 ```go
-func addSubSource(parent *pulse.Graph, out pulse.Key[pulse.Stream[int]]) error {
-	inside := pulse.NewKey[pulse.Stream[int]]("child.numbers")
+func addSubSource(parent *pulse.Graph, out pulse.Key[flow.Stream[int]]) error {
+	inside := pulse.NewKey[flow.Stream[int]]("child.numbers")
 	child, err := pulse.New("source-module", "Reusable stream source")
 	if err != nil {
 		return err
@@ -251,8 +252,8 @@ func addSubSource(parent *pulse.Graph, out pulse.Key[pulse.Stream[int]]) error {
 	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 		return err
 	}
-	if err := pulse.ProduceStream(child, "source", "Produce three numbers", inside,
-		func(rc *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	if err := flow.ProduceStream(child, "source", "Produce three numbers", inside,
+		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
@@ -273,10 +274,10 @@ Sub has no aggregate input gate. In binds a stable source slot, including pendin
 Use HandleMessage for finite transforms: open outputs and receive the delivery outside its callback, then compute only this item's finite results inside. This function explicitly sets `WithMessageRetry(3, 0)` for **at most three attempts in total: the initial attempt plus up to two retries**. Failed attempts handle the same delivery without reading the next one:
 
 ```go
-func transform(rc *pulse.RunCtx, delivery pulse.Delivery[int], writer *pulse.StreamWriter[int]) error {
-	return pulse.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+func transform(rc *pulse.RunCtx, delivery flow.Delivery[int], writer *flow.StreamWriter[int]) error {
+	return flow.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
 		return writer.Send(value * 2)
-	}, pulse.WithMessageRetry(3, 0), pulse.WithMessageLimit(8))
+	}, flow.WithMessageRetry(3, 0), flow.WithMessageLimit(8))
 }
 ```
 

@@ -109,7 +109,7 @@ Use `g.Run(ctx, in)` when you only need to wait for completion. Use `NewExecutio
 
 To reuse default policies without structure, pass the Option returned by `g.Defaults()` to another graph's New. It snapshots the applied graph aspects, observer, and quota declarations at the call, without replaying original Options, copying nodes/ports/identity/sealing, or sealing the source. This is not an execution's effective environment after parent inheritance or ExecOption overrides. It replaces the target's complete default declarations; later WithMaxRunning / WithObserver still override and WithAspects still appends. Slices are independent; objects referenced by closures and observers remain host-managed.
 
-For continuous data, use `Key[pulse.Stream[T]]` and `ProduceStream` / `ConsumeStream` / `TeeStream`. Managed waits temporarily release business quota; explicit Ack releases in-flight capacity. The [complete stream example](site/en/guide/streams.md) broadcasts to two consumers with one quota slot, each summing to 6. For live host consumption, call `SubscribeStream` after `NewExecution` and before `Start`, then consume and acknowledge. `Wait` also waits for registered reading groups to complete or Stop. Sub connects live stream outputs early; ordinary values still bridge after successful child completion. Existing `Key[<-chan T]` and Produce/Consume/Tee keep native compatibility semantics without message acknowledgement, automatic rewind, or persistent-stream guarantees.
+An ordinary workflow needs only `github.com/Luo-root/pulse`. For continuous data, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `pulse.Key[flow.Stream[T]]` with `flow.ProduceStream`, `flow.ConsumeStream`, and `flow.TeeStream`. The [complete stream example](site/en/guide/streams.md) broadcasts to two consumers with one quota slot, each summing to 6. For live host consumption, call `flow.SubscribeStream` after `NewExecution` and before `Start`, then acknowledge each delivery or stop the subscription. `Wait` includes registered reading groups. Sub connects live stream outputs early. Ordinary values bridge after successful child completion. `flow.Produce`, `flow.Consume`, and `flow.Tee` continue to support native channels.
 
 ## Documentation
 
@@ -130,11 +130,11 @@ Read online: [English documentation](https://luo-root.github.io/pulse/en/) Â· [ä
 
 | Package | Responsibility | Dependencies |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | Common entry points for workflows, keys, and nodes, with compatibility forwarders | Go standard library plus `core/flow` and `core/errors` in the same module |
+| `github.com/Luo-root/pulse` | Define, assemble, run, and read results from ordinary workflows | Go standard library plus `core/flow` in the same module |
 | [github.com/Luo-root/pulse/core/flow](core/flow/README_en.md) | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README_en.md) | Error sentinels, structured errors, and cause checks | Go standard library |
-| [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | `pulse` |
-| [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | `pulse`, `core/errors`, `yaml.v3` |
+| [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | Go standard library, `core/flow` |
+| [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | Go standard library, `core/flow`, `core/errors`, `yaml.v3` |
 
 A normal skip means that a result is absent; the execution can still succeed. A real node error cancels this execution and retains its cause. `Retry` isolates failed attempts' writes to Pulse outputs. Application code owns database, HTTP, file, and other external side effects.
 

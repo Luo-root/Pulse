@@ -6,13 +6,13 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 
 | Import path | Responsibility | Dependencies | Reference |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | Common entry points for workflows, keys, and nodes, with compatibility forwarders | Standard library plus `core/flow` and `core/errors` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | Define, assemble, run, and read results from ordinary workflows | Standard library plus `core/flow` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
 | `github.com/Luo-root/pulse/core/flow` | Graph definition, execution, nodes and ports, subgraphs, aspects, streams, checkpoint bridge, and state views | Standard library and `core/errors` in the same module | [core/flow package reference](/en/packages/core/flow/) |
 | `github.com/Luo-root/pulse/core/errors` | Public sentinels, structured errors, and cause checks | Standard library | [core/errors package reference](/en/packages/core/errors/) · [Errors and troubleshooting](/en/reference/errors) |
-| `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `pulse` + standard library | [observe package reference](/en/packages/observe/) |
-| `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `pulse` + `core/errors` + `gopkg.in/yaml.v3` + standard library | [yaml package reference](/en/packages/yaml/) |
+| `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `core/flow`, standard library | [observe package reference](/en/packages/observe/) |
+| `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `core/flow`, `core/errors`, `gopkg.in/yaml.v3`, standard library | [yaml package reference](/en/packages/yaml/) |
 
-`observe` and `yaml` both depend on the root `pulse` package and can be used independently. Importing the root gives you the engine without third-party dependencies.
+The root package covers ordinary workflows. Import `core/flow` for streams, checkpoints, the Registry, event registration, or explicit references to view types. `observe` and `yaml` import `core/flow` directly and can be used independently.
 
 ## Find the right reference
 

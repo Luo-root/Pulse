@@ -109,7 +109,7 @@ func main() {
 
 只复用默认策略而不复用结构时，可把 `g.Defaults()` 返回的 Option 传给另一张图的 New。它在调用时快照已应用的图级切面、观察者与额度声明，不重放原 Option、不复制节点/端口/身份/封口状态，也不封源图；这不是父执行继承或 ExecOption 覆盖后的有效环境。它替换目标整组默认声明，其后的 WithMaxRunning / WithObserver 仍可覆盖，WithAspects 仍追加；切片独立，闭包与观察者引用的对象仍由宿主管理。
 
-连续数据使用 `Key[pulse.Stream[T]]` 与 `ProduceStream` / `ConsumeStream` / `TeeStream`。受管等待会暂时让出业务额度，显式 Ack 才释放在途容量；[完整流示例](site/guide/streams.md)用一个额度广播到两个消费端，各得到总和 6。需要宿主实时接收时，在 `NewExecution` 后、`Start` 前调用 `SubscribeStream` 并持续确认；`Wait` 也等已登记读取组完成或 Stop。Sub 的实时流出口提前接通，普通值仍等子执行成功后桥回。旧 `Key[<-chan T]` 与 Produce/Consume/Tee 保留原生兼容语义，无消息确认、自动倒带或持久流保证。
+普通工作流只需导入 `github.com/Luo-root/pulse`。处理连续数据时，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，使用 `pulse.Key[flow.Stream[T]]` 和 `flow.ProduceStream` / `flow.ConsumeStream` / `flow.TeeStream`。[完整流示例](site/guide/streams.md)用一个额度广播到两个消费端，各得到总和 6。宿主可在 `NewExecution` 后、`Start` 前用 `flow.SubscribeStream` 实时接收，逐条确认或主动停止。`Wait` 也等待已登记读取组完成。Sub 的实时流出口提前接通，普通值仍等子执行成功后桥回。`flow.Produce`、`flow.Consume` 和 `flow.Tee` 继续支持原生 channel。
 
 ## 阅读文档
 
@@ -130,11 +130,11 @@ func main() {
 
 | 包 | 职责 | 依赖 |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | 工作流、键、节点的常用入口与兼容转发 | Go 标准库、同模块的 `core/flow` 和 `core/errors` |
+| `github.com/Luo-root/pulse` | 普通工作流的定义、装配、运行与结果读取入口 | Go 标准库、同模块的 `core/flow` |
 | [github.com/Luo-root/pulse/core/flow](core/flow/README.md) | 定义、执行、数据流、子图、检查点桥与状态视图 | Go 标准库、同模块的 `core/errors` |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README.md) | 错误哨兵、结构化错误与错误链判据 | Go 标准库 |
-| [`pulse/observe`](observe/README.md) | 将引擎事件转换为结构化记录，接入日志与自定义出口 | `pulse` |
-| [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | `pulse`、`core/errors`、`yaml.v3` |
+| [`pulse/observe`](observe/README.md) | 将引擎事件转换为结构化记录，接入日志与自定义出口 | Go 标准库、`core/flow` |
+| [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | Go 标准库、`core/flow`、`core/errors`、`yaml.v3` |
 
 正常跳过表示没有这项结果，整次执行仍可成功。节点的真实错误会取消本次执行，并保留错误原因。`Retry` 隔离失败尝试对 Pulse 输出的写入；数据库、HTTP 请求、文件等外部副作用由业务负责。
 

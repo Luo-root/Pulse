@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // TestLoadOptionsQuotaPrecedence 钉住 `LoadOptions` 两个额度入口的**实际**优先级
@@ -53,7 +54,7 @@ func TestLoadOptionsQuotaPrecedence(t *testing.T) {
 					t.Fatalf("%s: newTemplateGraph: %v", c.name, err)
 				}
 			}
-			err = pulse.Produce(g, "p", "", src, need2)
+			err = flow.Produce(g, "p", "", src, need2)
 			if rejected := err != nil; rejected != c.wantRejected {
 				t.Fatalf("%s (template=%t): 装配期 %v，want rejected=%v（err=%v）", c.name, template, rejected, c.wantRejected, err)
 			}

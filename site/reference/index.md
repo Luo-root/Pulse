@@ -27,10 +27,10 @@
 | `ReadOutput` | 成功收尾后的声明出口读取 | 先检查 error，再处理三态 |
 | `Topology` | 定义结构与静态问题 | Topology、Mermaid，不启动也不封闭 |
 | `Snapshot` | 一次运行的无值状态样本 | Execution.Snapshot，不用于恢复 |
-| `Observer` | 生命周期回调 | WithObserver 或 WithExecObserver |
-| `CheckpointHooks` | 同步可靠确认与恢复桥接 | WithExecCheckpoint，通常由 Durable 集成 |
+| `flow.Observer` | 生命周期回调 | `flow.WithObserver` 或 `flow.WithExecObserver` |
+| `flow.CheckpointHooks` | 同步可靠确认与恢复桥接 | `flow.WithExecCheckpoint`，通常由 Durable 集成 |
 
-普通宿主只需根包。记录适配与 YAML 装配分别位于 `pulse/observe` 与 `pulse/yaml`，依赖方向始终由外围包指向根包。存储、Codec、持久 RunID 和运行所有权由独立 Durable 层负责。
+普通宿主只需根包。示例用 `flow` 指代 `github.com/Luo-root/pulse/core/flow`。记录适配与 YAML 装配分别位于 `pulse/observe` 与 `pulse/yaml`，这两个包直接依赖 `core/flow`。存储、Codec、持久 RunID 和运行所有权由独立 Durable 层负责。
 
 ## 查阅和排错顺序
 

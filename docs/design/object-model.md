@@ -7,7 +7,7 @@
 >
 > 读法：本文描述**目标模型**；今天的实现（`Graph` 定义 + 一份 `Execution` 一次运行）在 [`pulse.md`](pulse.md)，
 > 「现状 vs 目标」的逐条差距在下面第 2 节。设计**理念**（为什么这样取舍）在
-> [`philosophy.md`](philosophy.md)。
+> [`philosophy.md`](philosophy.md)。公开入口的现行归属见[包边界](package-boundaries.md)。
 
 ## 1. 一句话
 
@@ -124,7 +124,7 @@ func (g *Graph) Run(ctx context.Context, in Inputs, opts ...ExecOption) error
 
 `GraphShape.InPorts` / `OutPorts` 是首次成功声明序的完整端口，包括 unused 和透传；它们使 GraphShape 不再可整体比较，按 minor 发布并给迁移说明。Snapshot 没有值字段，也没有带值开关；节点与槽位分别采样，不承诺原子切面。运行中的节点已有 ready / skipped 输出是合法事实。
 
-Mermaid 归根包：`(*Topology).Mermaid(opts ...MermaidOption) string`，用 `WithMermaidSnapshot(s)` 叠状态。结构一律取 Topology，状态按图 ID + Path + Node ID 匹配，子执行再单独采样，不显示固定值与错误正文。YAML 的 `Analyze(data []byte, opts LoadOptions) (*pulse.Topology, error)` 无需注册表，仍需 GraphID 与静态选项，确保和 Load 的身份与判据对齐。Type 是文档标签，可沿绑定传播；无已知声明时为空串，不能证明真实 Go 类型或 literal 赋值性。
+Mermaid 由 `core/flow` 的 `(*Topology).Mermaid(opts ...MermaidOption) string` 提供，用同包的 `WithMermaidSnapshot(s)` 叠加状态。结构取自 Topology，状态按图 ID + Path + Node ID 匹配，子执行再单独采样，不显示固定值与错误正文。YAML 的 `Analyze(data []byte, opts LoadOptions) (*flow.Topology, error)` 无需注册表，仍需 GraphID 与静态选项，确保和 Load 的身份与判据对齐。Type 是文档标签，可沿绑定传播；无已知声明时为空串，不能证明真实 Go 类型或 literal 赋值性。
 
 ## 5. 事务性 Retry（本票硬要求）
 

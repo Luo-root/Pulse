@@ -154,13 +154,13 @@ Use `Only` in place of `Set` for that branch; do not write other outputs first. 
 
 `FanOut` takes `g, id, description, in, outs, fn, aspects...` in that order. At assembly time, it creates `id-1` through `id-N` nodes from the output count. Shard numbers start at 1. All instances share the supplied `description`, which may be empty, and remain distinguished by their IDs. Every instance reads the complete ordinary input value and chooses its work by shard number. It does not automatically divide a slice into pieces.
 
-Place this fragment in an assembly function returning `error`, with existing `g`, `docs` (`Key[[]string]`), and `r1`, `r2` (`Key[string]`):
+Import `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. Place this fragment in an assembly function returning `error`, with existing `g`, `docs` (`Key[[]string]`), and `r1`, `r2` (`Key[string]`).
 
 ```go
 if err := pulse.FanOut(g, "worker", "Process document shards", docs, pulse.Keys(r1, r2),
 	func(rc *pulse.RunCtx, shard int, values []string) (string, error) {
 		if shard > len(values) {
-			return "", pulse.NoValue()
+			return "", pulseerrors.NoValue()
 		}
 		return strings.ToUpper(values[shard-1]), nil
 	}); err != nil {

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func compositionOK(t *testing.T, err error) {
@@ -54,7 +55,7 @@ func TestApprovalAspectLeavesQuotaAvailableBeforeNext(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatalf("pre-next approval occupied the only business quota: %v", ctx.Err())
 	}
-	if calls.Load() != 0 || e.Snapshot().Nodes[0].Status != pulse.NodeStatusPending {
+	if calls.Load() != 0 || e.Snapshot().Nodes[0].Status != flow.NodeStatusPending {
 		t.Fatal("business entered before approval")
 	}
 	close(approved)

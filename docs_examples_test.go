@@ -323,10 +323,12 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		{name: "静态形状不能拍运行快照", doc: `topology.Snapshot()`, want: "Snapshot 挂在 Execution 上"},
 		{name: "静态 Mermaid", doc: `g.Topology().Mermaid()`},
 		{name: "叠加快照选项", doc: `top.Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))`, count: 2},
+		{name: "核心包叠加快照选项", doc: `top.Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))`, count: 2},
 		{name: "不能给执行渲染结构", doc: `exec.Mermaid()`, want: "Mermaid 挂在 Topology 上"},
 		{name: "不能给图定义渲染结构", doc: `g.Mermaid()`, want: "Mermaid 也应从 Topology 生成"},
 		{name: "裸传快照", doc: `top.Mermaid(e.Snapshot())`, count: 2, want: "WithMermaidSnapshot 选项"},
 		{name: "裸传快照字面量", doc: `top.Mermaid(&pulse.Snapshot{})`, want: "WithMermaidSnapshot 选项"},
+		{name: "裸传核心包快照字面量", doc: `top.Mermaid(&flow.Snapshot{})`, want: "WithMermaidSnapshot 选项"},
 		{name: "分析选项", doc: `pulseyaml.Analyze(data, pulseyaml.LoadOptions{GraphID: "demo"})`},
 		{name: "分析选项变量", doc: `pulseyaml.Analyze(data, opts)`},
 		{name: "分析缺少身份选项", doc: `pulseyaml.Analyze(data)`, want: "Analyze 要 data 与 LoadOptions"},
@@ -402,9 +404,11 @@ var (
 	// staleSourceSeed 认已删除的 `SourceSeed`（带不带包名都算同一处）。
 	staleSourceSeed = regexp.MustCompile(pulseQualifier + `SourceSeed`)
 	// 阶段 4：括号接收者覆盖 g.Topology().Mermaid() / Child.Snapshot() 等表达式。
-	viewCall    = regexp.MustCompile(`(\(\*[A-Za-z_][A-Za-z0-9_]*\)|[A-Za-z_][A-Za-z0-9_]*|\))\.(Snapshot|Mermaid)\(`)
-	analyzeCall = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*\.)?Analyze\(`)
-	outputCall  = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*\.)?ReadOutput(\[[^\n]+?\])?\(`)
+	viewCall              = regexp.MustCompile(`(\(\*[A-Za-z_][A-Za-z0-9_]*\)|[A-Za-z_][A-Za-z0-9_]*|\))\.(Snapshot|Mermaid)\(`)
+	snapshotLiteral       = regexp.MustCompile(`^&` + pulseQualifier + `Snapshot\{`)
+	mermaidSnapshotOption = regexp.MustCompile(`^` + pulseQualifier + `WithMermaidSnapshot\(`)
+	analyzeCall           = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*\.)?Analyze\(`)
+	outputCall            = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*\.)?ReadOutput(\[[^\n]+?\])?\(`)
 )
 
 // execSideNames 是「接收者写出来就是执行侧」的那些名字：执行句柄（`e` / `exec` …）、
@@ -575,10 +579,9 @@ func docExampleFindings(path, text string) (findings []string, checked, elided, 
 				bad = "Mermaid 挂在 Topology 上，不挂在 Execution 上"
 			}
 			for _, arg := range args {
-				if strings.Contains(arg, ".Snapshot(") || strings.HasPrefix(strings.TrimSpace(arg), "&Snapshot{") || strings.HasPrefix(strings.TrimSpace(arg), "&pulse.Snapshot{") {
-					if !strings.HasPrefix(strings.TrimSpace(arg), "pulse.WithMermaidSnapshot(") && !strings.HasPrefix(strings.TrimSpace(arg), "WithMermaidSnapshot(") {
-						bad = "Mermaid 叠加快照要用 WithMermaidSnapshot 选项"
-					}
+				arg = strings.TrimSpace(arg)
+				if (strings.Contains(arg, ".Snapshot(") || snapshotLiteral.MatchString(arg)) && !mermaidSnapshotOption.MatchString(arg) {
+					bad = "Mermaid 叠加快照要用 WithMermaidSnapshot 选项"
 				}
 			}
 		}

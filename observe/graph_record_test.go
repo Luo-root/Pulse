@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func testObsCfg(sink *MemorySink) ObserveConfig {
@@ -30,13 +31,13 @@ type recordingObserver struct {
 	log []string
 }
 
-func (o *recordingObserver) OnGraphStarted(_ pulse.Site) { o.add("GS") }
-func (o *recordingObserver) OnGraphFinished(_ pulse.Site, _ pulse.NodeFinishReason, _ error) {
+func (o *recordingObserver) OnGraphStarted(_ flow.Site) { o.add("GS") }
+func (o *recordingObserver) OnGraphFinished(_ flow.Site, _ flow.NodeFinishReason, _ error) {
 	o.add("GF")
 }
-func (o *recordingObserver) OnNodeWaiting(_ pulse.Site, _ string) { o.add("W") }
-func (o *recordingObserver) OnNodeRunning(_ pulse.Site, _ string) { o.add("R") }
-func (o *recordingObserver) OnNodeFinished(_ pulse.Site, _ string, _ pulse.NodeFinishReason, _ error) {
+func (o *recordingObserver) OnNodeWaiting(_ flow.Site, _ string) { o.add("W") }
+func (o *recordingObserver) OnNodeRunning(_ flow.Site, _ string) { o.add("R") }
+func (o *recordingObserver) OnNodeFinished(_ flow.Site, _ string, _ flow.NodeFinishReason, _ error) {
 	o.add("F")
 }
 
@@ -85,7 +86,7 @@ func TestRecordObserverSegments(t *testing.T) {
 	}
 	in := pulse.NewKey[string]("obs.in")
 	out := pulse.NewKey[string]("obs.out")
-	g := mustGraph(t, "test", pulse.WithObserver(obs))
+	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), pulse.Provides(out), func(rc *pulse.RunCtx) error {
@@ -112,7 +113,7 @@ func TestRecordObserverSegments(t *testing.T) {
 			}
 		case EventNodeRunFinished:
 			runs++
-			if rec.Status != string(pulse.NodeCompleted) {
+			if rec.Status != string(flow.NodeCompleted) {
 				t.Fatalf("run status = %q, want completed", rec.Status)
 			}
 			if rec.Duration <= 0 {
@@ -123,7 +124,7 @@ func TestRecordObserverSegments(t *testing.T) {
 			if rec.HostID != "h" || rec.TraceID != "tr-f" || rec.Source != SourceObserver {
 				t.Fatalf("envelope mismatch: %+v", rec)
 			}
-			if v, ok := Get[string](rec.Attrs, pulse.AttrNode); !ok || v != "n" {
+			if v, ok := Get[string](rec.Attrs, flow.AttrNode); !ok || v != "n" {
 				t.Fatalf("node attr: %q %v", v, ok)
 			}
 		}
@@ -141,7 +142,7 @@ func TestRecordObserverSkip(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := pulse.NewKey[string]("obs.sa")
-	g := mustGraph(t, "test", pulse.WithObserver(obs))
+	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	skipIn(t, g, &inputs, a)
 	if err := g.Add(pulse.NewNode("down", "", pulse.Requires(a), nil, func(rc *pulse.RunCtx) error {
@@ -159,7 +160,7 @@ func TestRecordObserverSkip(t *testing.T) {
 		switch rec.Event {
 		case EventNodeWaitFinished:
 			waits++
-			if rec.Status != string(pulse.NodeSkipped) {
+			if rec.Status != string(flow.NodeSkipped) {
 				t.Fatalf("skip wait status = %q, want skipped", rec.Status)
 			}
 		case EventNodeRunFinished:
@@ -181,7 +182,7 @@ func TestRecordObserverTwoNodeIdentities(t *testing.T) {
 	k1 := pulse.NewKey[string]("obs.c1")
 	k2 := pulse.NewKey[string]("obs.c2")
 	k3 := pulse.NewKey[string]("obs.c3")
-	g := mustGraph(t, "test", pulse.WithObserver(obs))
+	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, k1, "x")
 	pass := func(req, ack pulse.Key[string]) func(*pulse.RunCtx) error {
@@ -206,7 +207,7 @@ func TestRecordObserverTwoNodeIdentities(t *testing.T) {
 	waitNodes := map[string]int{}
 	runNodes := map[string]int{}
 	for _, rec := range sink.Snapshot() {
-		id, _ := Get[string](rec.Attrs, pulse.AttrNode)
+		id, _ := Get[string](rec.Attrs, flow.AttrNode)
 		switch rec.Event {
 		case EventNodeWaitFinished:
 			waitNodes[id]++
@@ -232,7 +233,7 @@ func TestRecordObserverCombinedWithHostObserver(t *testing.T) {
 	host := &recordingObserver{}
 	in := pulse.NewKey[string]("obs.cc.in")
 	out := pulse.NewKey[string]("obs.cc.out")
-	g := mustGraph(t, "test", pulse.WithObserver(pulse.MultiObserver{obs, host}))
+	g := mustGraph(t, "test", flow.WithObserver(flow.MultiObserver{obs, host}))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), pulse.Provides(out), func(rc *pulse.RunCtx) error {
@@ -283,7 +284,7 @@ func TestRecordObserverConcurrentGraphAttribution(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for _, graphID := range []string{"ga", "gb"} {
-		g := mustGraph(t, graphID, pulse.WithObserver(obs))
+		g := mustGraph(t, graphID, flow.WithObserver(obs))
 		var inputs pulse.Inputs
 		feedIn(t, g, &inputs, in, "x")
 		if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), pulse.Provides(out), func(rc *pulse.RunCtx) error {
@@ -311,19 +312,19 @@ func TestRecordObserverConcurrentGraphAttribution(t *testing.T) {
 		if rec.Event != EventNodeRunFinished {
 			continue
 		}
-		gid, ok := Get[string](rec.Attrs, pulse.AttrGraph)
+		gid, ok := Get[string](rec.Attrs, flow.AttrGraph)
 		if !ok {
-			t.Fatalf("record missing %s attr: %+v", pulse.AttrGraph, rec)
+			t.Fatalf("record missing %s attr: %+v", flow.AttrGraph, rec)
 		}
-		if v, ok := Get[string](rec.Attrs, pulse.AttrNode); !ok || v != "n" {
+		if v, ok := Get[string](rec.Attrs, flow.AttrNode); !ok || v != "n" {
 			t.Fatalf("node attr: %q %v", v, ok)
 		}
 		counts[gid]++
 	}
 	if counts["ga"] != 1 || counts["gb"] != 1 {
 		for i, rec := range sink.Snapshot() {
-			g, _ := Get[string](rec.Attrs, pulse.AttrGraph)
-			n, _ := Get[string](rec.Attrs, pulse.AttrNode)
+			g, _ := Get[string](rec.Attrs, flow.AttrGraph)
+			n, _ := Get[string](rec.Attrs, flow.AttrNode)
 			t.Logf("rec[%d] event=%s graph=%q node=%q status=%s", i, rec.Event, g, n, rec.Status)
 		}
 		t.Fatalf("graph attribution = %v, want ga=1 gb=1", counts)
@@ -344,7 +345,7 @@ func TestRecordObserverSameGraphTwiceDistinctExecutions(t *testing.T) {
 	}
 	in := pulse.NewKey[string]("twice.in")
 	out := pulse.NewKey[string]("twice.out")
-	g := mustGraph(t, "twice", pulse.WithObserver(obs))
+	g := mustGraph(t, "twice", flow.WithObserver(obs))
 	if err := g.DeclareInput(pulse.NewPort(in)); err != nil {
 		t.Fatal(err)
 	}
@@ -376,11 +377,11 @@ func TestRecordObserverSameGraphTwiceDistinctExecutions(t *testing.T) {
 
 	execs := map[string]int{}
 	for _, rec := range sink.Snapshot() {
-		eid, ok := Get[string](rec.Attrs, pulse.AttrExecution)
+		eid, ok := Get[string](rec.Attrs, flow.AttrExecution)
 		if !ok || eid == "" {
-			t.Fatalf("记录缺少本次运行的身份 %s：%+v", pulse.AttrExecution, rec)
+			t.Fatalf("记录缺少本次运行的身份 %s：%+v", flow.AttrExecution, rec)
 		}
-		if gid, ok := Get[string](rec.Attrs, pulse.AttrGraph); !ok || gid != "twice" {
+		if gid, ok := Get[string](rec.Attrs, flow.AttrGraph); !ok || gid != "twice" {
 			t.Fatalf("图归因 = %q %v, want twice", gid, ok)
 		}
 		execs[eid]++
@@ -405,7 +406,7 @@ func TestRecordObserverGraphSegments(t *testing.T) {
 	}
 	in := pulse.NewKey[string]("obs.gs.in")
 	out := pulse.NewKey[string]("obs.gs.out")
-	g := mustGraph(t, "segment", pulse.WithObserver(obs))
+	g := mustGraph(t, "segment", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), pulse.Provides(out), func(rc *pulse.RunCtx) error {
@@ -439,7 +440,7 @@ func TestRecordObserverGraphSegments(t *testing.T) {
 	if first.Status != "running" || first.Duration != 0 {
 		t.Fatalf("started = %+v, want status=running duration=0", first)
 	}
-	if last.Status != string(pulse.NodeCompleted) || last.Err != nil {
+	if last.Status != string(flow.NodeCompleted) || last.Err != nil {
 		t.Fatalf("finished = %+v, want status=completed err=nil", last)
 	}
 	// 验收口径：与宿主在 Run() 外掐的表同一数量级。本轮节点体睡 5ms，两端多出来
@@ -448,10 +449,10 @@ func TestRecordObserverGraphSegments(t *testing.T) {
 		t.Fatalf("finished.Duration = %v，宿主掐表 = %v：不同量级", last.Duration, elapsed)
 	}
 	for _, rec := range []Record{first, last} {
-		if got, ok := Get[string](rec.Attrs, pulse.AttrGraph); !ok || got != "segment" {
+		if got, ok := Get[string](rec.Attrs, flow.AttrGraph); !ok || got != "segment" {
 			t.Fatalf("%s 图归因 = %q %v, want segment", rec.Event, got, ok)
 		}
-		if v, ok := Get[string](rec.Attrs, pulse.AttrNode); ok {
+		if v, ok := Get[string](rec.Attrs, flow.AttrNode); ok {
 			t.Fatalf("%s 不该带节点维度: %q", rec.Event, v)
 		}
 		if rec.HostID != "h" || rec.TraceID != "tr-f" || rec.Source != SourceObserver {
@@ -470,7 +471,7 @@ func TestRecordObserverGraphFinishedFailed(t *testing.T) {
 	}
 	boom := errors.New("node boom")
 	out := pulse.NewKey[string]("obs.gfail.out")
-	g := mustGraph(t, "failgraph", pulse.WithObserver(obs))
+	g := mustGraph(t, "failgraph", flow.WithObserver(obs))
 	if err := g.Add(pulse.NewNode("bad", "", nil, pulse.Provides(out), func(rc *pulse.RunCtx) error {
 		time.Sleep(2 * time.Millisecond) // 让整轮耗时量得出来（毫秒以内会被计时精度取整成 0）
 		return boom
@@ -489,7 +490,7 @@ func TestRecordObserverGraphFinishedFailed(t *testing.T) {
 			started++
 		case EventGraphFinished:
 			finished++
-			if rec.Status != string(pulse.NodeFailed) {
+			if rec.Status != string(flow.NodeFailed) {
 				t.Fatalf("status = %q, want failed", rec.Status)
 			}
 			if rec.Duration <= 0 {
@@ -515,7 +516,7 @@ func TestRecordObserverGraphFinishedOnAllSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := pulse.NewKey[string]("obs.allskip")
-	g := mustGraph(t, "allskip", pulse.WithObserver(obs))
+	g := mustGraph(t, "allskip", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	skipIn(t, g, &inputs, a)
 	if err := g.Add(pulse.NewNode("down", "", pulse.Requires(a), nil, func(rc *pulse.RunCtx) error {
@@ -529,7 +530,7 @@ func TestRecordObserverGraphFinishedOnAllSkipped(t *testing.T) {
 	}
 	recs := sink.Snapshot()
 	last := recs[len(recs)-1]
-	if last.Event != EventGraphFinished || last.Status != string(pulse.NodeCompleted) || last.Err != nil {
+	if last.Event != EventGraphFinished || last.Status != string(flow.NodeCompleted) || last.Err != nil {
 		t.Fatalf("全跳过的一轮收尾 = %+v, want completed / nil", last)
 	}
 }
@@ -544,7 +545,7 @@ func TestRecordObserverGraphFinishedWithoutStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	obs.OnGraphFinished(pulse.Site{Graph: "orphan"}, pulse.NodeCompleted, nil)
+	obs.OnGraphFinished(flow.Site{Graph: "orphan"}, flow.NodeCompleted, nil)
 
 	recs := sink.Snapshot()
 	if len(recs) != 1 {
@@ -554,7 +555,7 @@ func TestRecordObserverGraphFinishedWithoutStarted(t *testing.T) {
 	if rec.Event != EventGraphFinished || rec.Status != "completed" || rec.Duration != 0 {
 		t.Fatalf("orphan finished = %+v", rec)
 	}
-	if got, ok := Get[string](rec.Attrs, pulse.AttrGraph); !ok || got != "orphan" {
+	if got, ok := Get[string](rec.Attrs, flow.AttrGraph); !ok || got != "orphan" {
 		t.Fatalf("图归因 = %q %v, want orphan", got, ok)
 	}
 }
@@ -587,18 +588,18 @@ func TestRecordObserverCapturesTimeBeforeAsyncDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	site := pulse.Site{Graph: "event-time", Execution: "event-time#1"}
+	site := flow.Site{Graph: "event-time", Execution: "event-time#1"}
 	before := time.Now()
 	obs.OnGraphStarted(site)
 	obs.OnNodeWaiting(site, "n")
 	obs.OnNodeRunning(site, "n")
 	aspectTime := time.Now()
-	obs.(pulse.AspectObserver).OnAspectEvent(pulse.AspectEvent{
-		Site: site, NodeID: "n", Time: aspectTime, Kind: pulse.AspectRetry,
+	obs.(flow.AspectObserver).OnAspectEvent(flow.AspectEvent{
+		Site: site, NodeID: "n", Time: aspectTime, Kind: flow.AspectRetry,
 	})
-	obs.OnNodeFinished(site, "n", pulse.NodeCompleted, nil)
-	obs.OnGraphFinished(site, pulse.NodeCompleted, nil)
-	obs.OnNodeFinished(site, "short-circuit", pulse.NodeFailed, errors.New("failed before Running"))
+	obs.OnNodeFinished(site, "n", flow.NodeCompleted, nil)
+	obs.OnGraphFinished(site, flow.NodeCompleted, nil)
+	obs.OnNodeFinished(site, "short-circuit", flow.NodeFailed, errors.New("failed before Running"))
 	after := time.Now()
 	if inner.count() != 0 {
 		t.Fatal("leaf sink escaped the delivery barrier")

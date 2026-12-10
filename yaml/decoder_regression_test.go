@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -60,8 +61,8 @@ func TestDecoderRejectsExtraDocuments(t *testing.T) {
 
 func assertDecoderRejects(t *testing.T, doc, want string) {
 	t.Helper()
-	reg := pulse.NewRegistry()
-	pulse.MustRegisterKey(reg, pulse.NewKey[string]("input"))
+	reg := flow.NewRegistry()
+	flow.MustRegisterKey(reg, pulse.NewKey[string]("input"))
 	reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
 	opts := pulseyaml.LoadOptions{GraphID: "decoder"}
 	g, plan, le := pulseyaml.Load([]byte(doc), reg, opts)
@@ -79,7 +80,7 @@ func assertDecoderRejects(t *testing.T, doc, want string) {
 
 func TestDecoderAcceptsSingleDocumentEndings(t *testing.T) {
 	const first = "version: 1\nnodes: [{id: first, uses: noop}]\n"
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
 	for _, tail := range []string{"", "\n  \n", "# final comment\n", "...\n", "...\n# final comment\n\n"} {
 		t.Run(fmt.Sprintf("%q", tail), func(t *testing.T) {
@@ -100,11 +101,11 @@ func TestDecoderAcceptsSingleDocumentEndings(t *testing.T) {
 }
 
 func TestDecoderPreservesSeedValuesAndKinds(t *testing.T) {
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	payload := pulse.NewKey[any]("payload")
 	custom := pulse.NewKey[string]("custom")
-	pulse.MustRegisterKey(reg, payload)
-	pulse.MustRegisterKey(reg, custom)
+	flow.MustRegisterKey(reg, payload)
+	flow.MustRegisterKey(reg, custom)
 	want := map[string]any{
 		"timeuot": "business value",
 		"retry":   map[string]any{"attmpts": 3},
@@ -183,7 +184,7 @@ func TestDecoderPreservesAspectDefaults(t *testing.T) {
 		{"negative-delay", "retry: {attempts: 2, delay: -1s},", 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reg := pulse.NewRegistry()
+			reg := flow.NewRegistry()
 			attempts := 0
 			failure := errors.New("body failed")
 			reg.MustRegister("fail", func(rc *pulse.RunCtx) error {

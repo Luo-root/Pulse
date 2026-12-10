@@ -4,7 +4,7 @@
 
 ## 安装 v0.5.2
 
-v0.5.2 包含当前对象模型、检查点桥与下列语法糖签名。应用应使用匹配的 v0.5.2 依赖：
+使用 v0.5.2 的应用应查阅该标签的文档和示例。
 
 ```sh
 go get github.com/Luo-root/pulse@v0.5.2
@@ -25,7 +25,11 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 ## 迁移至共享错误包
 
-根包的 `NoValue` 和四个错误类型名仍可使用。新代码可直接导入 `github.com/Luo-root/pulse/core/errors`，并用标准库的 `errors.Is` 和 `errors.As` 匹配。根包的哨兵变量与新常量初始值相等，给根变量赋值只会改变该变量。哨兵现在是带 `Error()` 方法的值，依赖哨兵动态类型的代码应改用 `errors.Is`。这些兼容变化随 minor 发布。
+将 `NoValue`、`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure` 和下列哨兵的引用移到 `github.com/Luo-root/pulse/core/errors`。本文用 `pulseerrors` 区分它和 Go 标准库的 `errors`。匹配仍用 `errors.Is` 和 `errors.As`。
+
+`ErrUndeclared`、`ErrConflict`、`ErrGraphStarted`、`ErrGraphNotStarted`、`ErrDuplicateSource`、`ErrNextCalledTwice`、`ErrSkipped`、`ErrStreamStopped`、`ErrDeliveryExpired`。
+
+哨兵现在是带 `Error()` 方法的常量。给旧根包变量赋值的代码需要移除该赋值。使用自行定义的业务错误表达应用自己的失败，用 `errors.Is` 检查引擎返回的哨兵身份。
 
 用 `encoding/json` 或 `gopkg.in/yaml.v3` 直接编码哨兵时，结果从空对象变为错误字符串。例如 `Snapshot().Graph.Err` 或 `observe.Record.Err` 直接持有哨兵时会体现这一变化。应用若对外提供固定的数据格式，请显式定义错误字段。内置 `SlogSink` 和 `LineSink` 继续使用相同的错误文本。
 
@@ -35,17 +39,26 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 ## 迁移至 core/flow
 
-图、执行、节点、键、流和检查点的类型定义位于 `github.com/Luo-root/pulse/core/flow`。已有根包调用可继续使用相同的名称和签名。根包的类型别名和函数转发可以与 `core/flow` 混用。同一文件同时使用两个导入路径时，可将新包导入为 `flow`。需要显式传递 Registry 解析的键引用时，可使用 `flow.KeyRef`，由 `ResolveKey`、`Requires` 或 `Provides` 取得有效引用。 [core/flow 包参考](../packages/core/flow/)
+下一次 minor 收窄根包的包级名称。普通工作流只需导入 `github.com/Luo-root/pulse`，从定义、接线、校验和执行到读取结果均可沿用。`Graph.Add`、`Graph.Validate`、`Graph.NewExecution`、`Execution.Start` 和 `Execution.Wait` 等接收者方法保留原方法集。保留的类型声明是 `core/flow` 的别名，两个导入路径的值可直接传给彼此的函数和方法。
+
+| 能力 | 根包保留的名称 |
+| --- | --- |
+| 图与执行 | `Graph`、`Execution`、`Option`、`ExecOption`、`ValidationReport`、`New`、`WithMaxRunning`、`WithExecMaxRunning` |
+| 节点与切面 | `Node`、`RunCtx`、`RunFunc`、`Aspect`、`NewNode`、`Requires`、`Provides`、`Deps`、`Get`、`TryGet`、`Set`、`Skip`、`WaitAll`、`Only`、`Retry`、`Timeout`、`NamedAspect`、`WithAspects`、`WithExecAspects`、`WithoutAspects` |
+| 键、端口和结果 | `Key`、`Port`、`Inputs`、`SlotState`、`NewKey`、`NewPort`、`Keys`、`Seed`、`SkipSeed`、`ReadOutput`、`SlotStatePending`、`SlotStateReady`、`SlotStateSkipped` |
+| 装配与批处理 | `SubBind`、`Batch`、`BatchItem`、`Sub`、`In`、`Out`、`Fix`、`FixSkip`、`Join`、`FanOut` |
+
+上节列出的错误名称从 `core/errors` 取用。其余旧根包的包级名称从 `github.com/Luo-root/pulse/core/flow` 取用，沿用原名称和函数签名。例如将 `pulse.OpenStream` 改为 `flow.OpenStream`，`pulse.WithExecCheckpoint` 改为 `flow.WithExecCheckpoint`，`pulse.NewRegistry` 改为 `flow.NewRegistry`，`pulse.WithExecObserver` 改为 `flow.WithExecObserver`。同一文件导入两个包时，将 `core/flow` 导入为 `flow`。用 `flow.KeyRef` 显式声明键引用，通过 `ResolveKey`、`Requires` 或 `Provides` 获取有效值。`observe` 和 `yaml` 继续从各自的包调用。 [core/flow 包参考](../packages/core/flow/)
 
 从 Pulse 仓库根目录运行 `go doc ./core/flow Graph.Add` 等命令，查看别名所指类型的方法文档。
 
 `core/flow` 的包名为 `pulse`。普通类型标签如 `int`、`pulse.Site` 和 `pulse.Stream[int]` 保持原有拼写。搬迁的定义类型现在通过 `reflect.Type.PkgPath()` 返回 `github.com/Luo-root/pulse/core/flow`，使用根包别名时也是如此。依赖定义路径做类型匹配的代码需要更新。包含 Pulse 类型的泛型实例可能在标签中显示完整定义路径，例如应用自己的 `payload[pulse.Site]`。
 
-编码器也可能从定义路径生成类型名。例如 `encoding/gob` 用 `gob.Register(pulse.Site{})` 为接口里的 `pulse.Site` 值生成新名称。已有数据使用旧名称时，在升级后的读写端改用 `gob.RegisterName("github.com/Luo-root/pulse.Site", pulse.Site{})`，以沿用旧数据中的注册名。其他受影响的类型按各自已写入的名称注册。本节的类型身份和编码兼容变化随 minor 版本发布。
+编码器也可能从定义路径生成类型名。例如 `encoding/gob` 用 `gob.Register(flow.Site{})` 为接口里的 `flow.Site` 值生成新名称。已有数据使用旧名称时，在升级后的读写端改用 `gob.RegisterName("github.com/Luo-root/pulse.Site", flow.Site{})`，以沿用旧数据中的注册名。其他受影响的类型按各自已写入的名称注册。本节的类型身份和编码兼容变化随 minor 版本发布。
 
 用升级后的应用构建实际的 Registry，调用 `reg.TypeTagOf(name)` 核对受影响的键，并更新根图和子图中的 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。用同一 Registry 运行 `yaml.Load` 并执行应用回归。`yaml.Analyze` 按配置原样保留标签，类型匹配由 `yaml.Load` 检查。回退时一并恢复旧配置和旧二进制。
 
-Durable 应用需用升级前写入的记录验证旧定义指纹和恢复兼容性。本次配对联测验证同一候选写入并跨进程恢复，旧记录的升级验收在 Durable 迁移中进行。 [#593](https://github.com/Luo-root/pulse/issues/593)
+Durable 应用升级前应在旧记录的副本上验证 `Resume`。例如，业务键 `Payload[pulse.Site]` 的类型标签随定义路径变化时，旧记录的定义指纹将不匹配，`Resume` 返回 `durable.ErrConflict`。请保留受影响的记录及对应的旧二进制和配置。本次配对联测覆盖由同一代码版本写入的记录跨进程恢复。 [Durable 旧记录兼容性 #163](https://github.com/Luo-root/pulse-durable/issues/163)
 
 ## 迁移至校验报告
 

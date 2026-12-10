@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
@@ -28,7 +30,7 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 			if err := g.Add(pulse.NewNode("n", "原有Retry用法", nil, nil, func(*pulse.RunCtx) error {
 				calls++
 				if skip {
-					return pulse.NoValue()
+					return coreerrors.NoValue()
 				}
 				if calls == 1 {
 					return cause
@@ -37,7 +39,7 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 			}, pulse.Retry(3, time.Millisecond))); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Run(ctx, pulse.Inputs{}, pulse.WithExecObserver(pulse.MultiObserver{legacy, obs})); err != nil {
+			if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(flow.MultiObserver{legacy, obs})); err != nil {
 				t.Fatal(err)
 			}
 			if got := legacy.snapshot(); !reflect.DeepEqual(got, []string{"GS", "W", "R", "F", "GF"}) {
@@ -51,14 +53,14 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 					segments++
 					continue
 				}
-				phase, _ := Get[string](r.Attrs, pulse.AttrAspectPhase)
+				phase, _ := Get[string](r.Attrs, flow.AttrAspectPhase)
 				phases = append(phases, phase)
-				graph, _ := Get[string](r.Attrs, pulse.AttrGraph)
-				node, _ := Get[string](r.Attrs, pulse.AttrNode)
-				exec, _ := Get[string](r.Attrs, pulse.AttrExecution)
-				kind, _ := Get[string](r.Attrs, pulse.AttrAspect)
-				boundary, _ := Get[int64](r.Attrs, pulse.AttrBoundary)
-				limit, _ := Get[int64](r.Attrs, pulse.AttrAttemptLimit)
+				graph, _ := Get[string](r.Attrs, flow.AttrGraph)
+				node, _ := Get[string](r.Attrs, flow.AttrNode)
+				exec, _ := Get[string](r.Attrs, flow.AttrExecution)
+				kind, _ := Get[string](r.Attrs, flow.AttrAspect)
+				boundary, _ := Get[int64](r.Attrs, flow.AttrBoundary)
+				limit, _ := Get[int64](r.Attrs, flow.AttrAttemptLimit)
 				if graph != "auto-aspect" || node != "n" || exec == "" || kind != "retry" || boundary != 1 || limit != 3 ||
 					r.HostID != "h" || r.TraceID != "tr-f" || r.Source != SourceObserver || r.Time.IsZero() {
 					t.Fatalf("record=%+v attrs=%v", r, r.Attrs)
@@ -68,8 +70,8 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 				}
 				execution = exec
 				if phase == "attempt_finished" {
-					attempt, _ := Get[int64](r.Attrs, pulse.AttrAttempt)
-					origin, _ := Get[string](r.Attrs, pulse.AttrAttemptOrigin)
+					attempt, _ := Get[int64](r.Attrs, flow.AttrAttempt)
+					origin, _ := Get[string](r.Attrs, flow.AttrAttemptOrigin)
 					want := "completed"
 					if skip {
 						want = "skipped"
@@ -84,7 +86,7 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 					}
 				}
 				if phase == "backoff_finished" {
-					delay, _ := Get[int64](r.Attrs, pulse.AttrRetryDelay)
+					delay, _ := Get[int64](r.Attrs, flow.AttrRetryDelay)
 					if delay != int64(time.Millisecond) || r.Duration <= 0 || r.Status != "completed" {
 						t.Fatalf("backoff=%+v", r)
 					}
@@ -132,7 +134,7 @@ func TestRecordObserverAspectSinkPanicAndReentrantSnapshot(t *testing.T) {
 	}, pulse.Retry(2, 0))); err != nil {
 		t.Fatal(err)
 	}
-	sink.exec, err = g.NewExecution(ctx, pulse.Inputs{}, pulse.WithExecObserver(obs))
+	sink.exec, err = g.NewExecution(ctx, pulse.Inputs{}, flow.WithExecObserver(obs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +162,7 @@ func TestRecordObserverAspectTimeoutAndNamedRecords(t *testing.T) {
 	}, custom, pulse.Timeout(time.Millisecond))); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Run(ctx, pulse.Inputs{}, pulse.WithExecObserver(obs)); err == nil {
+	if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(obs)); err == nil {
 		t.Fatal("timeout lost")
 	}
 	var phases []string
@@ -168,17 +170,17 @@ func TestRecordObserverAspectTimeoutAndNamedRecords(t *testing.T) {
 		if r.Event != EventAspect {
 			continue
 		}
-		kind, _ := Get[string](r.Attrs, pulse.AttrAspect)
-		phase, _ := Get[string](r.Attrs, pulse.AttrAspectPhase)
+		kind, _ := Get[string](r.Attrs, flow.AttrAspect)
+		phase, _ := Get[string](r.Attrs, flow.AttrAspectPhase)
 		phases = append(phases, kind+":"+phase)
 		if kind == "custom" {
-			name, _ := Get[string](r.Attrs, pulse.AttrAspectName)
+			name, _ := Get[string](r.Attrs, flow.AttrAspectName)
 			if name != "gate" {
 				t.Fatalf("name=%q", name)
 			}
 		} else {
-			parent, _ := Get[int64](r.Attrs, pulse.AttrParentBoundary)
-			duration, _ := Get[int64](r.Attrs, pulse.AttrTimeout)
+			parent, _ := Get[int64](r.Attrs, flow.AttrParentBoundary)
+			duration, _ := Get[int64](r.Attrs, flow.AttrTimeout)
 			if parent != 1 || duration != int64(time.Millisecond) {
 				t.Fatalf("timeout attrs=%v", r.Attrs)
 			}
@@ -219,7 +221,7 @@ func TestRecordObserverCleanupDoesNotCancelRPCFailure(t *testing.T) {
 					}, aspect)); err != nil {
 						t.Fatal(err)
 					}
-					if err := g.Run(ctx, pulse.Inputs{}, pulse.WithExecObserver(obs)); !errors.Is(err, failure) {
+					if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(obs)); !errors.Is(err, failure) {
 						t.Fatalf("original failure lost: %v", err)
 					}
 					var terminals, lifecycle int
@@ -233,7 +235,7 @@ func TestRecordObserverCleanupDoesNotCancelRPCFailure(t *testing.T) {
 						if record.Event != EventAspect {
 							continue
 						}
-						phase, _ := Get[string](record.Attrs, pulse.AttrAspectPhase)
+						phase, _ := Get[string](record.Attrs, flow.AttrAspectPhase)
 						if phase != "finished" && phase != "attempt_finished" {
 							continue
 						}

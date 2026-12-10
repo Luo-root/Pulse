@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // #294：`pulse.path` 的**取值面在装配期**（每一层按自己的挂载路径收）、**出口写记录**
@@ -18,7 +19,7 @@ func TestPathWrittenOnEveryRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := pulse.NewKey[string]("path.in")
-	g := mustGraph(t, "P", pulse.WithObserver(obs))
+	g := mustGraph(t, "P", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), nil, func(rc *pulse.RunCtx) error {
@@ -36,9 +37,9 @@ func TestPathWrittenOnEveryRecord(t *testing.T) {
 	}
 	// **每一条**都带：运行级两条也算（它们同样属于这一层）。
 	for _, rec := range recs {
-		got, ok := Get[string](rec.Attrs, pulse.AttrPath)
+		got, ok := Get[string](rec.Attrs, flow.AttrPath)
 		if !ok || got != "step1" {
-			t.Fatalf("%s 这条应当带 %s=step1，实得 (%q, %v)", rec.Event, pulse.AttrPath, got, ok)
+			t.Fatalf("%s 这条应当带 %s=step1，实得 (%q, %v)", rec.Event, flow.AttrPath, got, ok)
 		}
 	}
 }
@@ -52,7 +53,7 @@ func TestPathEmptyIsNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := pulse.NewKey[string]("path0.in")
-	g := mustGraph(t, "P", pulse.WithObserver(obs))
+	g := mustGraph(t, "P", flow.WithObserver(obs))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), nil, func(rc *pulse.RunCtx) error {
@@ -65,8 +66,8 @@ func TestPathEmptyIsNotWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rec := range sink.Snapshot() {
-		if v, ok := Get[string](rec.Attrs, pulse.AttrPath); ok {
-			t.Fatalf("Path 为空时不该写 %s（实得 %q）：%s", pulse.AttrPath, v, rec.Event)
+		if v, ok := Get[string](rec.Attrs, flow.AttrPath); ok {
+			t.Fatalf("Path 为空时不该写 %s（实得 %q）：%s", flow.AttrPath, v, rec.Event)
 		}
 	}
 }
@@ -85,7 +86,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 	outA := pulse.NewKey[string]("np.outA")
 	outB := pulse.NewKey[string]("np.outB")
 
-	g := mustGraph(t, "P", pulse.WithObserver(parent))
+	g := mustGraph(t, "P", flow.WithObserver(parent))
 	var inputs pulse.Inputs
 	feedIn(t, g, &inputs, in, "x")
 
@@ -99,7 +100,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		child := mustGraph(t, graphID, pulse.WithObserver(childObs))
+		child := mustGraph(t, graphID, flow.WithObserver(childObs))
 		if err := child.DeclareInput(pulse.NewPort(cin)); err != nil {
 			t.Fatalf("DeclareInput = %v", err)
 		}
@@ -132,7 +133,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 
 	byPath := map[string][]Record{}
 	for _, rec := range sink.Snapshot() {
-		p, _ := Get[string](rec.Attrs, pulse.AttrPath) // 没有这个 attr → 空桶（父图自己的记录）
+		p, _ := Get[string](rec.Attrs, flow.AttrPath) // 没有这个 attr → 空桶（父图自己的记录）
 		byPath[p] = append(byPath[p], rec)
 	}
 	for _, tc := range []struct{ path, graphID string }{{"a", "P/a"}, {"b", "P/b"}} {
@@ -143,7 +144,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 		}
 		var started, finished, waits, runs int
 		for _, rec := range recs {
-			if gid, _ := Get[string](rec.Attrs, pulse.AttrGraph); gid != tc.graphID {
+			if gid, _ := Get[string](rec.Attrs, flow.AttrGraph); gid != tc.graphID {
 				t.Fatalf("path=%q 的图归因 = %q，want %q", tc.path, gid, tc.graphID)
 			}
 			switch rec.Event {
@@ -155,7 +156,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 				waits++
 			case EventNodeRunFinished:
 				runs++
-				if nid, _ := Get[string](rec.Attrs, pulse.AttrNode); nid != "inner" {
+				if nid, _ := Get[string](rec.Attrs, flow.AttrNode); nid != "inner" {
 					t.Fatalf("path=%q 的节点归因 = %q，want inner", tc.path, nid)
 				}
 			}
@@ -172,8 +173,8 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 			len(parentRecs), eventsOf(parentRecs))
 	}
 	for _, rec := range parentRecs {
-		if _, ok := Get[string](rec.Attrs, pulse.AttrPath); ok {
-			t.Fatalf("父图自己的记录不该带 %s：%s", pulse.AttrPath, rec.Event)
+		if _, ok := Get[string](rec.Attrs, flow.AttrPath); ok {
+			t.Fatalf("父图自己的记录不该带 %s：%s", flow.AttrPath, rec.Event)
 		}
 	}
 }
@@ -183,12 +184,12 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 // 改成写空串还以为没差别。
 func TestGetDistinguishesAbsentFromEmpty(t *testing.T) {
 	var rec Record
-	Set(&rec.Attrs, pulse.AttrPath, "")
-	if v, ok := Get[string](rec.Attrs, pulse.AttrPath); !ok || v != "" {
+	Set(&rec.Attrs, flow.AttrPath, "")
+	if v, ok := Get[string](rec.Attrs, flow.AttrPath); !ok || v != "" {
 		t.Fatalf("显式写入空串应当 ok=true：(%q, %v)", v, ok)
 	}
 	var other Record
-	if _, ok := Get[string](other.Attrs, pulse.AttrPath); ok {
+	if _, ok := Get[string](other.Attrs, flow.AttrPath); ok {
 		t.Fatal("没写过这个 key 应当 ok=false")
 	}
 }

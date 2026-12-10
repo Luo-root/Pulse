@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -11,8 +12,8 @@ import (
 // 节点在 `nodes[]` 里。这条只钉**根图**——子图与节点那两处要等 `Topology()`
 // 才读得回来，那是同一阶段的第二步。
 func TestLoadRootDescription(t *testing.T) {
-	reg := pulse.NewRegistry()
-	pulse.MustRegisterKey(reg, pulse.NewKey[string]("d.in"))
+	reg := flow.NewRegistry()
+	flow.MustRegisterKey(reg, pulse.NewKey[string]("d.in"))
 	reg.MustRegister("f", func(rc *pulse.RunCtx) error { return nil })
 
 	const doc = `

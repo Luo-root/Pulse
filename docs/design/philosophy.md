@@ -69,7 +69,7 @@ Pulse 的产品方向是**数据驱动、可观测、可组合的 Go workflow-en
 
 ### A6 引擎无第三方依赖，能力分层
 
-**一句话**　根包 `pulse` 通过 `core/flow` 和 `core/errors` 提供公开入口。`core/flow` 依赖标准库和 `core/errors`。`observe` 和 `yaml` 经根包接入，分别提供观测与声明式装图。
+根包 `pulse` 通过 `core/flow` 提供普通工作流入口。`core/flow` 依赖标准库和 `core/errors`。`observe` 和 `yaml` 直接接入 `core/flow`，分别提供观测与声明式装图。
 
 **为什么**：引擎是别人系统里的地基，不能把依赖树带进宿主的供应链；而观测 / 装配是可以选装的能力。
 

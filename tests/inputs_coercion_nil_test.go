@@ -9,6 +9,7 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -32,8 +33,8 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 	for _, mode := range []string{"SeedByName", "FixByName"} {
 		t.Run(mode, func(t *testing.T) {
 			key := p.NewKey[T]("value")
-			reg := p.NewRegistry()
-			inputsCoercionNilOK(t, p.RegisterKey(reg, key))
+			reg := flow.NewRegistry()
+			inputsCoercionNilOK(t, flow.RegisterKey(reg, key))
 			typeTag := reflect.TypeFor[T]().String()
 			g := inputsCoercionNilGraph(t, "coercion")
 			inputsCoercionNilOK(t, g.DeclareInput(p.NewPort(key)))
@@ -53,9 +54,9 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 			var in p.Inputs
 			output := key
 			if mode == "SeedByName" {
-				inputsCoercionNilOK(t, p.SeedByName(&in, reg, key.Name(), typeTag, raw))
+				inputsCoercionNilOK(t, flow.SeedByName(&in, reg, key.Name(), typeTag, raw))
 			} else {
-				bind, err := p.FixByName(reg, key.Name(), typeTag, raw)
+				bind, err := flow.FixByName(reg, key.Name(), typeTag, raw)
 				inputsCoercionNilOK(t, err)
 				parent := inputsCoercionNilGraph(t, "parent")
 				output = p.NewKey[T]("parent.value")
@@ -145,16 +146,16 @@ func TestInputsCoercionPreservesNilContainers(t *testing.T) {
 func inputsCoercionNilReject[T any](t *testing.T, raw any, detail string) {
 	t.Helper()
 	key := p.NewKey[T]("value")
-	reg := p.NewRegistry()
-	inputsCoercionNilOK(t, p.RegisterKey(reg, key))
+	reg := flow.NewRegistry()
+	inputsCoercionNilOK(t, flow.RegisterKey(reg, key))
 	for _, mode := range []string{"SeedByName", "FixByName"} {
 		t.Run(mode, func(t *testing.T) {
 			var err error
 			if mode == "SeedByName" {
 				var in p.Inputs
-				err = p.SeedByName(&in, reg, key.Name(), reflect.TypeFor[T]().String(), raw)
+				err = flow.SeedByName(&in, reg, key.Name(), reflect.TypeFor[T]().String(), raw)
 			} else {
-				_, err = p.FixByName(reg, key.Name(), reflect.TypeFor[T]().String(), raw)
+				_, err = flow.FixByName(reg, key.Name(), reflect.TypeFor[T]().String(), raw)
 			}
 			if err == nil {
 				t.Fatalf("accepted %T as %s", raw, reflect.TypeFor[T]())
@@ -215,8 +216,8 @@ func TestYAMLInputMapKeyCollision(t *testing.T) {
 	for _, collision := range []bool{true, false} {
 		t.Run(fmt.Sprint("collision=", collision), func(t *testing.T) {
 			key := p.NewKey[map[int]string]("mapping")
-			reg := p.NewRegistry()
-			p.MustRegisterKey(reg, key)
+			reg := flow.NewRegistry()
+			flow.MustRegisterKey(reg, key)
 			reg.MustRegister("reader", func(rc *p.RunCtx) error {
 				got, err := p.Get(rc, key)
 				if err != nil {

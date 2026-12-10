@@ -27,10 +27,10 @@ Performance, SQLite, and recovery data are available in the [unified production 
 | `ReadOutput` | Declared outputs after successful finalization | Check error first, then handle the three states |
 | `Topology` | Definition structure and static problems | Topology, Mermaid; no execution or sealing |
 | `Snapshot` | Value-free state sample of one execution | Execution.Snapshot; not a recovery plan |
-| `Observer` | Lifecycle callbacks | WithObserver or WithExecObserver |
-| `CheckpointHooks` | Synchronous reliable confirmation and recovery bridge | WithExecCheckpoint, usually integrated by Durable |
+| `flow.Observer` | Lifecycle callbacks | `flow.WithObserver` or `flow.WithExecObserver` |
+| `flow.CheckpointHooks` | Synchronous reliable confirmation and recovery bridge | `flow.WithExecCheckpoint`, usually integrated by Durable |
 
-Ordinary hosts need only the root package. Record adaptation and YAML assembly live in `pulse/observe` and `pulse/yaml`; dependencies always point from these packages toward the root. The independent Durable layer owns storage, codecs, persistent RunIDs, and run ownership.
+Ordinary hosts need only the root package. The examples refer to `github.com/Luo-root/pulse/core/flow` as `flow`. Record adaptation and YAML assembly live in `pulse/observe` and `pulse/yaml`, which import `core/flow` directly. The independent Durable layer owns storage, codecs, persistent RunIDs, and run ownership.
 
 ## Inspection and troubleshooting order
 

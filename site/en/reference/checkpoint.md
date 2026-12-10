@@ -23,6 +23,8 @@ The persistent layer must atomically save terminal status and all outputs as one
 
 ## Public bridge entries
 
+Import checkpoint types and options from `github.com/Luo-root/pulse/core/flow` as `flow`. Import structured checkpoint errors from `github.com/Luo-root/pulse/core/errors` as `pulseerrors`.
+
 | Entry | Purpose |
 |---|---|
 | `Graph.CheckpointNodes` | Recursively copy static nodes, mount paths, Requires/Provides, and real reflect.Type |
@@ -47,7 +49,7 @@ type CheckpointHooks struct {
 
 All four hooks and a nonempty root scope are required. Hooks run synchronously outside engine locks, may be concurrent, and must be concurrency-safe. OpenAttempt returns persistent Scope, Index, and Exhausted; an active complete-node root attempt may also carry the Values subset described below. FailAttempt confirms a real failure before another attempt opens. OpenChild verifies the actual child and inputs and returns results for that scope. Commit confirms the complete node chain's result.
 
-After fully validating history and reliably confirming a final business failure in the scope, the bridge returns either `&pulse.CheckpointScopeFailure{Scope: request.Attempt}` or the signal from `request.ScopeFailureWithNestedPassThrough()` directly from `OpenChild`, with no results. Before installing a restore plan, Core passes a `*CheckpointScopeFailure` to the parent chain. The parent Retry may advance within its remaining budget, and a parent aspect may catch the error. The signal must match the request's nonempty Attempt. Wrapped signals, mismatched scopes, accompanying results, and signals from other hooks remain checkpoint failures. For a root scope the integration returns the confirmed failure before decoding, restore events, and Start. Recovery does not reconstruct the original business error text or identity.
+After fully validating history and reliably confirming a final business failure in the scope, the bridge returns either `&pulseerrors.CheckpointScopeFailure{Scope: request.Attempt}` or the signal from `request.ScopeFailureWithNestedPassThrough()` directly from `OpenChild`, with no results. Before installing a restore plan, Core passes a `*CheckpointScopeFailure` to the parent chain. The parent Retry may advance within its remaining budget, and a parent aspect may catch the error. The signal must match the request's nonempty Attempt. Wrapped signals, mismatched scopes, accompanying results, and signals from other hooks remain checkpoint failures. For a root scope the integration returns the confirmed failure before decoding, restore events, and Start. Recovery does not reconstruct the original business error text or identity.
 
 If the mount aspect handles this failure and returns normally, directly passed-through live streams still follow their parent sources. A bridge that can validate and read stream references before the intervening mounts have persisted scopes may enable nested pass-through with `ScopeFailureWithNestedPassThrough()`. Each intervening mount must have no effective aspects, and its `In` and `Out` bindings must lead back to a parent source bound for this execution. The mount checkpoints the source's stream descriptor or skipped state.
 
@@ -72,7 +74,7 @@ Recovery sets must be closed over ordinary-value dependencies: internal ordinary
 This integration fragment assumes host-supplied `g`, `ctx`, `in`, `scope`, complete `hooks`, and decoded `records`, inside a function returning `error`:
 
 ```go
-e, err := g.NewExecution(ctx, in, pulse.WithExecCheckpoint(scope, hooks))
+e, err := g.NewExecution(ctx, in, flow.WithExecCheckpoint(scope, hooks))
 if err != nil {
 	return err
 }

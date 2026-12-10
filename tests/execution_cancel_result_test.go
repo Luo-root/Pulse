@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 节点正常返回与整轮取消分别判断；这也是中英文取消指南的可执行依据。
@@ -37,10 +38,10 @@ func TestCompletedBodyRetainsHostCancellation(t *testing.T) {
 		}
 	}
 	state := e.Snapshot()
-	if state.Nodes[0].Status != pulse.NodeStatusCompleted || state.Nodes[0].Err != nil {
+	if state.Nodes[0].Status != flow.NodeStatusCompleted || state.Nodes[0].Err != nil {
 		t.Fatalf("body returned nil: node = %+v", state.Nodes[0])
 	}
-	if state.Graph.Status != pulse.GraphStatusCanceled || !errors.Is(state.Graph.Err, context.Canceled) {
+	if state.Graph.Status != flow.GraphStatusCanceled || !errors.Is(state.Graph.Err, context.Canceled) {
 		t.Fatalf("run canceled before finalization: graph = %+v", state.Graph)
 	}
 }
@@ -49,13 +50,13 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 	firstFailure := errors.New("first attempt failed")
 	for _, tc := range []struct {
 		name     string
-		cancelAt pulse.AspectPhase
+		cancelAt flow.AspectPhase
 		wantErr  error
 		wantRuns int
 	}{
 		{name: "退避完成后正常重试", wantRuns: 2},
-		{name: "退避完成回调中取消", cancelAt: pulse.AspectBackoffFinished, wantErr: context.Canceled, wantRuns: 1},
-		{name: "确认失败后取消保留原错误", cancelAt: pulse.AspectAttemptFinished, wantErr: firstFailure, wantRuns: 1},
+		{name: "退避完成回调中取消", cancelAt: flow.AspectBackoffFinished, wantErr: context.Canceled, wantRuns: 1},
+		{name: "确认失败后取消保留原错误", cancelAt: flow.AspectAttemptFinished, wantErr: firstFailure, wantRuns: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -80,11 +81,11 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 			}
 			var attempts []int
 			var retries []int
-			observer := pulse.ObserverFunc{Aspect: func(e pulse.AspectEvent) {
+			observer := flow.ObserverFunc{Aspect: func(e flow.AspectEvent) {
 				switch e.Phase {
-				case pulse.AspectAttemptStarted:
+				case flow.AspectAttemptStarted:
 					attempts = append(attempts, e.Attempt)
-				case pulse.AspectRetrying:
+				case flow.AspectRetrying:
 					retries = append(retries, e.Attempt)
 				}
 				// 退避完成事件同步发送，回调返回前取消，无须用睡眠猜测时序。
@@ -92,7 +93,7 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 					cancel()
 				}
 			}}
-			if err := g.Run(ctx, pulse.Inputs{}, pulse.WithExecObserver(observer)); !errors.Is(err, tc.wantErr) {
+			if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(observer)); !errors.Is(err, tc.wantErr) {
 				t.Errorf("Run = %v, want %v", err, tc.wantErr)
 			}
 			if innerCalls != tc.wantRuns || bodyCalls != tc.wantRuns {

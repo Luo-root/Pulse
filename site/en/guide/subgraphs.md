@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -102,7 +103,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	e, err := parent.NewExecution(context.Background(), in, pulse.WithExecObserver(obs))
+	e, err := parent.NewExecution(context.Background(), in, flow.WithExecObserver(obs))
 	if err != nil {
 		return err
 	}

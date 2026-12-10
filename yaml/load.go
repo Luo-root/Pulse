@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	goyaml "gopkg.in/yaml.v3"
 )
 
@@ -94,16 +94,16 @@ type SeedPlanEntry struct {
 // 但通常每次新取一份更清楚）。
 type SeedPlan struct {
 	Entries []SeedPlanEntry
-	reg     *pulse.Registry
+	reg     *flow.Registry
 }
 
 // Inputs 把计划解析成一次运行的输入。resolve 负责 literal 以外的取值。
 //
 // 取值前按键名预检整份计划，重复声明时返回两处条目的位置。
 // 每条条目按登记表解析键名与类型记号（`reg.ResolveKey`），值再按目标类型做形状对齐
-// ——与 `pulse.SeedByName` 同一条判据。
-func (p *SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (pulse.Inputs, error) {
-	var in pulse.Inputs
+// ——与 [flow.SeedByName] 使用同一条判据。
+func (p *SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (flow.Inputs, error) {
+	var in flow.Inputs
 	if p == nil {
 		return in, nil
 	}
@@ -116,7 +116,7 @@ func (p *SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (pulse.Inputs, er
 	}
 	for _, e := range p.Entries {
 		if e.Skip {
-			if err := pulse.SkipSeedByName(&in, p.reg, e.Name, e.Type); err != nil {
+			if err := flow.SkipSeedByName(&in, p.reg, e.Name, e.Type); err != nil {
 				return in, err
 			}
 			continue
@@ -135,7 +135,7 @@ func (p *SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (pulse.Inputs, er
 			}
 			v = got
 		}
-		if err := pulse.SeedByName(&in, p.reg, e.Name, e.Type, v); err != nil {
+		if err := flow.SeedByName(&in, p.reg, e.Name, e.Type, v); err != nil {
 			return in, err
 		}
 	}
@@ -157,7 +157,7 @@ type LoadOptions struct {
 	//
 	// **别在这里放 pulse.WithMaxRunning**：额度只走下面的 MaxRunning 字段——两个都
 	// 写时按 MaxRunning 那段写的规则合（`>0` 才压过这一份，`<=0` 不动它）。
-	Graph []pulse.Option
+	Graph []flow.Option
 	// MaxRunning 是**整棵声明树**的并发额度（<=0 = 无限，默认）：根图拿它建名额，
 	// 子图在运行期**继承同一份**（引擎的默认继承，挂子图那一步自己不吃名额），
 	// 所以这里写的是「整棵树同时最多几个节点在干活」，不是「每层各几个」。
@@ -179,7 +179,7 @@ type LoadOptions struct {
 	// 宿主收到的回调次数不会因为「多校验一遍」而变。
 	//
 	// 返回 nil = 这一层按继承走（子图会继承父图的观察者）。
-	ObserverFor func(path string) pulse.Observer
+	ObserverFor func(path string) flow.Observer
 }
 
 // newRootGraph 为校验根与真实根应用同一份选项。未引用模板只取校验根的 Defaults。
@@ -192,21 +192,21 @@ type LoadOptions struct {
 // YAML 目前没有 Produce/Consume/Tee 声明语法，普通工厂只提供 Run；静态装配不能
 // 推断工厂回调或切面中隐藏的 channel 等待和手写关闭时机。此处不声称能校验那些
 // 行为；它保留校验树与真图的静态配置一致性（TestCheckGraphCarriesCapacity）。
-func newRootGraph(id, description string, opts LoadOptions) (*pulse.Graph, error) {
-	o := append([]pulse.Option(nil), opts.Graph...)
+func newRootGraph(id, description string, opts LoadOptions) (*flow.Graph, error) {
+	o := append([]flow.Option(nil), opts.Graph...)
 	if opts.MaxRunning > 0 {
-		o = append(o, pulse.WithMaxRunning(opts.MaxRunning))
+		o = append(o, flow.WithMaxRunning(opts.MaxRunning))
 	}
-	return pulse.New(id, description, o...)
+	return flow.New(id, description, o...)
 }
 
 // newTemplateGraph 只借用根的默认声明；模板不携带宿主节点、端口或共享子图。
-func newTemplateGraph(id string, root *pulse.Graph) (*pulse.Graph, error) {
-	return pulse.New(id, "", root.Defaults())
+func newTemplateGraph(id string, root *flow.Graph) (*flow.Graph, error) {
+	return flow.New(id, "", root.Defaults())
 }
 
 // Load 把 YAML 文档装成 Graph + SeedPlan。
-func Load(data []byte, reg *pulse.Registry, opts LoadOptions) (*pulse.Graph, *SeedPlan, error) {
+func Load(data []byte, reg *flow.Registry, opts LoadOptions) (*flow.Graph, *SeedPlan, error) {
 	if reg == nil {
 		return nil, nil, fmt.Errorf("pulse/yaml: nil registry")
 	}
@@ -293,7 +293,7 @@ func decodeDocument(data []byte, opts LoadOptions) (Document, error) {
 // loadDocument 共用装配器，不把已解码的声明再编码成 YAML。
 // newRoot 只区分真实定义与 Analyze 的占位定义，后续接线和结构检查仍共用。
 // inspect 可选地检查已装完的校验树（包括未引用模板）；Analyze 用它核对宿主绑定的标签。
-func loadDocument(doc Document, reg *pulse.Registry, opts LoadOptions, newRoot func(string, string, LoadOptions) (*pulse.Graph, error), inspect func(*pulse.Topology, GraphSpec) error) (*pulse.Graph, *SeedPlan, error) {
+func loadDocument(doc Document, reg *flow.Registry, opts LoadOptions, newRoot func(string, string, LoadOptions) (*flow.Graph, error), inspect func(*flow.Topology, GraphSpec) error) (*flow.Graph, *SeedPlan, error) {
 	referenced := referencedGraphs(doc)
 
 	// 装图分两遍，判据只写一份：先装一棵**只装不跑的校验树**（子图一律静态挂、不建出口），
@@ -441,17 +441,17 @@ func loadDocument(doc Document, reg *pulse.Registry, opts LoadOptions, newRoot f
 //
 // 根层与未引用模板的校验图用它（见 Load）；已引用子图的对应物是 `declarePorts` 里那段
 // （子图自己 seeds 的键也是它的入口，值来自挂载点上的 `Fix` 绑定）。
-func declareSeedInputs(g *pulse.Graph, seeds []SeedSpec, reg *pulse.Registry) error {
+func declareSeedInputs(g *flow.Graph, seeds []SeedSpec, reg *flow.Registry) error {
 	if len(seeds) == 0 {
 		return nil
 	}
-	ports := make([]pulse.Port, 0, len(seeds))
+	ports := make([]flow.Port, 0, len(seeds))
 	for _, s := range seeds {
 		ref, err := reg.ResolveKey(s.Key.Name, s.Key.Type)
 		if err != nil {
 			return err
 		}
-		ports = append(ports, pulse.PortRef(ref))
+		ports = append(ports, flow.PortRef(ref))
 	}
 	return g.DeclareInput(ports...)
 }
@@ -467,19 +467,19 @@ func at(where string) string {
 
 // nodeAspects 是节点切面：先列的更靠外 → Timeout 在外、Retry 在内。
 // 子图节点同样适用——那里的 `timeout: 30s` 意思是「整张子图限时」。
-func nodeAspects(n NodeSpec) []pulse.Aspect {
-	var aspects []pulse.Aspect
+func nodeAspects(n NodeSpec) []flow.Aspect {
+	var aspects []flow.Aspect
 	if n.Timeout > 0 {
-		aspects = append(aspects, pulse.Timeout(n.Timeout))
+		aspects = append(aspects, flow.Timeout(n.Timeout))
 	}
 	if n.Retry != nil {
-		aspects = append(aspects, pulse.Retry(n.Retry.Attempts, n.Retry.Delay))
+		aspects = append(aspects, flow.Retry(n.Retry.Attempts, n.Retry.Delay))
 	}
 	return aspects
 }
 
 // LoadFile 读路径再 Load。
-func LoadFile(path string, reg *pulse.Registry, opts LoadOptions) (*pulse.Graph, *SeedPlan, error) {
+func LoadFile(path string, reg *flow.Registry, opts LoadOptions) (*flow.Graph, *SeedPlan, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, nil, err
@@ -487,10 +487,10 @@ func LoadFile(path string, reg *pulse.Registry, opts LoadOptions) (*pulse.Graph,
 	return Load(data, reg, opts)
 }
 
-func toNameTypes(specs []KeySpec) []pulse.NameType {
-	out := make([]pulse.NameType, len(specs))
+func toNameTypes(specs []KeySpec) []flow.NameType {
+	out := make([]flow.NameType, len(specs))
 	for i, s := range specs {
-		out[i] = pulse.NameType{Name: s.Name, Type: s.Type}
+		out[i] = flow.NameType{Name: s.Name, Type: s.Type}
 	}
 	return out
 }

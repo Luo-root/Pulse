@@ -4,14 +4,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 图观测记录事件名（<组件>.<事实> 点分约定）。
 //
 // 归属规则：**谁生产记录谁拥有事件名**——这些记录由本包折叠产出，
 // 故归本包。相对地，attrs key 的契约由**事实归属包**定义
-// （pulse.AttrGraph / pulse.AttrNode），本包只消费不定义。
+// （[flow.AttrGraph]、[flow.AttrNode]），本包消费这些属性。
 const (
 	// EventNodeWaitFinished 是节点等待完成（进入执行或以 skip/失败
 	// 终结）的观测记录事件名。
@@ -27,21 +27,19 @@ const (
 	// EventGraphFinished 是「这一轮结束了」的运行级记录事件名：Duration 为
 	// 整轮耗时（两回调之间），Status 为运行终态（completed / failed / canceled）。
 	EventGraphFinished = "pulse.graph_finished"
-	// EventAspect 承接 Core 的可选切面事实，阶段/边界/尝试都经 pulse.Attr* 进入 Attrs。
+	// EventAspect 承接 Core 的可选切面事件，阶段、边界和尝试使用 core/flow 定义的属性键。
 	EventAspect = "pulse.aspect"
 )
 
 // NewRecordObserver 返回写 Record 的观察者：**一次运行两条运行级记录**
 // （started / finished）；观测到等待与执行的节点各有两条分段计时记录
 // （等待完成与执行完成各一条，Duration 分别为等待段/执行段耗时）。
-// 同时实现可选 pulse.AspectObserver：Retry / Timeout / NamedAspect 的真实控制点
+// 同时实现可选 [flow.AspectObserver]：Retry / Timeout / NamedAspect 的控制点
 // 直接转为 EventAspect，身份与阶段经 Attrs 承接，不复制节点生命周期或推造历史。
 //
-// 归因走 Attrs：节点记录带 pulse.AttrGraph + pulse.AttrNode，运行级记录只带
-// pulse.AttrGraph（节点维度对它没有意义）——key 契约由**事实归属包** pulse
-// 定义，本包只消费。此外每条记录都带 `pulse.AttrExecution`（**这一次运行**的身份）与
-// `pulse.AttrPath`（挂载位置，根图为空、不写）：两者都从引擎随回调发出来的
-// `pulse.Site` 里拿，所以**同一张图跑两次的记录自动分得开**——只按 graph + path 记账
+// 归因走 Attrs。节点记录使用 [flow.AttrGraph] 和 [flow.AttrNode]，运行级记录
+// 只使用 [flow.AttrGraph]。每条记录从 [flow.Site] 获取 [flow.AttrExecution]
+// （本次运行的身份）及 [flow.AttrPath]（挂载位置，根图省略）。只按图和挂载路径记账
 // 会把并发两次运行折叠成一份。`cfg.Path` 只在 site 给不出位置时兜底（旧装配的用法）。
 // Status 为
 // running（等待段 / 运行级 started）或终态
@@ -62,17 +60,17 @@ const (
 // 之后键不会再被复用。长期复用建议按运行周期换实例。
 // 挂载前先检查构造错误；以下函数使用本包的 ObserveConfig 与 NewRecordObserver：
 //
-//	func newObservedGraph(cfg ObserveConfig) (*pulse.Graph, error) {
+//	func newObservedGraph(cfg ObserveConfig) (*flow.Graph, error) {
 //		observer, err := NewRecordObserver(cfg)
 //		if err != nil {
 //			return nil, err
 //		}
-//		return pulse.New("workflow", "记录执行事件", pulse.WithObserver(observer))
+//		return flow.New("workflow", "记录执行事件", flow.WithObserver(observer))
 //	}
 //
-// 与宿主自有 Observer 经 pulse.MultiObserver 组合。观察者 panic / error 不升格为节点失败
+// 与宿主自有 Observer 经 [flow.MultiObserver] 组合。观察者 panic / error 不升格为节点失败
 // （pulse 侧 notify 已吞掉，只读 seam 契约）。cfg.Sink 为 nil 返回 ErrNilSink。
-func NewRecordObserver(cfg ObserveConfig) (pulse.Observer, error) {
+func NewRecordObserver(cfg ObserveConfig) (flow.Observer, error) {
 	if cfg.Sink == nil {
 		return nil, ErrNilSink
 	}
@@ -106,89 +104,89 @@ func NewRecordObserver(cfg ObserveConfig) (pulse.Observer, error) {
 	// 位置**空则不写**：根图的记录本来就没有层级，写空串会让「根」与「忘了传」
 	// 长得一样（`Attrs` 是有才有）。`cfg.Path` 只在 site 没给位置时兜底——
 	// 引擎现在把挂载位置随每条回调发出来了，宿主不必再按层建出口。
-	withSite := func(rec *Record, site pulse.Site) {
+	withSite := func(rec *Record, site flow.Site) {
 		if site.Execution != "" {
-			Set(&rec.Attrs, pulse.AttrExecution, site.Execution)
+			Set(&rec.Attrs, flow.AttrExecution, site.Execution)
 		}
 		switch {
 		case site.Path != "":
-			Set(&rec.Attrs, pulse.AttrPath, site.Path)
+			Set(&rec.Attrs, flow.AttrPath, site.Path)
 		case cfg.Path != "":
-			Set(&rec.Attrs, pulse.AttrPath, cfg.Path)
+			Set(&rec.Attrs, flow.AttrPath, cfg.Path)
 		}
 	}
 
-	seg := func(site pulse.Site, nodeID, event, status string, d time.Duration, err error) {
+	seg := func(site flow.Site, nodeID, event, status string, d time.Duration, err error) {
 		rec := newRec(event, status, d, err)
-		Set(&rec.Attrs, pulse.AttrGraph, site.Graph)
-		Set(&rec.Attrs, pulse.AttrNode, nodeID)
+		Set(&rec.Attrs, flow.AttrGraph, site.Graph)
+		Set(&rec.Attrs, flow.AttrNode, nodeID)
 		withSite(&rec, site)
 		cfg.Sink.Write(rec)
 	}
 
 	// 运行级记录只带图 ID：节点维度对它没有意义。
-	graphSeg := func(site pulse.Site, event, status string, d time.Duration, err error) {
+	graphSeg := func(site flow.Site, event, status string, d time.Duration, err error) {
 		rec := newRec(event, status, d, err)
-		Set(&rec.Attrs, pulse.AttrGraph, site.Graph)
+		Set(&rec.Attrs, flow.AttrGraph, site.Graph)
 		withSite(&rec, site)
 		cfg.Sink.Write(rec)
 	}
 
-	return pulse.ObserverFunc{
-		Aspect: func(event pulse.AspectEvent) {
+	return flow.ObserverFunc{
+		Aspect: func(event flow.AspectEvent) {
 			status := "running"
 			if event.Reason != "" {
 				status = string(event.Reason)
-			} else if event.Phase == pulse.AspectDeadline {
+			} else if event.Phase == flow.AspectDeadline {
 				status = "expired" // 到期事实，不声称内层已经退出。
 			}
 			rec := newRec(EventAspect, status, event.Duration, event.Err)
 			rec.Time = event.Time
-			Set(&rec.Attrs, pulse.AttrGraph, event.Site.Graph)
-			Set(&rec.Attrs, pulse.AttrNode, event.NodeID)
+			Set(&rec.Attrs, flow.AttrGraph, event.Site.Graph)
+			Set(&rec.Attrs, flow.AttrNode, event.NodeID)
 			withSite(&rec, event.Site)
-			Set(&rec.Attrs, pulse.AttrAspect, string(event.Kind))
-			Set(&rec.Attrs, pulse.AttrAspectPhase, string(event.Phase))
-			Set(&rec.Attrs, pulse.AttrBoundary, int64(event.Boundary))
+			Set(&rec.Attrs, flow.AttrAspect, string(event.Kind))
+			Set(&rec.Attrs, flow.AttrAspectPhase, string(event.Phase))
+			Set(&rec.Attrs, flow.AttrBoundary, int64(event.Boundary))
 			if event.Name != "" {
-				Set(&rec.Attrs, pulse.AttrAspectName, event.Name)
+				Set(&rec.Attrs, flow.AttrAspectName, event.Name)
 			}
 			if event.ParentBoundary != 0 {
-				Set(&rec.Attrs, pulse.AttrParentBoundary, int64(event.ParentBoundary))
+				Set(&rec.Attrs, flow.AttrParentBoundary, int64(event.ParentBoundary))
 			}
 			if event.ParentAttempt != 0 {
-				Set(&rec.Attrs, pulse.AttrParentAttempt, int64(event.ParentAttempt))
+				Set(&rec.Attrs, flow.AttrParentAttempt, int64(event.ParentAttempt))
 			}
 			if event.Limit != 0 {
-				Set(&rec.Attrs, pulse.AttrAttemptLimit, int64(event.Limit))
+				Set(&rec.Attrs, flow.AttrAttemptLimit, int64(event.Limit))
 			}
 			if event.Attempt != 0 {
-				Set(&rec.Attrs, pulse.AttrAttempt, int64(event.Attempt))
+				Set(&rec.Attrs, flow.AttrAttempt, int64(event.Attempt))
 			}
 			if event.Origin != "" {
-				Set(&rec.Attrs, pulse.AttrAttemptOrigin, string(event.Origin))
+				Set(&rec.Attrs, flow.AttrAttemptOrigin, string(event.Origin))
 			}
 			if event.Scope != "" {
-				Set(&rec.Attrs, pulse.AttrAttemptScope, event.Scope)
+				Set(&rec.Attrs, flow.AttrAttemptScope, event.Scope)
 			}
 			if event.ParentScope != "" {
-				Set(&rec.Attrs, pulse.AttrParentScope, event.ParentScope)
+				Set(&rec.Attrs, flow.AttrParentScope, event.ParentScope)
 			}
-			if event.Phase == pulse.AspectBackoffStarted || event.Phase == pulse.AspectBackoffFinished {
-				Set(&rec.Attrs, pulse.AttrRetryDelay, int64(event.Delay))
+			if event.Phase == flow.AspectBackoffStarted || event.Phase == flow.AspectBackoffFinished {
+				Set(&rec.Attrs, flow.AttrRetryDelay, int64(event.Delay))
 			}
-			if event.Kind == pulse.AspectTimeout {
-				Set(&rec.Attrs, pulse.AttrTimeout, int64(event.Timeout))
+			if event.Kind == flow.AspectTimeout {
+				Set(&rec.Attrs, flow.AttrTimeout, int64(event.Timeout))
 			}
 			cfg.Sink.Write(rec) // 无状态锁；Sink panic 由 Core 只读边界隔离。
 		},
-		GraphStarted: func(site pulse.Site) {
+		GraphStarted: func(site flow.Site) {
 			mu.Lock()
 			execStart[site.Execution] = time.Now()
 			mu.Unlock()
 			graphSeg(site, EventGraphStarted, "running", 0, nil)
 		},
-		GraphFinished: func(site pulse.Site, reason pulse.NodeFinishReason, err error) {
+		GraphFinished: func(site flow.Site, reason flow.NodeFinishReason, err error) {
 			mu.Lock()
 			start, ok := execStart[site.Execution]
 			delete(execStart, site.Execution)
@@ -202,12 +200,12 @@ func NewRecordObserver(cfg ObserveConfig) (pulse.Observer, error) {
 			}
 			graphSeg(site, EventGraphFinished, string(reason), d, err)
 		},
-		Waiting: func(site pulse.Site, nodeID string) {
+		Waiting: func(site flow.Site, nodeID string) {
 			mu.Lock()
 			states[nodeKey{site.Execution, nodeID}] = &nodeState{waitStart: time.Now()}
 			mu.Unlock()
 		},
-		Running: func(site pulse.Site, nodeID string) {
+		Running: func(site flow.Site, nodeID string) {
 			mu.Lock()
 			k := nodeKey{site.Execution, nodeID}
 			st := states[k]
@@ -226,10 +224,10 @@ func NewRecordObserver(cfg ObserveConfig) (pulse.Observer, error) {
 			mu.Unlock()
 			seg(site, nodeID, EventNodeWaitFinished, "running", d, nil)
 		},
-		Finished: func(site pulse.Site, nodeID string, reason pulse.NodeFinishReason, err error) {
+		Finished: func(site flow.Site, nodeID string, reason flow.NodeFinishReason, err error) {
 			// 终态原因由引擎判定：正常跳过不是失败。不能按 ErrSkipped 过滤，
 			// 因为可靠失败的错误链也可能包含它。
-			if reason == pulse.NodeSkipped {
+			if reason == flow.NodeSkipped {
 				err = nil
 			}
 			mu.Lock()
@@ -238,7 +236,7 @@ func NewRecordObserver(cfg ObserveConfig) (pulse.Observer, error) {
 			delete(states, k)
 			mu.Unlock()
 			if st == nil {
-				if reason == pulse.NodeFailed || reason == pulse.NodeCanceled {
+				if reason == flow.NodeFailed || reason == flow.NodeCanceled {
 					seg(site, nodeID, EventNodeFinished, string(reason), 0, err)
 				}
 				return

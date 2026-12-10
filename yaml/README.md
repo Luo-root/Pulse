@@ -6,7 +6,7 @@
 
 拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `pulse.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
 
-本包通过根包 `pulse` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。根包的依赖限于标准库和同模块的核心包。
+本包通过 `core/flow` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。示例用 `pulse` 声明键和节点运行函数，用 `flow` 管理注册表。
 
 ## 安装
 
@@ -25,6 +25,7 @@ import (
 	"log"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -52,8 +53,8 @@ func main() {
 
 func run() error {
 	items := pulse.NewKey[[]string]("items")
-	reg := pulse.NewRegistry()
-	if err := pulse.RegisterKey(reg, items); err != nil {
+	reg := flow.NewRegistry()
+	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
 	if err := reg.Register("demo.count", func(rc *pulse.RunCtx) error {
@@ -92,10 +93,10 @@ YAML 解码器将列表解为通用容器，Inputs 再按登记类型转换为 `
 
 | 入口 | 结果 | 何时使用 |
 |---|---|---|
-| `Load(data, reg, opts)` | `(*pulse.Graph, *SeedPlan, error)` | 已有 YAML 字节和宿主 Registry，准备执行 |
+| `Load(data, reg, opts)` | `(*flow.Graph, *SeedPlan, error)` | 已有 YAML 字节和宿主 Registry，准备执行 |
 | `LoadFile(path, reg, opts)` | 与 Load 相同 | 先读取 YAML 文件，再按 Load 规则装配 |
-| `Analyze(data, opts)` | `(*pulse.Topology, error)` | 无宿主 Registry，检查文档并查看静态结构 |
-| `plan.Inputs(resolve)` | `(pulse.Inputs, error)` | 在每轮执行前获取本轮输入 |
+| `Analyze(data, opts)` | `(*flow.Topology, error)` | 无宿主 Registry，检查文档并查看静态结构 |
+| `plan.Inputs(resolve)` | `(flow.Inputs, error)` | 在每轮执行前获取本轮输入 |
 
 Load 要求非 nil Registry；GraphID 对 Load 和 Analyze 都必填。Load 不创建 Execution，不执行工厂或切面，也不解析顶层外部 seed。失败时返回 `nil, nil, err`，调用方应先检查错误再使用产物。根 seed 与节点产出同一键的来源冲突，会在校验树阶段拒绝，先于真图的 ObserverFor 构造。
 
@@ -116,9 +117,9 @@ Load 不提前判定根层的全部静态问题，例如根层缺来源和依赖
 | 字段 | 用途 | 规则 |
 |---|---|---|
 | `GraphID` | 根图定义身份 | 必填；每轮的执行身份另由引擎生成 |
-| `Graph` | 根图的 `[]pulse.Option` | 用于 WithObserver、WithAspects 等；子图通过有效执行环境继承，非逐层重复声明 |
+| `Graph` | 根图的 `[]flow.Option` | 用于 `flow.WithObserver`、`pulse.WithAspects` 等，子图通过有效执行环境继承 |
 | `MaxRunning` | 整棵声明树共享的运行节点额度 | 建议只在这里配置；默认不限，挂载节点自身不占额度 |
-| `ObserverFor` | `func(path string) pulse.Observer` | 为子图挂载点选择独立观察者；不需要不同出口时可省略 |
+| `ObserverFor` | `func(path string) flow.Observer` | 为子图挂载点选择独立观察者；不需要不同出口时可省略 |
 
 `MaxRunning > 0` 会覆盖 Graph 中已有的 WithMaxRunning；`MaxRunning <= 0` 不覆盖它。因 int 零值无法区分“未配置”和“明确写 0”，要采用默认不限，应避免在 Graph 中另外配置 WithMaxRunning。
 
@@ -132,12 +133,12 @@ LoadOptions 没有 context 字段。图定义不持有生命周期；执行的 c
 
 | 接口 | 契约 |
 |---|---|
-| `pulse.NewRegistry()` | 创建独立的装配期注册表 |
-| `pulse.RegisterKey(reg, key)` | 登记 Key 的名字与真实 Go 类型；同名同类型重复登记允许，同名异类型报错 |
+| `flow.NewRegistry()` | 创建独立的装配期注册表 |
+| `flow.RegisterKey(reg, key)` | 登记 Key 的名字与真实 Go 类型；同名同类型重复登记允许，同名异类型报错 |
 | `reg.Register(name, run)` | 登记具名 `pulse.RunFunc`，即 `func(*pulse.RunCtx) error`；同名重复报错 |
 | `reg.TypeTagOf(name)` | 返回 `(string, bool)`，用于获取文档应使用的类型记号 |
 | `reg.ResolveKey(name, typeTag)` | 按名字与非空类型记号对账；未登记或类型不符报错 |
-| `pulse.MustRegisterKey` / `reg.MustRegister` | 相应登记接口的 panic 版本，适合已知无误的静态初始化 |
+| `flow.MustRegisterKey` / `reg.MustRegister` | 相应登记接口的 panic 版本，适合已知无误的静态初始化 |
 
 “工厂”在此是具名 Run 执行体，不是返回 Node 的构造函数。Load 查找它并按 YAML 的 requires / provides 建立节点。执行体通过 `pulse.Get` / `pulse.Set` 使用声明过的键；漏声明或类型不符仍由核心契约拒绝。
 
@@ -205,7 +206,7 @@ GraphSpec 不再包含自己的 graphs 表；嵌套通过引用顶层 graphs 中
 
 装配顺序固定为 **Timeout 在外、Retry 在内**，与 YAML 字段书写顺序无关。因此 timeout 覆盖等待输入、全部重试尝试及其间隔，并非“每次尝试各有这么久”。超时采用协作式取消：内层须响应 context；若执行体忽略取消，框架仍等待它返回，不会强制终止 goroutine。
 
-正常跳过和已取消的上下文不触发重试。Retry 为每次尝试暂存引擎输出，失败尝试的输出不发布给下游；外部 HTTP、数据库或文件等副作用不自动回滚。更多规则见根包 Retry 契约。
+正常跳过和已取消的上下文不触发重试。Retry 为每次尝试暂存引擎输出，失败尝试的输出不发布给下游；外部 HTTP、数据库或文件等副作用不自动回滚。更多规则见[重试与取消](../site/guide/retry-cancellation.md)。
 
 ### KeySpec、SeedSpec 与 SeedFrom
 
@@ -225,7 +226,7 @@ literal 或 skip 条目不调用 resolver；只使用这些条目时可传 nil�
 
 ### 字面量形状对齐
 
-Inputs 通过与 `pulse.SeedByName` 相同的转换规则，将 YAML 解码结果递归对齐到登记类型。子图 literal 则在 Load 时通过 FixByName 对齐。
+Inputs 通过与 `flow.SeedByName` 相同的转换规则，将 YAML 解码结果递归对齐到登记类型。子图 literal 则在 Load 时通过 FixByName 对齐。
 
 | YAML 值 → 登记类型 | 结果 |
 |---|---|
@@ -258,7 +259,7 @@ func describe(doc []byte) error {
 }
 ```
 
-Analyze 与 Load 共用解码、装配、端口、绑定及不依赖真实键类型的核心静态判据，返回 `*pulse.Topology`。它不创建 Execution，不运行工厂或切面，不解析外部 seed，不调用 ObserverFor 或 Observer。Graph 选项仍会应用；其中预置的节点、端口和 Sub 接线也转为 `any` 占位，能与 YAML 的同名键一起装配。标签沿宿主 Sub 的非固定绑定传播；宿主内部键按挂载位置区分，固定输入不会连接父图的同名键。宿主 Go 类型不参与文档标签校验，真实类型与运行配置仍须由 Load / Validate / Start 检查。
+Analyze 与 Load 共用解码、装配、端口、绑定及不依赖真实键类型的核心静态判据，返回 `*flow.Topology`。它不创建 Execution，不运行工厂或切面，不解析外部 seed，不调用 ObserverFor 或 Observer。Graph 选项仍会应用；其中预置的节点、端口和 Sub 接线也转为 `any` 占位，能与 YAML 的同名键一起装配。标签沿宿主 Sub 的非固定绑定传播；宿主内部键按挂载位置区分，固定输入不会连接父图的同名键。宿主 Go 类型不参与文档标签校验，真实类型与运行配置仍须由 Load / Validate / Start 检查。
 
 | 检查项 | Analyze | Load / Inputs / Validate / Start |
 |---|---|---|
@@ -281,7 +282,7 @@ nodes:
     provides: [{name: stream, type: "pulse.Stream[int]"}]
 ```
 
-这里没有读取者，Analyze 仍会得到空的 Problems 并保留流标签。用真实 `Key[pulse.Stream[int]]` 登记后 Load，同一根图的 Topology.Problems 会报告流无人读取，Validate 也会拒绝；这些检查不需要执行工厂。因此 Analyze 成功仍需经有 Registry 的 Load、Inputs 和 Validate / Start 检查真实类型、值及流约束。
+这里没有读取者，Analyze 仍会得到空的 Problems 并保留流标签。用真实 `Key[flow.Stream[int]]` 登记后 Load，同一根图的 Topology.Problems 会报告流无人读取，Validate 也会拒绝；这些检查不需要执行工厂。因此 Analyze 成功仍需经有 Registry 的 Load、Inputs 和 Validate / Start 检查真实类型、值及流约束。
 
 拓扑保留每处挂载的完整输入、输出和透传端口，内部键不会自动变成出口。Go 端口按首次成功声明序；YAML 的 in / out 映射按键名排序，根 seeds 按文档序，子图固定输入在 in 之后按键名声明。对**不含流的图**，标签可知且身份、接线、静态选项一致时，Analyze、Load 与手写 Go 的拓扑可逐字段比较。包含流时仍可预览装配形状，但 Problems 不承诺一致；类型标签预检查更早，多种错误并存时也不承诺首条诊断相同。
 

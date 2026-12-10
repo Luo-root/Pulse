@@ -1,8 +1,7 @@
-// Package yaml 把声明式流程图装成 pulse.Graph。
+// Package yaml 把声明式工作流装成 core/flow 定义的图。
 //
 // 拓扑归 YAML：节点必填 id / uses / requires / provides；uses 对应
-// pulse.Registry 上的具名 Run 工厂——工厂只给 Run，不返回 *Node。
-// Key 经 pulse.Registry 的 name+type 登记表解析。
+// Registry 上的具名工厂提供节点的 Run。Key 经 Registry 的名称和类型登记表解析。
 //
-// 本包使用 gopkg.in/yaml.v3 解码配置，通过 pulse 的公开接口装配图。
+// 本包使用 gopkg.in/yaml.v3 解码配置，通过 [github.com/Luo-root/pulse/core/flow] 装配图。
 package yaml

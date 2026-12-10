@@ -2,7 +2,7 @@
 
 本页面向处理装配、启动或运行错误的开发者。先确认错误发生的阶段，再决定修正定义、补充输入、处理业务失败或恢复持久记录。不要依据错误字符串唯一判断行为；公开哨兵使用 `errors.Is`，具体类型使用 `errors.As`。
 
-Pulse 的哨兵、结构化错误及 `NoValue` 定义在 `github.com/Luo-root/pulse/core/errors`。同时导入 Go 标准库 `errors` 时，可将 Pulse 的包导入为 `coreerrors`。根包提供同名类型别名和匹配入口。需要重新编译或更新 YAML 类型标签的场景见[错误契约迁移](./migration.md#迁移至共享错误包)。
+Pulse 的哨兵、结构化错误及 `NoValue` 定义在 `github.com/Luo-root/pulse/core/errors`。同时导入 Go 标准库 `errors` 时，将 Pulse 的错误包导入为 `pulseerrors`。旧调用改用错误包，类型标签和数据编码的影响见[错误契约迁移](./migration.md#迁移至共享错误包)。
 
 ## 哨兵错误与处理步骤
 
@@ -22,11 +22,11 @@ Pulse 的哨兵、结构化错误及 `NoValue` 定义在 `github.com/Luo-root/pu
 
 ## 正常跳过
 
-`Get`、`WaitAll` 和 `Batch.Get` 可返回 `*SkipError`，其中 Keys 是正常无值的键名。错误链满足 `errors.Is(err, pulse.ErrSkipped)`。普通节点将它返回后以 skipped 收尾，未发布输出补为 skipped，整轮不会因此失败。
+`Get`、`WaitAll` 和 `Batch.Get` 可返回 `*SkipError`，其中 Keys 是正常无值的键名。错误链满足 `errors.Is(err, pulseerrors.ErrSkipped)`。普通节点将它返回后以 skipped 收尾，未发布输出补为 skipped，整轮不会因此失败。
 
 `Skip(rc, key)` 只跳过一条输出；节点返回 nil 仍是 completed。`NoValue` 表示整个节点本次正常无值。真实业务故障不得转换为 NoValue；这会让调用方失去失败原因。
 
-单层包装的 skip、以及每个分支都正常 skip 的 `errors.Join` 或多 `%w` 错误仍是正常到达。混合错误不同：`errors.Join(pulse.NoValue(), businessErr)` 含真实失败，整棵树仍失败，不因其中一条路径匹配 ErrSkipped 而成功。包装层自定义 Is 也不能盖住 Unwrap 中的失败分支；无内层原因的叶子仍可通过 Is 声明正常跳过。Retry 会按真实失败继续尝试，失败写集不发布；检查点不把这次失败保存成成功或 skip。普通模式下失败前已直接发布的值不回滚。
+单层包装的 skip、以及每个分支都正常 skip 的 `errors.Join` 或多 `%w` 错误仍是正常到达。混合错误不同：`errors.Join(pulseerrors.NoValue(), businessErr)` 含真实失败，整棵树仍失败，不因其中一条路径匹配 ErrSkipped 而成功。包装层自定义 Is 也不能盖住 Unwrap 中的失败分支；无内层原因的叶子仍可通过 Is 声明正常跳过。Retry 会按真实失败继续尝试，失败写集不发布；检查点不把这次失败保存成成功或 skip。普通模式下失败前已直接发布的值不回滚。
 
 可靠检查点错误和 panic 即使包装 ErrSkipped 也仍是失败。`errors.Is` / `errors.As` 只能说明某条路径匹配，不能据此给混合错误或执行终态定性；应用展示应读取下面的实际执行结果。
 
@@ -39,18 +39,19 @@ import (
     "errors"
 
     "github.com/Luo-root/pulse"
-    coreerrors "github.com/Luo-root/pulse/core/errors"
+    flow "github.com/Luo-root/pulse/core/flow"
+    pulseerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 func classify(e *pulse.Execution) string {
 	state := e.Snapshot().Graph
 	switch state.Status {
-	case pulse.GraphStatusCompleted:
+	case flow.GraphStatusCompleted:
 		return "success"
-	case pulse.GraphStatusCanceled:
+	case flow.GraphStatusCanceled:
 		return "canceled"
-	case pulse.GraphStatusFailed:
-		var checkpointErr *coreerrors.CheckpointError
+	case flow.GraphStatusFailed:
+		var checkpointErr *pulseerrors.CheckpointError
 		if errors.As(state.Err, &checkpointErr) {
 			return "checkpoint failure"
 		}
@@ -61,7 +62,7 @@ func classify(e *pulse.Execution) string {
 }
 ```
 
-正常跳过不会让整轮 Wait 返回错误。节点内部需要判断缺值时，可对本次 Get / WaitAll 的返回值用 `errors.As` 匹配 `*pulse.SkipError`，先排除 `CheckpointError`，其余错误原样返回。这个局部缺值判据不能用于给 Wait 的结果定终态：`panic(pulse.ErrSkipped)` 是失败，执行上下文仍有效时独立 RPC 包装的 `context.Canceled` 也是失败，不能只凭错误链将它们降格。
+正常跳过不会让整轮 Wait 返回错误。节点内部需要判断缺值时，可对本次 Get / WaitAll 的返回值用 `errors.As` 匹配 `*pulseerrors.SkipError`，先排除 `CheckpointError`，其余错误原样返回。这个局部缺值判据不能用于给 Wait 的结果定终态：`panic(pulseerrors.ErrSkipped)` 是失败，执行上下文仍有效时独立 RPC 包装的 `context.Canceled` 也是失败，不能只凭错误链将它们降格。
 
 CheckpointError 保留 Operation 与原始原因。钩子返回错误或 panic 会停止整棵执行树；父 Retry 或外层切面不能通过吞掉该错误使执行成功。存储可能已经写成却未返回确认，因此停止后应重新读取权威记录，而不是直接重新 Commit 或清空历史。
 

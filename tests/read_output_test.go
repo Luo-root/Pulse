@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func readOutputMust(t *testing.T, err error) {
@@ -73,7 +75,7 @@ func readOutputLifecycleError(t *testing.T, execution *pulse.Execution, key puls
 	if err == nil || state != "" || value != 0 {
 		t.Fatalf("ReadOutput(%q) = (%#v, %q, %v), want zero value, empty state and error", key.Name(), value, state, err)
 	}
-	if errors.Is(err, pulse.ErrGraphNotStarted) || errors.Is(err, pulse.ErrUndeclared) {
+	if errors.Is(err, coreerrors.ErrGraphNotStarted) || errors.Is(err, coreerrors.ErrUndeclared) {
 		t.Fatalf("contract/lifecycle error must be plain, got %v", err)
 	}
 }
@@ -83,8 +85,8 @@ func TestReadOutputLifecycle(t *testing.T) {
 	readOutputLifecycleError(t, nil, output)
 	readOutputLifecycleError(t, &pulse.Execution{}, output)
 	written, finished, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	graph, err := pulse.New("read-output-lifecycle", "", pulse.WithObserver(pulse.ObserverFunc{
-		Finished: func(pulse.Site, string, pulse.NodeFinishReason, error) { close(finished) },
+	graph, err := pulse.New("read-output-lifecycle", "", flow.WithObserver(flow.ObserverFunc{
+		Finished: func(flow.Site, string, flow.NodeFinishReason, error) { close(finished) },
 	}))
 	readOutputMust(t, err)
 	readOutputMust(t, graph.DeclareOutput(pulse.NewPort(output)))
@@ -112,7 +114,7 @@ func TestReadOutputLifecycle(t *testing.T) {
 	}
 	close(release)
 	readOutputReceive(t, finished)
-	if status := execution.Snapshot().Nodes[0].Status; status != pulse.NodeStatusCompleted {
+	if status := execution.Snapshot().Nodes[0].Status; status != flow.NodeStatusCompleted {
 		t.Fatalf("finished node = %q", status)
 	}
 	readOutputLifecycleError(t, execution, output) // 节点已结束，但尚未 Wait 收尾。
@@ -142,7 +144,7 @@ func TestReadOutputStates(t *testing.T) {
 			return pulse.Skip(rc, explicit)
 		}),
 		pulse.NewNode("empty", "", nil, pulse.Provides(empty), func(rc *pulse.RunCtx) error { return pulse.Set(rc, empty, "") }),
-		pulse.NewNode("no-value", "", nil, pulse.Provides(noValue), func(*pulse.RunCtx) error { return pulse.NoValue() }),
+		pulse.NewNode("no-value", "", nil, pulse.Provides(noValue), func(*pulse.RunCtx) error { return coreerrors.NoValue() }),
 		pulse.NewNode("all-skipped", "", pulse.Requires(explicit), pulse.Provides(allSkipped), func(*pulse.RunCtx) error {
 			return errors.New("all-skipped node must not enter Run")
 		}),

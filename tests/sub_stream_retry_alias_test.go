@@ -9,6 +9,8 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
@@ -22,8 +24,8 @@ func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
 			streamAspectsMust(t, err)
 			pass, err := p.New("pass", "")
 			streamAspectsMust(t, err)
-			input, inner := p.NewKey[p.Stream[int]]("input"), p.NewKey[p.Stream[int]]("inner")
-			alias, outside := p.NewKey[p.Stream[int]]("alias"), p.NewKey[p.Stream[int]]("outside")
+			input, inner := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("inner")
+			alias, outside := p.NewKey[flow.Stream[int]]("alias"), p.NewKey[flow.Stream[int]]("outside")
 			result := p.NewKey[int]("result")
 			streamAspectsMust(t, pass.DeclareInput(p.NewPort(inner)))
 			streamAspectsMust(t, pass.DeclareOutput(p.NewPort(inner)))
@@ -56,7 +58,7 @@ func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
 			streamAspectsMust(t, p.Sub(root, "mount", "", binds, child, p.Retry(2, 0)))
 			execution, err := root.NewExecution(ctx, inputs)
 			streamAspectsMust(t, err)
-			_, err = p.SubscribeStream(execution, outside)
+			_, err = flow.SubscribeStream(execution, outside)
 			streamAspectsMust(t, err)
 			streamAspectsMust(t, execution.Start())
 			streamAspectsMust(t, execution.Wait())
@@ -95,7 +97,7 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 			finished := make(chan struct{})
 			value := make(chan int)
 			close(value)
-			observer := p.ObserverFunc{Finished: func(site p.Site, nodeID string, _ p.NodeFinishReason, _ error) {
+			observer := flow.ObserverFunc{Finished: func(site flow.Site, nodeID string, _ flow.NodeFinishReason, _ error) {
 				if site.Graph == root.ID() && nodeID == "mount" {
 					close(finished)
 				}
@@ -122,12 +124,12 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 				return nil
 			}
 			streamAspectsMust(t, p.Sub(root, "mount", "", []p.SubBind{p.In(source, port), p.Out(port, out)}, child, recoverChild))
-			e, err := root.NewExecution(ctx, p.Inputs{}, p.WithExecObserver(observer))
+			e, err := root.NewExecution(ctx, p.Inputs{}, flow.WithExecObserver(observer))
 			streamAspectsMust(t, err)
 			defer e.Cancel()
 			streamAspectsMust(t, e.Start())
 			streamAspectsMust(t, e.Wait())
-			if action != "implicit-settlement" && !errors.Is(writeErr, p.ErrConflict) {
+			if action != "implicit-settlement" && !errors.Is(writeErr, coreerrors.ErrConflict) {
 				t.Fatalf("write to a pending bound outlet returned %v, want ErrConflict", writeErr)
 			}
 			for _, key := range p.Keys(source, out) {
@@ -145,8 +147,8 @@ func TestSubLiveOutputBindingConflictLeavesEveryOutputUnbound(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			root := managedPublicGraph(t, "root")
 			child := managedPublicGraph(t, "child")
-			one := p.NewKey[p.Stream[int]]("one")
-			two := p.NewKey[p.Stream[int]]("two")
+			one := p.NewKey[flow.Stream[int]]("one")
+			two := p.NewKey[flow.Stream[int]]("two")
 			managedPublicOK(t, root.DeclareOutput(p.NewPort(one), p.NewPort(two)))
 			managedPublicOK(t, child.DeclareOutput(p.NewPort(one), p.NewPort(two)))
 			managedPublicOK(t, child.Add(p.NewNode("source", "", nil, p.Provides(one, two), func(*p.RunCtx) error {
@@ -156,7 +158,7 @@ func TestSubLiveOutputBindingConflictLeavesEveryOutputUnbound(t *testing.T) {
 				if err := p.Skip(rc, two); err != nil {
 					return err
 				}
-				if err := next(rc); !errors.Is(err, p.ErrConflict) {
+				if err := next(rc); !errors.Is(err, coreerrors.ErrConflict) {
 					return fmt.Errorf("mount returned %v, want ErrConflict", err)
 				}
 				return nil
@@ -165,16 +167,16 @@ func TestSubLiveOutputBindingConflictLeavesEveryOutputUnbound(t *testing.T) {
 			var opts []p.ExecOption
 			if mode == "checkpoint" {
 				hooks := publicCheckpointStreamHooks()
-				hooks.OpenChild = func(context.Context, p.CheckpointChild) ([]p.NodeCheckpoint, error) {
+				hooks.OpenChild = func(context.Context, flow.CheckpointChild) ([]flow.NodeCheckpoint, error) {
 					return nil, errors.New("checkpoint opened a child after an output binding conflict")
 				}
-				opts = append(opts, p.WithExecCheckpoint("root", hooks))
+				opts = append(opts, flow.WithExecCheckpoint("root", hooks))
 			}
 			e, err := root.NewExecution(managedPublicContext(t), p.Inputs{}, opts...)
 			managedPublicOK(t, err)
 			defer e.Cancel()
 			for _, key := range p.Keys(one, two) {
-				_, err := p.SubscribeStream(e, key)
+				_, err := flow.SubscribeStream(e, key)
 				managedPublicOK(t, err)
 			}
 			managedPublicOK(t, e.Start())

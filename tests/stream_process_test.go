@@ -12,6 +12,7 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func messagePublicOK(t *testing.T, err error) {
@@ -38,16 +39,16 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 		events[node] = counts
 		mu.Unlock()
 	}
-	observer := p.ObserverFunc{
-		Waiting:  func(_ p.Site, node string) { mark(node, 0) },
-		Running:  func(_ p.Site, node string) { mark(node, 1) },
-		Finished: func(_ p.Site, node string, _ p.NodeFinishReason, _ error) { mark(node, 2) },
+	observer := flow.ObserverFunc{
+		Waiting:  func(_ flow.Site, node string) { mark(node, 0) },
+		Running:  func(_ flow.Site, node string) { mark(node, 1) },
+		Finished: func(_ flow.Site, node string, _ flow.NodeFinishReason, _ error) { mark(node, 2) },
 	}
-	g, err := p.New("message-pipeline", "", p.WithMaxRunning(1), p.WithObserver(observer))
+	g, err := p.New("message-pipeline", "", p.WithMaxRunning(1), flow.WithObserver(observer))
 	messagePublicOK(t, err)
-	input, output := p.NewKey[p.Stream[int]]("input"), p.NewKey[p.Stream[int]]("output")
+	input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
 	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(input), func(rc *p.RunCtx) error {
-		writer, err := p.OpenStream(rc, input)
+		writer, err := flow.OpenStream(rc, input)
 		if err != nil {
 			return err
 		}
@@ -65,7 +66,7 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		writer, err := p.OpenStream(rc, output)
+		writer, err := flow.OpenStream(rc, output)
 		if err != nil {
 			return err
 		}
@@ -77,7 +78,7 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if err := p.HandleMessage(rc, delivery, func(_ *p.RunCtx, value int) error {
+			if err := flow.HandleMessage(rc, delivery, func(_ *p.RunCtx, value int) error {
 				callbacks = append(callbacks, value)
 				if value == 2 && !failed {
 					failed = true
@@ -87,7 +88,7 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 					return errors.New("retry only message two")
 				}
 				return writer.Send(value * 10)
-			}, p.WithMessageRetry(2, time.Millisecond)); err != nil {
+			}, flow.WithMessageRetry(2, time.Millisecond)); err != nil {
 				return err
 			}
 		}
@@ -130,10 +131,10 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 	g, err := p.New("message-exhaustion", "", p.WithMaxRunning(1))
 	messagePublicOK(t, err)
-	input := p.NewKey[p.Stream[int]]("input")
-	var endpoint p.Stream[int]
+	input := p.NewKey[flow.Stream[int]]("input")
+	var endpoint flow.Stream[int]
 	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(input), func(rc *p.RunCtx) error {
-		writer, err := p.OpenStream(rc, input)
+		writer, err := flow.OpenStream(rc, input)
 		if err != nil {
 			return err
 		}
@@ -151,10 +152,10 @@ func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		_ = p.HandleMessage(rc, delivery, func(*p.RunCtx, int) error {
+		_ = flow.HandleMessage(rc, delivery, func(*p.RunCtx, int) error {
 			attempts++
 			return cause
-		}, p.WithMessageRetry(2, 0))
+		}, flow.WithMessageRetry(2, 0))
 		return nil // 完整链的失败锁存必须挡住这个吞错。
 	})))
 	if err := g.Run(messagePublicContext(t), p.Inputs{}); !errors.Is(err, cause) {
@@ -168,11 +169,11 @@ func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 func TestMessagePublicProgressiveSendVisibleBeforeSourceReturns(t *testing.T) {
 	g, err := p.New("progressive-message-boundary", "", p.WithMaxRunning(1))
 	messagePublicOK(t, err)
-	key := p.NewKey[p.Stream[int]]("tokens")
+	key := p.NewKey[flow.Stream[int]]("tokens")
 	firstSeen, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
 		defer close(returned)
-		writer, err := p.OpenStream(rc, key)
+		writer, err := flow.OpenStream(rc, key)
 		if err != nil {
 			return err
 		}
@@ -241,7 +242,7 @@ func TestMessagePublicWholeNodeRetryStillRejectsStreamIO(t *testing.T) {
 		t.Run(operation, func(t *testing.T) {
 			g, err := p.New("whole-node-retry-"+operation, "")
 			messagePublicOK(t, err)
-			key := p.NewKey[p.Stream[int]]("messages")
+			key := p.NewKey[flow.Stream[int]]("messages")
 			var sourceAspects, sinkAspects []p.Aspect
 			if operation == "open" {
 				sourceAspects = []p.Aspect{p.Retry(2, 0)}
@@ -249,7 +250,7 @@ func TestMessagePublicWholeNodeRetryStillRejectsStreamIO(t *testing.T) {
 				sinkAspects = []p.Aspect{p.Retry(2, 0)}
 			}
 			messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
-				writer, err := p.OpenStream(rc, key)
+				writer, err := flow.OpenStream(rc, key)
 				if err != nil {
 					return err
 				}
