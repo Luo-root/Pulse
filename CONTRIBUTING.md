@@ -112,17 +112,18 @@ secret scanning with push protection is enabled on this repository.
 
 ### Repository map
 
-The root `pulse` package validates graph definitions; each `Execution` runs nodes as data
-arrives and exposes outputs and observation state. Use the focused commands below from the
-root. They locate regressions without replacing the full suite.
+The root `pulse` package exposes the public entry points. [`core/flow`](core/flow/README_en.md)
+implements graph validation and execution. Each `Execution` runs nodes as data arrives and
+exposes outputs and observation state. Run the focused checks from the repository root and
+use the full suite for broader regression coverage.
 
 | Responsibility | Start here | Focused check |
 | --- | --- | --- |
-| Definitions, typed keys, ports and validation plans | [`graph.go`](graph.go), [`key.go`](key.go), [`problems.go`](problems.go), [`validation_plan.go`](validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' .` |
-| Execution, slots and subgraph wiring | [`execution.go`](execution.go), [`slot.go`](slot.go), [`sub.go`](sub.go) for assembly, [`execution_run.go`](execution_run.go) for running and bridging children | `go test -run '^TestSubBridgesValues$' .` |
-| Streams and reader groups | [`stream_problems.go`](stream_problems.go), [`stream_lifecycle.go`](stream_lifecycle.go) check declarations and static wait cycles; [`execution_run.go`](execution_run.go) finishes runtime readers; [`managed_stream.go`](managed_stream.go), [`managed_delivery.go`](managed_delivery.go), [`host_stream.go`](host_stream.go) own endpoints, delivery and host subscriptions | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
-| Checkpointing and recovery | [`checkpoint.go`](checkpoint.go), [`checkpoint_run.go`](checkpoint_run.go), [`checkpoint_stream.go`](checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' .` |
-| Outputs, views and observation | [`snapshot.go`](snapshot.go), [`topology.go`](topology.go), [`mermaid.go`](mermaid.go), [`observer.go`](observer.go); aggregation and rendering in [`observe/`](observe/) | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' .`; `go test ./observe` |
+| Definitions, typed keys, ports and validation plans | [`graph.go`](core/flow/graph.go), [`key.go`](core/flow/key.go), [`problems.go`](core/flow/problems.go), [`validation_plan.go`](core/flow/validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' ./core/flow` |
+| Execution, slots and subgraph wiring | [`execution.go`](core/flow/execution.go), [`slot.go`](core/flow/slot.go), [`sub.go`](core/flow/sub.go) for assembly, [`execution_run.go`](core/flow/execution_run.go) for running and bridging children | `go test -run '^TestSubBridgesValues$' ./core/flow` |
+| Streams and reader groups | [`stream_problems.go`](core/flow/stream_problems.go), [`stream_lifecycle.go`](core/flow/stream_lifecycle.go) check declarations and static wait cycles. [`execution_run.go`](core/flow/execution_run.go) finishes runtime readers. [`managed_stream.go`](core/flow/managed_stream.go), [`managed_delivery.go`](core/flow/managed_delivery.go), [`host_stream.go`](core/flow/host_stream.go) own endpoints, delivery and host subscriptions. | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
+| Checkpointing and recovery | [`checkpoint.go`](core/flow/checkpoint.go), [`checkpoint_run.go`](core/flow/checkpoint_run.go), [`checkpoint_stream.go`](core/flow/checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' ./core/flow` |
+| Outputs, views and observation | [`snapshot.go`](core/flow/snapshot.go), [`topology.go`](core/flow/topology.go), [`mermaid.go`](core/flow/mermaid.go), [`observer.go`](core/flow/observer.go). Aggregation and rendering live in [`observe/`](observe/). | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' ./core/flow` · `go test ./observe` |
 | YAML assembly and analysis | [`yaml/`](yaml/) | `go test -run '^TestAnalyzeMatchesLoadAndGoTopology$' ./yaml` |
 
 Keep white-box assertions in the package that owns the state; put public-API regressions
@@ -270,16 +271,16 @@ secret scanning 与 push protection。
 
 ### 仓库职责索引
 
-根包 `pulse` 校验图定义；每个 `Execution` 在数据到达时执行节点，并提供输出和可观测状态。
-下列定向命令从仓库根目录运行，用于定位问题，不替代全量测试。
+根包 `pulse` 提供公开入口。[`core/flow`](core/flow/README.md) 实现图校验和执行。每个 `Execution` 在数据到达时执行节点，并提供输出和可观测状态。
+从仓库根目录运行下列定向检查来定位问题，再用全量测试验证整体行为。
 
 | 职责 | 定位入口 | 定向验证 |
 | --- | --- | --- |
-| 定义、类型键、端口与校验计划 | [`graph.go`](graph.go)、[`key.go`](key.go)、[`problems.go`](problems.go)、[`validation_plan.go`](validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' .` |
-| 执行、槽位和子图接线 | [`execution.go`](execution.go)、[`slot.go`](slot.go)；[`sub.go`](sub.go) 负责静态装配，[`execution_run.go`](execution_run.go) 执行并桥接子图 | `go test -run '^TestSubBridgesValues$' .` |
-| 流和读组 | [`stream_problems.go`](stream_problems.go)、[`stream_lifecycle.go`](stream_lifecycle.go) 检查声明与静态等待环；[`execution_run.go`](execution_run.go) 负责运行时读取收尾；[`managed_stream.go`](managed_stream.go)、[`managed_delivery.go`](managed_delivery.go)、[`host_stream.go`](host_stream.go) 负责端点、交付和宿主订阅 | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
-| 检查点和恢复 | [`checkpoint.go`](checkpoint.go)、[`checkpoint_run.go`](checkpoint_run.go)、[`checkpoint_stream.go`](checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' .` |
-| 输出、视图和观测 | [`snapshot.go`](snapshot.go)、[`topology.go`](topology.go)、[`mermaid.go`](mermaid.go)、[`observer.go`](observer.go)；聚合与渲染在 [`observe/`](observe/) | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' .`；`go test ./observe` |
+| 定义、类型键、端口与校验计划 | [`graph.go`](core/flow/graph.go)、[`key.go`](core/flow/key.go)、[`problems.go`](core/flow/problems.go)、[`validation_plan.go`](core/flow/validation_plan.go) | `go test -run '^TestValidationPlanSharedDefinitionsAcrossRoots$' ./core/flow` |
+| 执行、槽位和子图接线 | [`execution.go`](core/flow/execution.go)、[`slot.go`](core/flow/slot.go)、负责静态装配的 [`sub.go`](core/flow/sub.go)、执行并桥接子图的 [`execution_run.go`](core/flow/execution_run.go) | `go test -run '^TestSubBridgesValues$' ./core/flow` |
+| 流和读组 | [`stream_problems.go`](core/flow/stream_problems.go)、[`stream_lifecycle.go`](core/flow/stream_lifecycle.go) 检查声明与静态等待环。[`execution_run.go`](core/flow/execution_run.go) 负责运行时读取收尾。[`managed_stream.go`](core/flow/managed_stream.go)、[`managed_delivery.go`](core/flow/managed_delivery.go)、[`host_stream.go`](core/flow/host_stream.go) 负责端点、交付和宿主订阅。 | `go test -run '^TestManagedRuntimeAliasReaderGroups$' ./tests` |
+| 检查点和恢复 | [`checkpoint.go`](core/flow/checkpoint.go)、[`checkpoint_run.go`](core/flow/checkpoint_run.go)、[`checkpoint_stream.go`](core/flow/checkpoint_stream.go) | `go test -run '^TestCheckpointRestoreBatchAndLifecycle$' ./core/flow` |
+| 输出、视图和观测 | [`snapshot.go`](core/flow/snapshot.go)、[`topology.go`](core/flow/topology.go)、[`mermaid.go`](core/flow/mermaid.go)、[`observer.go`](core/flow/observer.go)。聚合与渲染在 [`observe/`](observe/)。 | `go test -run '^TestSnapshotLifecycleAndObserverOrder$' ./core/flow` · `go test ./observe` |
 | YAML 装配和分析 | [`yaml/`](yaml/) | `go test -run '^TestAnalyzeMatchesLoadAndGoTopology$' ./yaml` |
 
 白盒断言留在拥有内部状态的包，公开 API 回归放 [`tests/`](tests/)。可运行示例留在

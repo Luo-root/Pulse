@@ -7,7 +7,7 @@
 //   - 剥离首行双语导航行
 //   - 链接改写：
 //       * 指向其他包 README（README.md / README_en.md）→ 站点路由（显式 _en 后缀指英文站）
-//         zh: /pulse/packages/<pkg>/    en: /pulse/en/packages/<pkg>/
+//         zh: /packages/<pkg>/    en: /en/packages/<pkg>/（VitePress 渲染时补 base）
 //       * 其余相对链接（.go、docs/design/*.md 等）→ GitHub blob 绝对链接
 //       * http(s):// 与 #anchor 原样保留
 import { readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
@@ -18,7 +18,6 @@ import { fileURLToPath } from 'node:url'
 const siteDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repoDir = resolve(siteDir, '..')
 const GITHUB = 'https://github.com/Luo-root/pulse/blob/main'
-const BASE = '/pulse/'
 
 const NAV_LINE = /^\[English\]\(README_en\.md\) \| \[中文\]\(README\.md\)\s*$/
 
@@ -52,15 +51,15 @@ function rewriteLinks(md, srcRelDir, lang, pageDirs) {
       // 超出仓库根（不应发生）：原样保留
       return full
     }
-    const pkgPrefix = lang === 'en' ? `${BASE}en/packages/` : `${BASE}packages/`
+    const pkgPrefix = lang === 'en' ? '/en/packages/' : '/packages/'
     const isReadme = /(^|\/)README(_en)?\.md$/.test(absPosix)
     if (isReadme) {
       // 包 README 互引 → 站点路由（根 README → 站点首页）；显式 _en 指向英文站
       const toEn = absPosix.endsWith('README_en.md') || lang === 'en'
-      const route = toEn ? `${BASE}en/packages/` : `${BASE}packages/`
+      const route = toEn ? '/en/packages/' : '/packages/'
       const dir = posix.dirname(absPosix)
       if (dir === '.') {
-        return `${bang}[${text}](${toEn ? BASE + 'en/' : BASE}${anchor})`
+        return `${bang}[${text}](${toEn ? '/en/' : '/'}${anchor})`
       }
       return `${bang}[${text}](${route}${dir}/${anchor})`
     }

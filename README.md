@@ -130,10 +130,11 @@ func main() {
 
 | 包 | 职责 | 依赖 |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | 定义、执行、数据流、子图、检查点桥与状态视图 | Go 标准库、同模块的 `core/errors` |
+| `github.com/Luo-root/pulse` | 工作流、键、节点的常用入口与兼容转发 | Go 标准库、同模块的 `core/flow` 和 `core/errors` |
+| [github.com/Luo-root/pulse/core/flow](core/flow/README.md) | 定义、执行、数据流、子图、检查点桥与状态视图 | Go 标准库、同模块的 `core/errors` |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README.md) | 错误哨兵、结构化错误与错误链判据 | Go 标准库 |
 | [`pulse/observe`](observe/README.md) | 将引擎事件转换为结构化记录，接入日志与自定义出口 | `pulse` |
-| [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | `pulse`、`yaml.v3` |
+| [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | `pulse`、`core/errors`、`yaml.v3` |
 
 正常跳过表示没有这项结果，整次执行仍可成功。节点的真实错误会取消本次执行，并保留错误原因。`Retry` 隔离失败尝试对 Pulse 输出的写入；数据库、HTTP 请求、文件等外部副作用由业务负责。
 

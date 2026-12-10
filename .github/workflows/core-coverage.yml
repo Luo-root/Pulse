@@ -31,14 +31,14 @@ jobs:
           set -euo pipefail
           report="$RUNNER_TEMP/pulse-coverage"
           mkdir -p -- "$report"
-          packages="$(go list -f '{{.ImportPath}}' . ./observe ./yaml)"
+          packages="$(go list -f '{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}' ./...)"
           go test -count=1 -covermode=atomic -coverpkg="${packages//$'\n'/,}" \
             -coverprofile="$report/coverage.out" ./...
       - name: 核对覆盖范围并生成报告
         run: |
           set -euo pipefail
           report="$RUNNER_TEMP/pulse-coverage"
-          packages="$(go list -f '{{.ImportPath}}' . ./observe ./yaml)"
+          packages="$(go list -f '{{if or .GoFiles .CgoFiles}}{{.ImportPath}}{{end}}' ./...)"
           go tool cover -func="$report/coverage.out" > "$report/functions.txt"
           awk -v packages="$packages" '
             BEGIN { count = split(packages, required, "\n") }

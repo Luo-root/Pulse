@@ -33,6 +33,20 @@ When `SkipError`, `CheckpointError`, `CheckpointNotStarted`, or `CheckpointScope
 
 Durable applications that persist business values of these types need a separate compatibility check for old records, types, and fingerprints. That verification is tracked with the Durable migration. [#593](https://github.com/Luo-root/pulse/issues/593)
 
+## Migrate to core/flow
+
+Graphs, executions, nodes, keys, streams, and checkpoints are defined in `github.com/Luo-root/pulse/core/flow`. Existing root calls retain their names and signatures. The root aliases and forwarders can be used alongside `core/flow`. When a file uses both import paths, import the new package as `flow`. To name a key reference explicitly, use `flow.KeyRef` with a reference from `ResolveKey`, `Requires`, or `Provides`. [core/flow reference](../packages/core/flow/)
+
+From the Pulse repository root, use commands such as `go doc ./core/flow Graph.Add` to read method documentation for aliased types.
+
+The package name in `core/flow` is `pulse`. Short tags such as `int`, `pulse.Site`, and `pulse.Stream[int]` keep their spelling. The moved types now report `github.com/Luo-root/pulse/core/flow` through `reflect.Type.PkgPath()`, including when used through root aliases. Update type matchers that depend on the defining path. Tags for generic instances containing Pulse types may include that full path, for example an application's own `payload[pulse.Site]`.
+
+Encoders may also derive type names from the defining path. For example, `encoding/gob` with `gob.Register(pulse.Site{})` generates a new name for `pulse.Site` values stored in interfaces. To keep the name used by existing data, use `gob.RegisterName("github.com/Luo-root/pulse.Site", pulse.Site{})` in the upgraded reader and writer. For other affected types, use the corresponding names already stored in the data. The type identity and encoding changes in this section ship in a minor release.
+
+Build the application's Registry with the upgraded code. Check affected keys with `reg.TypeTagOf(name)` and update `requires[].type`, `provides[].type`, and `seeds[].key.type` in the root and child graphs. Run `yaml.Load` with the same Registry, followed by application regression tests. `yaml.Analyze` preserves tags as written in the configuration. `yaml.Load` checks them against the registered types. Roll back the configuration together with the old binary.
+
+Durable applications should verify fingerprints and recovery using records written before the upgrade. The paired tests write and recover across processes with the same candidate. Upgrade tests for old records are part of the Durable migration. [#593](https://github.com/Luo-root/pulse/issues/593)
+
 ## Migrate to the validation report
 
 `(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.

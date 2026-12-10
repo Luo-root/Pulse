@@ -6,7 +6,7 @@
 
 拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `pulse.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
 
-本包依赖根包 `pulse`、`gopkg.in/yaml.v3` 和标准库。根包无需第三方依赖。
+本包通过根包 `pulse` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。根包的依赖限于标准库和同模块的核心包。
 
 ## 安装
 
@@ -374,6 +374,6 @@ nodes:
 
 - [声明式装图指南](https://luo-root.github.io/pulse/guide/assembly)
 - [Load、SeedPlan 与文档字段](load.go)、[Analyze](analyze.go)、[子图装配](subgraph.go)
-- [Registry 与类型登记](../key.go)、[输入转换](../inputs.go)、[Retry / Timeout](../aspect.go)
-- [静态子图核心契约](../sub.go)、[宿主结果读取示例](../examples_test.go)
+- [Registry 与类型登记](../core/flow/key.go)、[输入转换](../core/flow/inputs.go)、[Retry / Timeout](../core/flow/aspect.go)
+- [静态子图核心契约](../core/flow/sub.go)、[宿主结果读取示例](../examples_test.go)
 - [设计说明](../docs/design/pulse.md)中的装配部分

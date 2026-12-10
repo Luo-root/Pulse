@@ -323,5 +323,5 @@ go test -run '^Example_hostRenderer$' ./observe
 - [图观测指南](https://luo-root.github.io/pulse/guide/observability)
 - [`ObserveConfig`](config.go)、[`Record / Attrs / Sink`](record.go)、[事件适配器](graph_record.go)
 - [LineSink 与编码原语](linelog.go)、[SlogSink / MemorySink](sink.go)、[AsyncSink](async.go)
-- [执行快照](../snapshot.go)、[Observer 与 Site](../observer.go)
+- [执行快照](../core/flow/snapshot.go)、[Observer 与 Site](../core/flow/observer.go)
 - [设计说明](../docs/design/pulse.md)中的观测部分

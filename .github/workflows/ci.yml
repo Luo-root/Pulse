@@ -35,16 +35,26 @@ jobs:
         run: go vet ./...
       - name: Check Core dependencies
         run: |
-          deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' .)"
-          if [[ -n "$deps" && "$deps" != 'github.com/Luo-root/pulse/core/errors' ]]; then
-            printf 'pulse 只允许标准库和 core/errors，发现依赖列表：\n%s\n' "$deps"
-            exit 1
-          fi
-          deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' ./core/errors)"
-          if [[ -n "$deps" ]]; then
-            printf 'core/errors 只允许标准库依赖，发现：\n%s\n' "$deps"
-            exit 1
-          fi
+          set -euo pipefail
+          check_deps() {
+            local target="$1"
+            shift
+            local deps dependency allowed
+            deps="$(go list -deps -f '{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}' "$target")"
+            while IFS= read -r dependency; do
+              [[ -z "$dependency" ]] && continue
+              for allowed in "$@"; do
+                [[ "$dependency" == "$allowed" ]] && continue 2
+              done
+              printf '%s 包含未允许的非标准库依赖 %s\n' "$target" "$dependency" >&2
+              return 1
+            done <<< "$deps"
+          }
+          errors_pkg='github.com/Luo-root/pulse/core/errors'
+          flow_pkg='github.com/Luo-root/pulse/core/flow'
+          check_deps . "$flow_pkg" "$errors_pkg"
+          check_deps ./core/flow "$errors_pkg"
+          check_deps ./core/errors
       - name: gofmt
         run: |
           go_root="$(go env GOROOT)"

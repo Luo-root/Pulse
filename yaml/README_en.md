@@ -6,7 +6,7 @@
 
 YAML declares the topology. Host-registered named factories supply only a node's `pulse.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
 
-This package depends on the root `pulse` package, `gopkg.in/yaml.v3`, and the standard library. The root package has no third-party dependencies.
+This package assembles graphs through the root `pulse` package and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The root package depends on the standard library and core packages in the same module.
 
 ## Installation
 
@@ -374,6 +374,6 @@ Each whole-child retry attempt receives a new child Execution. Failed-attempt ou
 
 - [Declarative assembly guide](https://luo-root.github.io/pulse/en/guide/assembly)
 - [Load, SeedPlan and document fields](load.go), [Analyze](analyze.go), [subgraph assembly](subgraph.go)
-- [Registry and type registration](../key.go), [input conversion](../inputs.go), [Retry / Timeout](../aspect.go)
-- [Core static subgraph contract](../sub.go), [host result example](../examples_test.go)
+- [Registry and type registration](../core/flow/key.go), [input conversion](../core/flow/inputs.go), [Retry / Timeout](../core/flow/aspect.go)
+- [Core static subgraph contract](../core/flow/sub.go), [host result example](../examples_test.go)
 - The assembly sections in the [design document](../docs/design/pulse.md)

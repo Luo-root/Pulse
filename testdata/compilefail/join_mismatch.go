@@ -1,7 +1,7 @@
 // 编译期对齐的**反向用例**：元素类型不匹配必须编译失败。
 //
 // 它不在 `go build ./...` / `go vet ./...` 的 wildcard 里（`testdata` 目录被
-// go 工具链默认忽略），由 sugar_test.go 的 TestSugarTypeMismatchFailsToCompile
+// go 工具链默认忽略），由 compile_test.go 的 TestSugarTypeMismatchFailsToCompile
 // 显式 `go build ./testdata/compilefail` 一次，并断言失败原因是类型不匹配。
 //
 // 坏在哪里：ins 的元素类型是 string，fn 收的是 Batch[int] ——

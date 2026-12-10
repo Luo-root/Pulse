@@ -6,10 +6,11 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 
 | Import path | Responsibility | Dependencies | Reference |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | Graph definitions, run inputs, Execution, nodes and static subgraphs, aspects and state views | Standard library and `core/errors` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | Common entry points for workflows, keys, and nodes, with compatibility forwarders | Standard library plus `core/flow` and `core/errors` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse/core/flow` | Graph definition, execution, nodes and ports, subgraphs, aspects, streams, checkpoint bridge, and state views | Standard library and `core/errors` in the same module | [core/flow package reference](/en/packages/core/flow/) |
 | `github.com/Luo-root/pulse/core/errors` | Public sentinels, structured errors, and cause checks | Standard library | [core/errors package reference](/en/packages/core/errors/) · [Errors and troubleshooting](/en/reference/errors) |
 | `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `pulse` + standard library | [observe package reference](/en/packages/observe/) |
-| `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `pulse` + `gopkg.in/yaml.v3` + standard library | [yaml package reference](/en/packages/yaml/) |
+| `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `pulse` + `core/errors` + `gopkg.in/yaml.v3` + standard library | [yaml package reference](/en/packages/yaml/) |
 
 `observe` and `yaml` both depend on the root `pulse` package and can be used independently. Importing the root gives you the engine without third-party dependencies.
 
@@ -23,7 +24,7 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 | Which YAML fields exist, how are factories and types registered, and what do Load and Analyze validate? | [yaml package reference](/en/packages/yaml/) |
 | How do I integrate observation or declarative assembly from the beginning? | [Graph observation guide](/en/guide/observability) · [Declarative assembly guide](/en/guide/assembly) |
 
-Package references provide complete minimal programs and lookup tables. Guides explain the integration step by step. The package references for `core/errors`, `observe`, and `yaml` are generated from their bilingual READMEs.
+Package references provide complete minimal programs and lookup tables. Guides explain the integration step by step. The site generates these package references from their bilingual README files.
 
 ## Documentation version
 

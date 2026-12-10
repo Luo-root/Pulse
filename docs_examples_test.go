@@ -54,7 +54,7 @@ import (
 //     写歪了正好落在这条判据上。一个实参都没给的（散文里罗列 “ `Seed()` “）不判——
 //     那条判据问的是「第一件放的是不是 `&in`」，没有第一件就无从问起。
 //   - `SourceSeed`：这个概念随「外部来源不再是定义的一部分」一起删了（定义层只有
-//     `SourceInput`）。但**只判能照抄的两处**——带包名的 `pulse.SourceSeed`，与代码块
+//     `SourceInput`）。但**只判能照抄的两处**——带包名或导入别名的引用，与代码块
 //     里的任何写法；散文里提一句「不再是 `SourceSeed`」是历史说明（仓库里记 `SubFunc`
 //     已删除也是这个写法），照抄不了，放过。
 func TestDocsExamplesUseCurrentSignatures(t *testing.T) {
@@ -152,6 +152,8 @@ func TestDocsExampleScanIncludesCIGuideButNotGeneratedDocs(test *testing.T) {
 		guide,
 		"site/packages/observe/index.md",
 		"site/en/packages/yaml/index.md",
+		"site/packages/core/flow/index.md",
+		"site/en/packages/core/errors/index.md",
 		"site/node_modules/example/README.md",
 	} {
 		path := filepath.Join(root, relative)
@@ -187,6 +189,8 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 	}{
 		// —— 正例：描述位确实给得出 string ——
 		{name: "字符串字面量", doc: `pulse.New("demo", "演示图")`},
+		{name: "flow 别名的构造函数", doc: `flow.New("demo", "演示图")`},
+		{name: "flow 别名的旧构造函数", doc: `flow.New(ctx, "demo")`, want: "ctx 已经不在这里了"},
 		{name: "裸字符串字面量", doc: "pulse.New(\"demo\", `演示图`)"},
 		{name: "变量", doc: `pulse.New("demo", desc)`},
 		{name: "选项跟在描述之后", doc: `pulse.New("demo", "演示图", pulse.WithMaxRunning(4))`},
@@ -293,6 +297,8 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 
 		// —— 阶段 2：种值入口的第一件 ——
 		{name: "种值的新形状", doc: `_ = pulse.Seed(&in, Docs, []string{"a"})`},
+		{name: "flow 别名种值", doc: `_ = flow.Seed(&in, Topic, "x")`},
+		{name: "flow 别名种值第一件是图", doc: `_ = flow.Seed(g, Topic, "x")`, want: "第一个实参"},
 		{name: "跳过的种值", doc: `_ = pulse.SkipSeed(&in, Optional)`},
 		{name: "按名种值", doc: `_ = pulse.SeedByName(&in, reg, "k", "int", 1)`},
 		{name: "旧形状：第一件是图", doc: `_ = pulse.Seed(g, Topic, "x")`, want: "第一个实参"},
@@ -301,6 +307,7 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		// —— 阶段 2：已删除的 SourceSeed ——
 		{name: "代码块里的 SourceSeed", doc: "```go\nkind := SourceSeed\n```", want: "SourceSeed 已经删除"},
 		{name: "带包名的 SourceSeed", doc: "`pulse.SourceSeed`", want: "SourceSeed 已经删除"},
+		{name: "flow 别名的 SourceSeed", doc: "`flow.SourceSeed`", want: "SourceSeed 已经删除"},
 		{name: "散文里的历史说明", doc: "静态来源只有 `SourceInput`，不再是 `SourceSeed`"},
 
 		// —— 阶段 4：快照、Mermaid 与 registry-free Analyze ——
@@ -363,8 +370,11 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 	}
 }
 
+// pulseQualifier 匹配文档示例采用的包名和 core/flow 导入别名。
+const pulseQualifier = `((?:pulse|flow)\.)?`
+
 // ctorCall 支持显式类型参数；名字必须完整匹配，不能把 NewKey 当作 New。
-var ctorCall = regexp.MustCompile(`(pulse\.)?(New|NewNode|Sub|Join|FanOut|ProduceStream|ConsumeStream|TeeStream|Produce|Consume|Tee)[ \t]*(\[[\s\S]+?\])?[ \t]*\(`)
+var ctorCall = regexp.MustCompile(pulseQualifier + `(New|NewNode|Sub|Join|FanOut|ProduceStream|ConsumeStream|TeeStream|Produce|Consume|Tee)[ \t]*(\[[\s\S]+?\])?[ \t]*\(`)
 
 // ctorDescAt 是 description 的下标（0 起）：普通构造器在 id 后，语法糖在 g、id 后。
 var ctorDescAt = map[string]int{
@@ -388,9 +398,9 @@ var (
 	ptrMemberCall = regexp.MustCompile(`\(\*([A-Za-z_][A-Za-z0-9_]*)\)\.(Run|Start|Wait)\(`)
 	// seedCall 认四个「往这一次运行的输入里放值」的入口。长的写在前面，免得 `SeedByName`
 	// 被 `Seed` 先截走。
-	seedCall = regexp.MustCompile(`(pulse\.)?(SeedByName|SkipSeedByName|SkipSeed|Seed)\(`)
+	seedCall = regexp.MustCompile(pulseQualifier + `(SeedByName|SkipSeedByName|SkipSeed|Seed)\(`)
 	// staleSourceSeed 认已删除的 `SourceSeed`（带不带包名都算同一处）。
-	staleSourceSeed = regexp.MustCompile(`(pulse\.)?SourceSeed`)
+	staleSourceSeed = regexp.MustCompile(pulseQualifier + `SourceSeed`)
 	// 阶段 4：括号接收者覆盖 g.Topology().Mermaid() / Child.Snapshot() 等表达式。
 	viewCall    = regexp.MustCompile(`(\(\*[A-Za-z_][A-Za-z0-9_]*\)|[A-Za-z_][A-Za-z0-9_]*|\))\.(Snapshot|Mermaid)\(`)
 	analyzeCall = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*\.)?Analyze\(`)
@@ -529,7 +539,7 @@ func docExampleFindings(path, text string) (findings []string, checked, elided, 
 			continue // `SourceSeeds` 这样的长标识符
 		}
 		checked++
-		if !strings.HasPrefix(text[loc[0]:loc[1]], "pulse.") && !insideFence(text, loc[0]) {
+		if loc[2] < 0 && !insideFence(text, loc[0]) {
 			continue // 散文里的历史说明：照抄不了，放过（见文件头）
 		}
 		findings = append(findings, fmt.Sprintf(
@@ -717,8 +727,8 @@ var nonStringArgs = map[string]bool{
 	"nil": true, "true": true, "false": true, "iota": true,
 }
 
-// isSyncedPkgDir 认 `site/packages/<pkg>` 与 `site/en/packages/<pkg>`：那两个目录由
-// `site/scripts/sync-docs.mjs` 从各包 README 生成（单源是仓库里的 README，已经被扫到），
+// isSyncedPkgDir 识别站点双语包参考的生成目录，包含 `core` 下的子包。
+// `site/scripts/sync-docs.mjs` 从各包 README 生成这些页面（唯一来源是仓库里的 README，已经被扫到），
 // 是构建产物、不入库，本地残留一份旧的会让这条用例假红。
 func isSyncedPkgDir(path string) bool {
 	norm := filepath.ToSlash(path)

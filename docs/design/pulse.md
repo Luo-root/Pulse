@@ -1,7 +1,7 @@
 # pulse 设计：图编排 + 图观测
 
 > 状态：Accepted（**对象模型按 [#311](https://github.com/Luo-root/pulse/issues/311) 迁移中：阶段 1 静态组合、阶段 2 `Execution` 拆分、阶段 3 事务性 `Retry` 已落地**）
-> 根包 `pulse` 提供图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
+> 根包 `pulse` 提供公开入口，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
 > 本篇写**当前实现**的编排与观测：类型、时序、冻结面。理念（为什么这样取舍）见
 > [`philosophy.md`](philosophy.md)；**目标对象模型**（`Graph` 定义 / `Execution` 运行，含现状差距与
 > 迁移策略）见 [`object-model.md`](object-model.md)——两者冲突时以 object-model 为准，**已经落地的阶段
@@ -18,12 +18,13 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 
 | 包 | 是什么 | 依赖 |
 |---|---|---|
-| `pulse`（根） | 图引擎 | 标准库、同模块的 `core/errors` |
+| `pulse`（根） | 公开入口和兼容转发 | 标准库、同模块的 `core/flow` 和 `core/errors` |
+| `pulse/core/flow` | 图定义、执行、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` |
 | `pulse/core/errors` | 公开哨兵、结构化错误、跳过构造和共享错误链判据 | 标准库 |
 | `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `pulse` |
-| `pulse/yaml` | 声明式装图：YAML → 图 | `pulse` + `yaml.v3` |
+| `pulse/yaml` | 从 YAML 声明式装图 | `pulse` + `core/errors` + `yaml.v3` |
 
-适配器通过根包接入，引擎可独立使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。
+适配器通过根包接入，引擎可直接使用。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
 
 ---
 
@@ -43,7 +44,7 @@ var Docs    = pulse.NewKey[[]Doc]("docs")
 - **编译期安全**：`Get(rc, Summary)` 直接得到 `string`，不需要断言；
 - **装配期的同名跨型拒绝**：同名 Key 必须以同一个 `T` 注册（`keyRegistry.register` / `Registry.RegisterKey`），不做「同名换类型」的静默覆盖。
 
-内部把 `Key[T]` 擦成 `keyRef{name, reflect.Type}`（未导出），运行期以类型指纹判等。
+引擎将 `Key[T]` 转为包含名称和 `reflect.Type` 的键引用。`core/flow` 通过 `KeyRef` 公开引用类型，引用字段由实现持有。
 
 ### 1.2 节点：声明读什么、写什么
 
@@ -564,7 +565,7 @@ progress := g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))
 _, _ = structure, progress
 ```
 
-序列化归根包，不让手写 Go 图为了出图依赖 YAML 或 observe。图、节点、端口与接线沿视图声明序展开，内部 ID 由遍历序数生成；map 只查找，不决定输出顺序。用户名字、描述、类型与 Key 名均作显示文本编码，不进入 Mermaid 指令位置。未使用口、透传、固定输入与同一子图多处挂载均有独立端点；Fix / FixSkip 只显示 fixed，不显示值。
+`core/flow` 实现 Mermaid 序列化，手写 Go 图可直接渲染。图、节点、端口与接线沿视图声明序展开，内部 ID 由遍历序数生成，map 用于查找。用户名字、描述、类型与 Key 名均作显示文本编码，不进入 Mermaid 指令位置。未使用口、透传、固定输入与同一子图多处挂载均有独立端点。Fix / FixSkip 只显示 fixed，不显示值。
 
 没有快照就只出结构，不猜状态、不着色。给 WithMermaidSnapshot 时，只按图 ID + Path + Node ID 匹配当前结构；未知状态和错图 / 错路径快照忽略。子状态从活 Child 逐层再采样，不能称为整树同一瞬间的快照；错误正文和业务值不进入图。nil Topology 返回 flowchart 声明，nil Snapshot 与未提供选项一致。渲染时调用方不能并发改传入的 Topology / Snapshot 副本。
 
