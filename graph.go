@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // Graph 是一张**可复用的静态定义**：节点、由 Key 推出的依赖、端口（对外接受的输入 /
@@ -326,11 +328,11 @@ func (g *Graph) addAllLocked(nodes []*Node) error {
 			if _, isInput := g.inPorts[k.name]; isInput {
 				return fmt.Errorf("%w: %q is a declared input of graph %q, so node %q cannot "+
 					"provide it: a value fed from outside would be silently ignored (a key has "+
-					"exactly one source)", ErrDuplicateSource, k.name, g.id, n.id)
+					"exactly one source)", coreerrors.ErrDuplicateSource, k.name, g.id, n.id)
 			}
 			claim := nodeSource(n.id)
 			if prev, ok := batchClaims[k.name]; ok && !prev.same(claim) {
-				return fmt.Errorf("%w: %q already sourced by %s", ErrDuplicateSource, k.name, prev)
+				return fmt.Errorf("%w: %q already sourced by %s", coreerrors.ErrDuplicateSource, k.name, prev)
 			}
 			if err := g.sourceConflict(k.name, claim); err != nil {
 				return err
@@ -380,7 +382,7 @@ func (g *Graph) sourceConflict(name string, owner source) error {
 	if !ok || !prev.present() || prev.same(owner) {
 		return nil // 表里没有、或落了个零值（按没有来源处理）、或本来就是同一个来源
 	}
-	return fmt.Errorf("%w: %q already sourced by %s", ErrDuplicateSource, name, prev)
+	return fmt.Errorf("%w: %q already sourced by %s", coreerrors.ErrDuplicateSource, name, prev)
 }
 
 // ValidationReport 是图定义的校验结果。零值表示通过且没有告警。

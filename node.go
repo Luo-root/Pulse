@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"sync"
 	"sync/atomic"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 type managedStreamKind uint8
@@ -250,7 +252,7 @@ func (rc *RunCtx) beginAdvance() error {
 		"advance had already written would be silently ignored — slots are idempotent first write, "+
 		"so the node could end up with outputs from both advances. Use pulse.Retry, which opens a "+
 		"fresh per-attempt write set on every try; a second Run is a fresh execution and is "+
-		"unaffected%s (%w)", rc.NodeID(), cause, ErrNextCalledTwice)
+		"unaffected%s (%w)", rc.NodeID(), cause, coreerrors.ErrNextCalledTwice)
 }
 
 // endAdvance 记下这一次推进的结果：**第一次**推进的失败原因供推进闸报病根用。
@@ -361,7 +363,7 @@ func (rc *RunCtx) Cancel() {
 func (rc *RunCtx) must(k keyRef, write bool) error {
 	got, ok := rc.allowed[k.name]
 	if !ok || got.typ != k.typ {
-		return fmt.Errorf("%w: %s on node %s", ErrUndeclared, k, rc.NodeID())
+		return fmt.Errorf("%w: %s on node %s", coreerrors.ErrUndeclared, k, rc.NodeID())
 	}
 	if write {
 		// 类型已由 allowed 核验；这里仅判该声明是否可写，不逐次扫描 Provides。
@@ -372,7 +374,7 @@ func (rc *RunCtx) must(k keyRef, write bool) error {
 		} else if _, ok := rc.node.provided[k.name]; ok {
 			return nil
 		}
-		return fmt.Errorf("%w: %s is not provided by node %s", ErrUndeclared, k, rc.NodeID())
+		return fmt.Errorf("%w: %s is not provided by node %s", coreerrors.ErrUndeclared, k, rc.NodeID())
 	}
 	return nil
 }
@@ -414,8 +416,8 @@ func getRef(rc *RunCtx, ref keyRef) (any, error) {
 	}
 	v, err := rc.readTarget(ref).wait(rc.ctx)
 	if err != nil {
-		if err == ErrSkipped {
-			return nil, skipErr(ref.name)
+		if err == coreerrors.ErrSkipped {
+			return nil, coreerrors.NoValue(ref.name)
 		}
 		return nil, err
 	}
@@ -486,7 +488,7 @@ func awaitAll(rc *RunCtx, keys []keyRef) ([]string, error) {
 			return nil, err
 		}
 		_, err := rc.readTarget(k).wait(rc.ctx)
-		if err == ErrSkipped {
+		if err == coreerrors.ErrSkipped {
 			skipped = append(skipped, k.name)
 			continue
 		}
@@ -512,7 +514,7 @@ func WaitAll(rc *RunCtx, keys ...keyRef) error {
 		return err
 	}
 	if len(skipped) > 0 {
-		return skipErr(skipped...)
+		return coreerrors.NoValue(skipped...)
 	}
 	return nil
 }

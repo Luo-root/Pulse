@@ -6,6 +6,8 @@ import (
 	"sort"
 	"sync"
 	"sync/atomic"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // 本文件是**一次运行**：它自己的 ctx / 取消域、输入值、槽位、首错、waitgroup、有效配置。
@@ -263,7 +265,7 @@ func (g *Graph) prepareExecution(e *Execution, cfg execConfig, in Inputs, bound 
 			return nil, fmt.Errorf("pulse: input %s: nil binding source", ref)
 		}
 		if _, duplicate := seeded[ref.name]; duplicate {
-			return nil, fmt.Errorf("pulse: input %s is supplied twice: %w", ref, ErrDuplicateSource)
+			return nil, fmt.Errorf("pulse: input %s is supplied twice: %w", ref, coreerrors.ErrDuplicateSource)
 		}
 		seeded[ref.name] = struct{}{}
 	}
@@ -472,7 +474,7 @@ func (e *Execution) prepareStart(bindOutputs func() error) (nodes []*Node, hostR
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.started {
-		return nil, nil, ErrGraphStarted
+		return nil, nil, coreerrors.ErrGraphStarted
 	}
 	if e.checkpoint != nil {
 		// 整批恢复与声明按即将封口的同一版本核验，失败零灌槽、零事件、零封口。
@@ -552,7 +554,7 @@ func (e *Execution) Wait() error {
 	started := e.started
 	e.mu.Unlock()
 	if !started {
-		return ErrGraphNotStarted
+		return coreerrors.ErrGraphNotStarted
 	}
 	e.wg.Wait()
 	e.mu.Lock()

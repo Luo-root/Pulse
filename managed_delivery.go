@@ -2,12 +2,10 @@ package pulse
 
 import (
 	"context"
-	"errors"
 	"fmt"
-)
 
-// ErrDeliveryExpired 表示交付已被 Nack 或 Stop 作废，不能再推进确认前沿。
-var ErrDeliveryExpired = errors.New("pulse: stream delivery expired")
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+)
 
 // Delivery 是一条消息的当前交付。Sequence 从 1 起，Nack 重投保留原序号。
 // 复制 Delivery 共享同一确认凭据；修改 Value / Sequence 不会改写引擎的消息身份。
@@ -72,7 +70,7 @@ func (d Delivery[T]) Ack() error {
 	rc := ack.operationContextLocked()
 	s.mu.Unlock()
 	if !active {
-		return ErrDeliveryExpired
+		return coreerrors.ErrDeliveryExpired
 	}
 	if s.checkpoint != nil && rc != nil && rc.host {
 		if !rc.exec.beginStreamWork() {
@@ -105,7 +103,7 @@ func (d Delivery[T]) Ack() error {
 	}
 	s.mu.Unlock()
 	if !active {
-		return ErrDeliveryExpired
+		return coreerrors.ErrDeliveryExpired
 	}
 	defer func() {
 		s.mu.Lock()
@@ -138,7 +136,7 @@ func (d Delivery[T]) Nack() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !ack.activeLocked() {
-		return ErrDeliveryExpired
+		return coreerrors.ErrDeliveryExpired
 	}
 	ack.state = deliveryExpired
 	s.enqueueLocked(ack.message)
@@ -160,7 +158,7 @@ func (a *managedAck[T]) beginMessageCallback(rc *RunCtx) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !a.activeLocked() {
-		return ErrDeliveryExpired
+		return coreerrors.ErrDeliveryExpired
 	}
 	if a.confirming {
 		return fmt.Errorf("pulse: HandleMessage: input delivery is being acknowledged")

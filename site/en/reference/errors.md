@@ -2,15 +2,17 @@
 
 This page is for developers handling assembly, startup, or runtime errors. Identify the stage before choosing to fix a definition, supply inputs, handle a business failure, or recover persistent records. Do not classify behavior solely by error text. Use `errors.Is` for public sentinels and `errors.As` for concrete types.
 
+Pulse defines its sentinels, structured errors, and `NoValue` in `github.com/Luo-root/pulse/core/errors`. Import it as `coreerrors` when also importing the standard library's `errors` package. The root package retains the same names for type aliases and matching. See the [error migration guide](./migration.md#migrate-to-the-shared-error-package) for changes that affect recompilation or YAML type tags.
+
 ## Sentinels and corrective actions
 
 | Error | Meaning | Next action |
 |---|---|---|
 | `ErrUndeclared` | Node accesses an undeclared key or writes outside Provides; host reads an undeclared or mistyped output | Check Requires/Provides or DeclareOutput and reuse the correct Key |
 | `ErrConflict` | A ready slot is written skipped, or a skipped slot is written ready | Choose one state per output; check whether Only is mixed with other writes |
-| `ErrDuplicateSource` | Two nodes produce one key, or an input port conflicts with an internal producer | Keep one source and use different keys for independent results |
-| `ErrGraphStarted` | Execution started twice, or sealed Graph modified | Use a fresh Execution for another run or a new Graph for another topology; the message distinguishes the cases |
-| `ErrGraphNotStarted` | Wait called before successful Start | Handle Start errors and Wait only after successful startup |
+| `ErrDuplicateSource` | Two nodes produce one key, or an input port conflicts with an internal producer. YAML subgraph bindings use this sentinel as well | Keep one source and use different keys for independent results |
+| `ErrGraphStarted` | A sealed Graph was modified, or Start, SubscribeStream, or RestoreNodes was called after startup | Register subscriptions and restore plans before Start. Use a fresh Execution for another run |
+| `ErrGraphNotStarted` | Wait or a host stream subscription's Receive or Stop called before successful Start | Check the Start result before calling these operations |
 | `ErrNextCalledTwice` | Overlapping aspect advance or re-entry without a new attempt boundary | Do not call next concurrently; use built-in Retry |
 | `ErrSkipped` | Normal absence or explicit node-level absence | Follow the absence policy; do not retry it as an ordinary fault |
 | `ErrStreamStopped` | Producer stop signal after explicit reading-group Stop | Manual producers handle it explicitly; ProduceStream succeeds only if actually stopped and its callback returns the exact sentinel |
@@ -30,9 +32,16 @@ Reliable checkpoint errors and panics remain failures even when they wrap ErrSki
 
 ## Classify the actual execution outcome
 
-This display helper can be added to a program importing `errors` and `pulse`. Call it after successful Start and after Wait returns: the snapshot's graph status already distinguishes completion, failure, and cancellation. It does not decide persistent retry budgets:
+This display helper reads the graph outcome after Start succeeds and Wait returns.
 
 ```go
+import (
+    "errors"
+
+    "github.com/Luo-root/pulse"
+    coreerrors "github.com/Luo-root/pulse/core/errors"
+)
+
 func classify(e *pulse.Execution) string {
 	state := e.Snapshot().Graph
 	switch state.Status {
@@ -41,7 +50,7 @@ func classify(e *pulse.Execution) string {
 	case pulse.GraphStatusCanceled:
 		return "canceled"
 	case pulse.GraphStatusFailed:
-		var checkpointErr *pulse.CheckpointError
+		var checkpointErr *coreerrors.CheckpointError
 		if errors.As(state.Err, &checkpointErr) {
 			return "checkpoint failure"
 		}

@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 func managedTestOK(t *testing.T, err error) {
@@ -502,22 +504,18 @@ func TestManagedStopReleasesAllObligations(t *testing.T) {
 	}
 }
 
-func TestManagedSendReturnsCurrentStopSentinel(t *testing.T) {
-	for _, replacement := range []error{errors.New("caller stop marker"), nil} {
-		t.Run(fmt.Sprint(replacement), func(t *testing.T) {
-			writer, stream, _, readerRC := managedTestEndpoint[int](t, 1)
-			managedTestOK(t, writer.Send(1))
-			managedTestOK(t, stream.Stop(readerRC))
-			previous := ErrStreamStopped
-			ErrStreamStopped = replacement
-			t.Cleanup(func() { ErrStreamStopped = previous })
-			if err := writer.Send(2); err != replacement {
-				t.Fatalf("Send after Stop = %v, want %v", err, replacement)
-			}
-			if got := stream.Snapshot(); !got.Stopped || got.LastSequence != 1 || got.InFlight != 0 || writer.state.failure() != nil {
-				t.Fatalf("Send after Stop modified the stream: %+v", got)
-			}
-		})
+func TestManagedSendReturnsCanonicalStopSentinel(t *testing.T) {
+	writer, stream, _, readerRC := managedTestEndpoint[int](t, 1)
+	managedTestOK(t, writer.Send(1))
+	managedTestOK(t, stream.Stop(readerRC))
+	previous := ErrStreamStopped
+	ErrStreamStopped = nil
+	t.Cleanup(func() { ErrStreamStopped = previous })
+	if err := writer.Send(2); err != coreerrors.ErrStreamStopped {
+		t.Fatalf("Send after Stop = %v, want %v", err, coreerrors.ErrStreamStopped)
+	}
+	if got := stream.Snapshot(); !got.Stopped || got.LastSequence != 1 || got.InFlight != 0 || writer.state.failure() != nil {
+		t.Fatalf("Send after Stop modified the stream: %+v", got)
 	}
 }
 

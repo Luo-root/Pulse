@@ -7,20 +7,9 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
-
-// CheckpointError 是可靠提交、钩子或恢复协议的失败，不是正常业务跳过。
-// errors.Is/As 保留原原因，即使原原因含 ErrSkipped，引擎仍按失败处理。
-type CheckpointError struct {
-	Operation string
-	Err       error
-}
-
-func (e *CheckpointError) Error() string {
-	return fmt.Sprintf("pulse: checkpoint %s: %v", e.Operation, e.Err)
-}
-
-func (e *CheckpointError) Unwrap() error { return e.Err }
 
 type checkpointConfig struct {
 	scope   string
@@ -52,7 +41,7 @@ func (e *Execution) stopCheckpoint(op string, err error) error {
 	f := e.checkpoint.failure
 	f.mu.Lock()
 	if f.err == nil {
-		f.err = &CheckpointError{Operation: op, Err: err}
+		f.err = &coreerrors.CheckpointError{Operation: op, Err: err}
 	}
 	failure := f.err
 	f.mu.Unlock()
@@ -86,7 +75,7 @@ func (e *Execution) callCheckpoint(ctx, control context.Context, op string, fn f
 		if failure := e.checkpointErr(); failure != nil {
 			return failure
 		}
-		if stopped, ok := err.(*CheckpointNotStarted); ok && stopped != nil {
+		if stopped, ok := err.(*coreerrors.CheckpointNotStarted); ok && stopped != nil {
 			// 同一父取消传播到两条链没有顺序保证；只认本次适用域的取消事实。
 			cause := ctx.Err()
 			if cause == nil {
@@ -538,7 +527,7 @@ func (e *Execution) settleCheckpointSubStreams(n *Node, rc *RunCtx, ws *writeSet
 			}
 			return nil
 		})
-		if err != nil && err != ErrSkipped {
+		if err != nil && err != coreerrors.ErrSkipped {
 			return err
 		}
 		if source == nil {
@@ -587,15 +576,15 @@ func (rc *RunCtx) prepareChildCheckpoint(sub *Execution) (bool, error) {
 	}
 	sort.Slice(request.Inputs, func(i, j int) bool { return request.Inputs[i].Key.Name < request.Inputs[j].Key.Name })
 	var records []NodeCheckpoint
-	var scopeFailure *CheckpointScopeFailure
+	var scopeFailure *coreerrors.CheckpointScopeFailure
 	var nestedPassThrough bool
 	if err := rc.exec.callCheckpoint(rc.ctx, rc.controlCtx, "open child", func(ctx context.Context) error {
 		var err error
 		records, err = c.hooks.OpenChild(ctx, request)
 		// 只接受本次请求的精确信号。包装错误与 panic 仍锁存为可靠故障。
-		var failure *CheckpointScopeFailure
+		var failure *coreerrors.CheckpointScopeFailure
 		switch signal := err.(type) {
-		case *CheckpointScopeFailure:
+		case *coreerrors.CheckpointScopeFailure:
 			failure = signal
 		case *checkpointNestedPassThroughFailure:
 			if signal != nil {

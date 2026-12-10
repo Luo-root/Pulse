@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // 声明式装配里的「一步 = 一张子图」（#295、#313 阶段 1）。
@@ -208,13 +209,10 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *pulse.Registry
 				n.ID, graphName, childKey)
 		}
 		if provided[childKey] {
-			// 子图**自己**就有节点提供这条键：再让父侧 `in:` 喂一次，这条槽就有了两个
-			// 来源。引擎的纪律是「一条键恰好一个来源」，所以跑到这个节点时会撞来源冲突
-			// ——而这在装图期读一遍声明就能定。透传也救不了它：喂进来的值与内部那次产出
-			// 是同一个槽的两个来源，照样撞（`checkBinds` 在引擎那侧判同一件事）。
+			// 父侧 in 和子图生产者会给同一键提供两个来源。保留与 DeclareInput 相同的哨兵。
 			return nil, fmt.Errorf("node %q: graph %q provides %q inside, so the binding cannot also feed it with in: — "+
-				"a key has exactly one source, and the parent's seed would hit %s the first time this step runs",
-				n.ID, graphName, childKey, pulse.ErrDuplicateSource)
+				"a key has exactly one source, and the parent's seed would hit %w the first time this step runs",
+				n.ID, graphName, childKey, coreerrors.ErrDuplicateSource)
 		}
 		if seeded[childKey] {
 			return nil, fmt.Errorf("node %q: graph %q seeds %q and the binding also feeds it with in: — "+

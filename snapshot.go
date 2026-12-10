@@ -2,6 +2,8 @@ package pulse
 
 import (
 	"fmt"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // GraphStatus 是一次执行的生命周期状态。图级没有 skipped：跳过是正常的节点结果。
@@ -250,7 +252,7 @@ func ReadOutput[T any](e *Execution, k Key[T]) (value T, state SlotState, err er
 	g.mu.Unlock()
 	if !declared {
 		return value, "", fmt.Errorf("pulse: ReadOutput: %s is not a declared output of graph %q (%w)",
-			ref, g.id, ErrUndeclared)
+			ref, g.id, coreerrors.ErrUndeclared)
 	}
 
 	// 分段读锁：终态错误优先于槽位状态，done 后只认 Wait 锁存的结果。

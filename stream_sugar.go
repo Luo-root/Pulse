@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 )
 
 // WithMessageHandling 配置 ConsumeStream / TeeStream 的有限消息尝试；默认只处理一次。
@@ -86,7 +88,7 @@ func ProduceStream[T any](g *Graph, id, description string, out Key[Stream[T]],
 			return err
 		}
 		err = fn(rc, writer)
-		if err == ErrStreamStopped && streamWriterStopped(writer) {
+		if err == coreerrors.ErrStreamStopped && streamWriterStopped(writer) {
 			return nil
 		}
 		return err
@@ -133,7 +135,7 @@ func ConsumeStream[T any](g *Graph, id, description string, in Key[Stream[T]],
 			stop := false
 			if err := HandleMessage(rc, delivery, func(rc *RunCtx, value T) error {
 				err := fn(rc, value)
-				stop = err == ErrStreamStopped
+				stop = err == coreerrors.ErrStreamStopped
 				if stop {
 					return nil
 				}

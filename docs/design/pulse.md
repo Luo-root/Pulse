@@ -19,7 +19,7 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 | 包 | 是什么 | 依赖 |
 |---|---|---|
 | `pulse`（根） | 图引擎 | 标准库、同模块的 `core/errors` |
-| `pulse/core/errors` | 共享错误分支判据 | 标准库 |
+| `pulse/core/errors` | 公开哨兵、结构化错误、跳过构造和共享错误链判据 | 标准库 |
 | `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `pulse` |
 | `pulse/yaml` | 声明式装图：YAML → 图 | `pulse` + `yaml.v3` |
 

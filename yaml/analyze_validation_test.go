@@ -1,11 +1,13 @@
 package yaml_test
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -71,11 +73,6 @@ graphs:
   child: {nodes: [{id: leaf, uses: f, requires: [{name: a, type: string}]}]}
 nodes: [{id: step, graph: child, in: {typo: b}}]
 `, "no node of it requires"},
-		{"父输入撞内部生产", `
-graphs:
-  child: {nodes: [{id: leaf, uses: f, provides: [{name: a, type: string}]}]}
-nodes: [{id: step, graph: child, in: {a: b}, out: {a: c}}]
-`, "provides \"a\" inside"},
 		{"漏接必需输入", `
 graphs:
   child:
@@ -143,6 +140,28 @@ nodes: [{id: root, uses: f}]
 				t.Fatalf("结构诊断应同源：\nAnalyze=%v\nLoad=%v", ae, le)
 			}
 		})
+	}
+}
+
+func TestSubgraphInputConflictRetainsDuplicateSource(t *testing.T) {
+	const doc = `
+graphs:
+  child: {nodes: [{id: leaf, uses: f, provides: [{name: a, type: string}]}]}
+nodes: [{id: step, graph: child, in: {a: b}, out: {a: c}}]
+`
+	reg := pulse.NewRegistry()
+	for _, name := range []string{"a", "b", "c"} {
+		pulse.MustRegisterKey(reg, pulse.NewKey[string](name))
+	}
+	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	opts := pulseyaml.LoadOptions{GraphID: "source-conflict"}
+	_, analyzeErr := pulseyaml.Analyze([]byte(doc), opts)
+	_, _, loadErr := pulseyaml.Load([]byte(doc), reg, opts)
+	if !errors.Is(analyzeErr, coreerrors.ErrDuplicateSource) || !errors.Is(loadErr, coreerrors.ErrDuplicateSource) {
+		t.Fatalf("Analyze = %v, Load = %v, want ErrDuplicateSource from both", analyzeErr, loadErr)
+	}
+	if analyzeErr.Error() != loadErr.Error() || !strings.Contains(loadErr.Error(), `node "step": graph "child" provides "a" inside`) {
+		t.Fatalf("both diagnostics should identify the mount and conflicting key: Analyze = %v, Load = %v", analyzeErr, loadErr)
 	}
 }
 

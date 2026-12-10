@@ -1,4 +1,3 @@
-// Package errors 提供 Pulse 共用的错误链判据。
 package errors
 
 // AllBranches 按顺序将非 nil 的直接分支交给 match，遇到首个不匹配的分支即停止。
