@@ -14,7 +14,7 @@ func TestHostStreamDefinitionCanBeValidatedBeforeSubscription(t *testing.T) {
 		return writer.Send(42)
 	}))
 	streamAspectsMust(t, g.Validate().Err())
-	execution, err := g.NewExecution(ctx, p.Inputs{})
+	execution, err := g.NewExecution(ctx, flow.Inputs{})
 	streamAspectsMust(t, err)
 	defer execution.Cancel()
 	if err := execution.Start(); err == nil || !strings.Contains(err.Error(), "nothing consumes it") {

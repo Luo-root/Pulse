@@ -203,7 +203,7 @@ func TestDecoderPreservesAspectDefaults(t *testing.T) {
 			if _, err := pulseyaml.Analyze(doc, opts); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Run(context.Background(), pulse.Inputs{}); !errors.Is(err, failure) || attempts != tc.attempts {
+			if err := g.Run(context.Background(), flow.Inputs{}); !errors.Is(err, failure) || attempts != tc.attempts {
 				t.Fatalf("attempts=%d，want %d；运行应保留业务错误：%v", attempts, tc.attempts, err)
 			}
 		})

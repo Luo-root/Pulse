@@ -40,10 +40,10 @@ func TestCheckMountedSubgraphsKeepsInheritedQuota(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := pulse.NewKey[int]("entry")
-			if err := child.DeclareInput(pulse.NewPort(entry)); err != nil {
+			if err := child.DeclareInput(flow.NewPort(entry)); err != nil {
 				t.Fatal(err)
 			}
-			if err := pulse.Sub(root, n.ID, "", []pulse.SubBind{pulse.Fix(entry, 1)}, child); err != nil {
+			if err := flow.Sub(root, n.ID, "", []flow.SubBind{flow.Fix(entry, 1)}, child); err != nil {
 				t.Fatal(err)
 			}
 			err = a.checkSubgraphs(root.Topology(), []NodeSpec{n})

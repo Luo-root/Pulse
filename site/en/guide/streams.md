@@ -1,6 +1,6 @@
 # Streams
 
-For continuous production, individual acknowledgements, or live results across subgraphs, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `pulse.Key[flow.Stream[T]]`. The slot publishes an endpoint, which manages sequences, a reading group, backpressure, and production status.
+For continuous production, individual acknowledgements, or live results across subgraphs, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `flow.Key[flow.Stream[T]]`. The slot publishes an endpoint, which manages sequences, a reading group, backpressure, and production status.
 
 ## Complete example: one quota slot, two broadcast consumers
 
@@ -15,20 +15,19 @@ import (
 	"log"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func run() error {
-	numbers := pulse.NewKey[flow.Stream[int]]("numbers")
-	left := pulse.NewKey[flow.Stream[int]]("left")
-	right := pulse.NewKey[flow.Stream[int]]("right")
-	g, err := pulse.New("stream-demo", "Managed broadcast", pulse.WithMaxRunning(1))
+	numbers := flow.NewKey[flow.Stream[int]]("numbers")
+	left := flow.NewKey[flow.Stream[int]]("left")
+	right := flow.NewKey[flow.Stream[int]]("right")
+	g, err := flow.New("stream-demo", "Managed broadcast", flow.WithMaxRunning(1))
 	if err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(g, "source", "Produce numbers", numbers,
-		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
+		func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
@@ -38,19 +37,19 @@ func run() error {
 		}, flow.WithBuffer(1)); err != nil {
 		return err
 	}
-	if err := flow.TeeStream(g, "broadcast", "Copy to both branches", numbers, pulse.Keys(left, right)); err != nil {
+	if err := flow.TeeStream(g, "broadcast", "Copy to both branches", numbers, flow.Keys(left, right)); err != nil {
 		return err
 	}
 	var leftSum, rightSum int
 	if err := flow.ConsumeStream(g, "left-sink", "Sum the left branch", left,
-		func(rc *pulse.RunCtx, value int) error {
+		func(rc *flow.RunCtx, value int) error {
 			leftSum += value
 			return nil
 		}); err != nil {
 		return err
 	}
 	if err := flow.ConsumeStream(g, "right-sink", "Sum the right branch", right,
-		func(rc *pulse.RunCtx, value int) error {
+		func(rc *flow.RunCtx, value int) error {
 			rightSum += value
 			return nil
 		}); err != nil {
@@ -61,7 +60,7 @@ func run() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := g.Run(ctx, pulse.Inputs{}); err != nil {
+	if err := g.Run(ctx, flow.Inputs{}); err != nil {
 		return err
 	}
 	fmt.Printf("left=%d right=%d\n", leftSum, rightSum)
@@ -106,7 +105,7 @@ The sums are host demonstration state for one run, each written by one consumer 
 | `ConsumeStream` | `fn(*RunCtx, T) error` | Receive → HandleMessage → Ack on success |
 | `TeeStream` | `outs []Key[Stream[T]]` | Confirm one input's output batches, then Ack that input |
 
-All take `g, id, description, ...` and use the ordinary `NewNode` chain. `flow.WithStreamAspects(pulse.Timeout(time.Second))` configures node aspects. Graph and execution aspects wrap local aspects. Repeated options append in declaration order, with earlier aspects outermost. Options copy slices, while captured business state remains shared. Timeout waits for inner work to exit and preserves real errors and panics as failures.
+All take `g, id, description, ...` and use the ordinary `NewNode` chain. `flow.WithStreamAspects(flow.Timeout(time.Second))` configures node aspects. Graph and execution aspects wrap local aspects. Repeated options append in declaration order, with earlier aspects outermost. Options copy slices, while captured business state remains shared. Timeout waits for inner work to exit and preserves real errors and panics as failures.
 
 `WithBuffer(n)` limits **queued + received but unacknowledged** messages. Managed streams default to 1; nonpositive sizes leave configuration unchanged. Receive does not release capacity; Ack does. ConsumeStream creates no buffer and rejects a positive size during assembly. TeeStream gives each output its own capacity. A slow branch applies bounded backpressure; it does not wait for every descendant's business work to finish or promise simultaneous visibility across outputs.
 
@@ -116,13 +115,13 @@ Read `g.Validate().Warnings` after assembly to check for conditional managed-str
 
 ## Manual NewNode, Receive, and Ack
 
-Add this function to an existing Go program. Use the example's `pulse`, `flow`, and `fmt` imports and add `io`. An upstream producer supplies the input key. Use writers within their owning node's call chain. Serialize I/O on one RunCtx, including its Forks.
+Add this function to an existing Go program. Use the example's `flow` and `fmt` imports and add `io`. An upstream producer supplies the input key. Use writers within their owning node's call chain. Serialize I/O on one RunCtx, including its Forks.
 
 ```go
-func addReader(g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
-	return g.Add(pulse.NewNode("reader", "Handle and acknowledge each item", pulse.Requires(key), nil,
-		func(rc *pulse.RunCtx) error {
-			stream, err := pulse.Get(rc, key)
+func addReader(g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
+	return g.Add(flow.NewNode("reader", "Handle and acknowledge each item", flow.Requires(key), nil,
+		func(rc *flow.RunCtx) error {
+			stream, err := flow.Get(rc, key)
 			if err != nil {
 				return err
 			}
@@ -152,7 +151,7 @@ Delivery sequences start at 1. Ack is idempotent on the same acknowledged delive
 Messages returns the same queue as `<-chan Delivery[T]>` without a forwarding goroutine. It supports one reader only; competing FanOut workers must use Receive to register delivery ownership. This function needs `context` and `fmt`:
 
 ```go
-func readNative(rc *pulse.RunCtx, stream flow.Stream[int]) error {
+func readNative(rc *flow.RunCtx, stream flow.Stream[int]) error {
 	messages, err := stream.Messages(rc)
 	if err != nil {
 		return err
@@ -199,11 +198,11 @@ The producer can also stop a stream it opened without becoming a reader.
 
 ## Subscribe from the host during execution
 
-Declare `g.DeclareOutput(pulse.NewPort(key))` and add a producer first, then use this function. Import the standard `errors` package and `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. A skipped output is a normal outcome.
+Declare `g.DeclareOutput(flow.NewPort(key))` and add a producer first, then use this function. Import the standard `errors` package and `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. A skipped output is a normal outcome.
 
 ```go
-func readHost(ctx context.Context, g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
-	e, err := g.NewExecution(ctx, pulse.Inputs{})
+func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		return err
 	}
@@ -243,17 +242,17 @@ A root stream read only by the host follows NewExecution → SubscribeStream →
 This assembly function works with readHost: create a parent, call addSubSource, declare the parent output, then call readHost. The child can produce independently without an input.
 
 ```go
-func addSubSource(parent *pulse.Graph, out pulse.Key[flow.Stream[int]]) error {
-	inside := pulse.NewKey[flow.Stream[int]]("child.numbers")
-	child, err := pulse.New("source-module", "Reusable stream source")
+func addSubSource(parent *flow.Graph, out flow.Key[flow.Stream[int]]) error {
+	inside := flow.NewKey[flow.Stream[int]]("child.numbers")
+	child, err := flow.New("source-module", "Reusable stream source")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(child, "source", "Produce three numbers", inside,
-		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
+		func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
@@ -263,7 +262,7 @@ func addSubSource(parent *pulse.Graph, out pulse.Key[flow.Stream[int]]) error {
 		}); err != nil {
 		return err
 	}
-	return pulse.Sub(parent, "module", "Mount the live source", []pulse.SubBind{pulse.Out(inside, out)}, child)
+	return flow.Sub(parent, "module", "Mount the live source", []flow.SubBind{flow.Out(inside, out)}, child)
 }
 ```
 
@@ -274,8 +273,8 @@ Sub has no aggregate input gate. In binds a stable source slot, including pendin
 Use HandleMessage for finite transforms: open outputs and receive the delivery outside its callback, then compute only this item's finite results inside. This function explicitly sets `WithMessageRetry(3, 0)` for **at most three attempts in total: the initial attempt plus up to two retries**. Failed attempts handle the same delivery without reading the next one:
 
 ```go
-func transform(rc *pulse.RunCtx, delivery flow.Delivery[int], writer *flow.StreamWriter[int]) error {
-	return flow.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+func transform(rc *flow.RunCtx, delivery flow.Delivery[int], writer *flow.StreamWriter[int]) error {
+	return flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error {
 		return writer.Send(value * 2)
 	}, flow.WithMessageRetry(3, 0), flow.WithMessageLimit(8))
 }

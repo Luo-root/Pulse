@@ -3,6 +3,7 @@ package pulse_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	flow "github.com/Luo-root/pulse/core/flow"
@@ -56,4 +57,159 @@ func ExampleProduceStream() {
 	fmt.Printf("left=%d right=%d\n", leftSum, rightSum)
 	// Output:
 	// left=6 right=6
+}
+
+func ExampleSub() {
+	// 子图只通过声明端口接线；downloaded 和 wordCount 留在子图内部。
+	childInput := flow.NewKey[string]("document")
+	downloaded := flow.NewKey[string]("downloaded")
+	wordCount := flow.NewKey[int]("word-count")
+	childOutput := flow.NewKey[string]("summary")
+	child, err := flow.New("document-pipeline", "下载、提取、摘要")
+	if err != nil {
+		panic(err)
+	}
+	if err := child.DeclareInput(flow.NewPort(childInput)); err != nil {
+		panic(err)
+	}
+	if err := child.DeclareOutput(flow.NewPort(childOutput)); err != nil {
+		panic(err)
+	}
+	calls := [3]int{}
+	for _, node := range []*flow.Node{
+		flow.NewNode("download", "用输入文本模拟下载", flow.Requires(childInput), flow.Provides(downloaded), func(rc *flow.RunCtx) error {
+			calls[0]++
+			text, err := flow.Get(rc, childInput)
+			if err != nil {
+				return err
+			}
+			return flow.Set(rc, downloaded, text)
+		}),
+		flow.NewNode("extract", "提取单词数", flow.Requires(downloaded), flow.Provides(wordCount), func(rc *flow.RunCtx) error {
+			calls[1]++
+			text, err := flow.Get(rc, downloaded)
+			if err != nil {
+				return err
+			}
+			return flow.Set(rc, wordCount, len(strings.Fields(text)))
+		}),
+		flow.NewNode("summarize", "生成摘要", flow.Requires(wordCount), flow.Provides(childOutput), func(rc *flow.RunCtx) error {
+			calls[2]++
+			count, err := flow.Get(rc, wordCount)
+			if err != nil {
+				return err
+			}
+			return flow.Set(rc, childOutput, fmt.Sprintf("%d words", count))
+		}),
+	} {
+		if err := child.Add(node); err != nil {
+			panic(err)
+		}
+	}
+
+	input := flow.NewKey[string]("source")
+	output := flow.NewKey[string]("result")
+	g, err := flow.New("documents", "把整张子图作为一步")
+	if err != nil {
+		panic(err)
+	}
+	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+		panic(err)
+	}
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+		panic(err)
+	}
+	if err := flow.Sub(g, "process", "处理一份文档", []flow.SubBind{
+		flow.In(input, childInput),
+		flow.Out(childOutput, output),
+	}, child); err != nil {
+		panic(err)
+	}
+
+	// 同一份父/子图定义跑两次：每次创建新的 Execution，业务节点也各执行一次。
+	for _, text := range []string{"data driven workflow", "second run"} {
+		var in flow.Inputs
+		if err := flow.Seed(&in, input, text); err != nil {
+			panic(err)
+		}
+		e, err := g.NewExecution(context.Background(), in)
+		if err != nil {
+			panic(err)
+		}
+		if err := e.Start(); err != nil {
+			panic(err)
+		}
+		if err := e.Wait(); err != nil {
+			panic(err)
+		}
+		value, state, err := flow.ReadOutput(e, output)
+		if err != nil {
+			panic(err)
+		}
+		fmt.Println("result:", value, state)
+	}
+	fmt.Println("download/extract/summarize calls:", calls)
+	// Output:
+	// result: 3 words ready
+	// result: 2 words ready
+	// download/extract/summarize calls: [2 2 2]
+}
+
+func ExampleReadOutput() {
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	g, err := flow.New("double", "读取本轮声明出口")
+	if err != nil {
+		panic(err)
+	}
+	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+		panic(err)
+	}
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+		panic(err)
+	}
+	if err := g.Add(flow.NewNode("double", "负数没有结果", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, input)
+		if err != nil {
+			return err
+		}
+		if v < 0 {
+			return flow.Skip(rc, output)
+		}
+		return flow.Set(rc, output, v*2)
+	})); err != nil {
+		panic(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, v := range []int{3, -1} {
+		var in flow.Inputs
+		if err := flow.Seed(&in, input, v); err != nil {
+			panic(err)
+		}
+		e, err := g.NewExecution(ctx, in)
+		if err != nil {
+			panic(err)
+		}
+		if err := e.Start(); err != nil {
+			panic(err)
+		}
+		if err := e.Wait(); err != nil {
+			panic(err)
+		}
+		value, state, err := flow.ReadOutput(e, output)
+		if err != nil {
+			panic(err)
+		}
+		switch state {
+		case flow.SlotStateReady:
+			fmt.Println("result:", value)
+		case flow.SlotStateSkipped:
+			fmt.Println("result: skipped")
+		}
+	}
+	// Output:
+	// result: 6
+	// result: skipped
 }

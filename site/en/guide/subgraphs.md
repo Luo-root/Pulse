@@ -19,69 +19,68 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
 func run() error {
-	topic := pulse.NewKey[string]("topic")
-	childTopic := pulse.NewKey[string]("child.topic")
-	prefix := pulse.NewKey[string]("child.prefix")
-	label := pulse.NewKey[string]("child.label")
-	first := pulse.NewKey[string]("first")
-	second := pulse.NewKey[string]("second")
-	report := pulse.NewKey[string]("report")
-	child, err := pulse.New("labeler", "Add a topic prefix")
+	topic := flow.NewKey[string]("topic")
+	childTopic := flow.NewKey[string]("child.topic")
+	prefix := flow.NewKey[string]("child.prefix")
+	label := flow.NewKey[string]("child.label")
+	first := flow.NewKey[string]("first")
+	second := flow.NewKey[string]("second")
+	report := flow.NewKey[string]("report")
+	child, err := flow.New("labeler", "Add a topic prefix")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareInput(pulse.NewPort(childTopic), pulse.NewPort(prefix)); err != nil {
+	if err := child.DeclareInput(flow.NewPort(childTopic), flow.NewPort(prefix)); err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(pulse.NewPort(label)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(label)); err != nil {
 		return err
 	}
-	if err := child.Add(pulse.NewNode("label", "Build a label",
-		pulse.Requires(childTopic, prefix), pulse.Provides(label),
-		func(rc *pulse.RunCtx) error {
-			if err := pulse.WaitAll(rc, pulse.Requires(childTopic, prefix)...); err != nil {
+	if err := child.Add(flow.NewNode("label", "Build a label",
+		flow.Requires(childTopic, prefix), flow.Provides(label),
+		func(rc *flow.RunCtx) error {
+			if err := flow.WaitAll(rc, flow.Requires(childTopic, prefix)...); err != nil {
 				return err
 			}
-			value, err := pulse.Get(rc, childTopic)
+			value, err := flow.Get(rc, childTopic)
 			if err != nil {
 				return err
 			}
-			p, err := pulse.Get(rc, prefix)
+			p, err := flow.Get(rc, prefix)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, label, p+value)
+			return flow.Set(rc, label, p+value)
 		})); err != nil {
 		return err
 	}
-	parent, err := pulse.New("sub-demo", "Reuse a labeling subgraph", pulse.WithMaxRunning(2))
+	parent, err := flow.New("sub-demo", "Reuse a labeling subgraph", flow.WithMaxRunning(2))
 	if err != nil {
 		return err
 	}
-	if err := parent.DeclareInput(pulse.NewPort(topic)); err != nil {
+	if err := parent.DeclareInput(flow.NewPort(topic)); err != nil {
 		return err
 	}
-	if err := parent.DeclareOutput(pulse.NewPort(report)); err != nil {
+	if err := parent.DeclareOutput(flow.NewPort(report)); err != nil {
 		return err
 	}
-	if err := pulse.Sub(parent, "first", "Build the first label", []pulse.SubBind{
-		pulse.In(topic, childTopic), pulse.Fix(prefix, "A: "), pulse.Out(label, first),
+	if err := flow.Sub(parent, "first", "Build the first label", []flow.SubBind{
+		flow.In(topic, childTopic), flow.Fix(prefix, "A: "), flow.Out(label, first),
 	}, child); err != nil {
 		return err
 	}
-	if err := pulse.Sub(parent, "second", "Build the second label", []pulse.SubBind{
-		pulse.In(topic, childTopic), pulse.Fix(prefix, "B: "), pulse.Out(label, second),
+	if err := flow.Sub(parent, "second", "Build the second label", []flow.SubBind{
+		flow.In(topic, childTopic), flow.Fix(prefix, "B: "), flow.Out(label, second),
 	}, child); err != nil {
 		return err
 	}
-	if err := pulse.Join(parent, "collect", "Combine both labels", pulse.Keys(first, second), report,
-		func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+	if err := flow.Join(parent, "collect", "Combine both labels", flow.Keys(first, second), report,
+		func(rc *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 			if err := batch.WaitAll(); err != nil {
 				return "", err
 			}
@@ -92,8 +91,8 @@ func run() error {
 	if err := parent.Validate().Err(); err != nil {
 		return err
 	}
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, topic, "Pulse"); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, topic, "Pulse"); err != nil {
 		return err
 	}
 	sink := &observe.MemorySink{}
@@ -114,7 +113,7 @@ func run() error {
 	if err := e.Wait(); err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(e, report)
+	value, state, err := flow.ReadOutput(e, report)
 	if err != nil {
 		return err
 	}

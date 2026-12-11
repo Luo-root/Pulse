@@ -112,8 +112,8 @@ secret scanning with push protection is enabled on this repository.
 
 ### Repository map
 
-The root `pulse` package exposes the entry points for ordinary workflows. [`core/flow`](core/flow/README_en.md)
-implements graph validation and execution. Each `Execution` runs nodes as data arrives and
+The root `pulse` package exposes basic constructors and node-slot reads and writes. [`core/flow`](core/flow/README_en.md)
+implements workflow assembly, graph validation and execution. Each `Execution` runs nodes as data arrives and
 exposes outputs and observation state. Run the focused checks from the repository root and
 use the full suite for broader regression coverage.
 
@@ -144,7 +144,7 @@ counterparts under [`site/en/`](site/en/). Examples and API descriptions follow 
 ### Conventions a reviewer will check
 
 - **Functional options** for anything configurable — `flow.WithObserver()`,
-  `pulse.WithMaxRunning()`, `observe.WithRenderer()`.
+  `flow.WithMaxRunning()`, `observe.WithRenderer()`.
 - **No `internal/` or `cmd/`** in library packages: this is a library, not a binary, and
   everything published here is public API.
 - **Use Chinese for explanatory code comments and Issue/PR titles and bodies.** This also
@@ -271,7 +271,7 @@ secret scanning 与 push protection。
 
 ### 仓库职责索引
 
-根包 `pulse` 提供普通工作流入口。[`core/flow`](core/flow/README.md) 实现图校验和执行，并提供流、检查点、Registry 和事件接入。每个 `Execution` 在数据到达时执行节点，并提供输出和可观测状态。
+根包 `pulse` 提供基础构造器和节点槽位读写。[`core/flow`](core/flow/README.md) 提供完整的工作流装配、校验和执行能力，以及流、检查点、Registry 和事件接入。每个 `Execution` 在数据到达时执行节点，并提供输出和可观测状态。
 从仓库根目录运行下列定向检查来定位问题，再用全量测试验证整体行为。
 
 | 职责 | 定位入口 | 定向验证 |
@@ -296,7 +296,7 @@ secret scanning 与 push protection。
 
 ### Review 会检查的约定
 
-- **可配置处一律用 functional options**——`flow.WithObserver()`、`pulse.WithMaxRunning()`、
+- **可配置处一律用 functional options**——`flow.WithObserver()`、`flow.WithMaxRunning()`、
   `observe.WithRenderer()`。
 - **库包不放 `internal/` 或 `cmd/`**：这是库不是可执行程序，这里发布的每个包都是公开 API。
 - **说明性代码注释及 Issue／PR 的标题和正文统一中文**，测试、脚本、配置和命令行 `--body-file` 提交同样适用，并遵循 `.github` 模板。代码标识符、协议值、编译指令、示例输出断言与版权／许可证原文保留不变；英文版 README／站点正文仍使用英文。

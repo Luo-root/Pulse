@@ -72,9 +72,9 @@ go list -m -json github.com/Luo-root/pulse
 
 Without a local replacement, inspect the public commit selected by Version. With a replacement, check that Replace.Dir points to the checkout matching the docs. Also inspect `go.work` for intentional overrides. To test public dependencies independently, set `GOWORK=off` for that process; this does not remove a replace from `go.mod`, so check both. Do not change global Go settings for a one-off check.
 
-## Optional packages
+## Packages and import paths
 
-All packages belong to the same Go module. Use `pulse` for ordinary workflows and import the stream, checkpoint, error, observation, and YAML APIs as needed.
+All packages belong to the same Go module. Use `core/flow` to assemble and run workflows and to read their outputs. The root `pulse` package provides basic constructors and convenience node-slot reads and writes. Streams and checkpoints also come from `core/flow`. Errors, observation, and YAML assembly each have their own packages.
 
 ```go
 import (

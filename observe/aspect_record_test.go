@@ -36,10 +36,10 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 					return cause
 				}
 				return nil
-			}, pulse.Retry(3, time.Millisecond))); err != nil {
+			}, flow.Retry(3, time.Millisecond))); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(flow.MultiObserver{legacy, obs})); err != nil {
+			if err := g.Run(ctx, flow.Inputs{}, flow.WithExecObserver(flow.MultiObserver{legacy, obs})); err != nil {
 				t.Fatal(err)
 			}
 			if got := legacy.snapshot(); !reflect.DeepEqual(got, []string{"GS", "W", "R", "F", "GF"}) {
@@ -104,7 +104,7 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 }
 
 type aspectReadPanicSink struct {
-	exec *pulse.Execution
+	exec *flow.Execution
 }
 
 func (s *aspectReadPanicSink) Write(r Record) {
@@ -131,10 +131,10 @@ func TestRecordObserverAspectSinkPanicAndReentrantSnapshot(t *testing.T) {
 			return errors.New("retry me")
 		}
 		return nil
-	}, pulse.Retry(2, 0))); err != nil {
+	}, flow.Retry(2, 0))); err != nil {
 		t.Fatal(err)
 	}
-	sink.exec, err = g.NewExecution(ctx, pulse.Inputs{}, flow.WithExecObserver(obs))
+	sink.exec, err = g.NewExecution(ctx, flow.Inputs{}, flow.WithExecObserver(obs))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,14 +155,14 @@ func TestRecordObserverAspectTimeoutAndNamedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := mustGraph(t, "timeout-record")
-	custom := pulse.NamedAspect("gate", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
+	custom := flow.NamedAspect("gate", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
 	if err := g.Add(pulse.NewNode("n", "具名包装与真实截止", nil, nil, func(rc *pulse.RunCtx) error {
 		<-rc.Context().Done()
 		return rc.Context().Err()
-	}, custom, pulse.Timeout(time.Millisecond))); err != nil {
+	}, custom, flow.Timeout(time.Millisecond))); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(obs)); err == nil {
+	if err := g.Run(ctx, flow.Inputs{}, flow.WithExecObserver(obs)); err == nil {
 		t.Fatal("timeout lost")
 	}
 	var phases []string
@@ -208,9 +208,9 @@ func TestRecordObserverCleanupDoesNotCancelRPCFailure(t *testing.T) {
 						t.Fatal(err)
 					}
 					g := mustGraph(t, "rpc-cleanup-record")
-					aspect := pulse.Retry(1, 0)
+					aspect := flow.Retry(1, 0)
 					if named {
-						aspect = pulse.NamedAspect("rpc", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
+						aspect = flow.NamedAspect("rpc", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
 					}
 					failure := fmt.Errorf("independent RPC: %w", cause)
 					if err := g.Add(pulse.NewNode("n", "清理后仍记录真实RPC失败", nil, nil, func(rc *pulse.RunCtx) error {
@@ -221,7 +221,7 @@ func TestRecordObserverCleanupDoesNotCancelRPCFailure(t *testing.T) {
 					}, aspect)); err != nil {
 						t.Fatal(err)
 					}
-					if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(obs)); !errors.Is(err, failure) {
+					if err := g.Run(ctx, flow.Inputs{}, flow.WithExecObserver(obs)); !errors.Is(err, failure) {
 						t.Fatalf("original failure lost: %v", err)
 					}
 					var terminals, lifecycle int

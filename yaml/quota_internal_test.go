@@ -23,7 +23,7 @@ import (
 // 两端要同时活着，容量 1 当场被拒、容量 ≥2 放行——于是「有效容量是几」看得见，不用
 // 去数并发峰值。
 func TestLoadOptionsQuotaPrecedence(t *testing.T) {
-	limit := func(n int) []pulse.Option { return []pulse.Option{pulse.WithMaxRunning(n)} }
+	limit := func(n int) []flow.Option { return []flow.Option{flow.WithMaxRunning(n)} }
 
 	cases := []struct {
 		name         string

@@ -7,23 +7,20 @@ import (
 	"sort"
 )
 
-// 本文件是**一次运行的输入**：`Inputs` 是那份数据，`Seed` / `SkipSeed` 往它里面放值。
-//
-// 它取代了旧入口 `pulse.Seed(g, k, v)`——那个版本的第一个参数是 `*Graph`，也就是
-// 「往**定义**里写这一次的值」：一张图因此只能跑一次，而且「声明外部来源」与「写这一次的值」
-// 挤在同一个动作里，`Validate()` 于是分不出「这本来就是外部输入」与「你忘了接线」。
-// 现在两件事各有各的入口：**声明**归 `DeclareInput`，**值**归这里。
-
 // Inputs 是一次运行的输入：每条键要么有一个值，要么被显式标成跳过。
 //
-// 零值可用（不需要构造函数），也不要复制着传给两次运行用——`NewExecution` 在入口
-// 那一刻把它**拷成内部只读表**，此后再改这个值与已经创建的执行无关。
+// 零值可用。[Graph.DeclareInput] 声明图的入口，[Seed] 和 [SkipSeed] 为本轮提供数据。
+// [Graph.NewExecution] 复制当时的输入条目，之后添加条目不会改变已创建的执行。
 //
-// 用法：
+// 将本包导入为 flow 后，可按以下方式准备输入：
 //
-//	var in pulse.Inputs
-//	pulse.Seed(&in, ghost, "hi")        // 给一条
-//	pulse.SkipSeed(&in, optional)        // 显式跳过一条（跳过是到达，不是失败）
+//	var in flow.Inputs
+//	if err := flow.Seed(&in, request, "hi"); err != nil {
+//	    return err
+//	}
+//	if err := flow.SkipSeed(&in, optional); err != nil {
+//	    return err
+//	}
 //	err := g.Run(ctx, in)
 //
 // 喂一条**没 `DeclareInput` 过**的键、或漏喂一条这次真要用到的进口，都在
@@ -39,9 +36,7 @@ type inputEntry struct {
 	skip  bool
 }
 
-// Seed 给一次运行的某条键放一个值。语义与旧入口 `pulse.Seed(g, k, v)` 完全一致，
-// 只是载体从**定义**换成了**这一次的输入**——签名一换，老写法一处都编译不过，
-// 迁移靠编译器兜底。
+// Seed 给一次运行的某条入口键提供值。
 //
 // 三条判据都在这里当场报（不等到运行）：
 //
@@ -76,7 +71,7 @@ func (in *Inputs) setArrived(ref keyRef, v any, skip bool) error {
 // setEntry 不碰图；两条入口共用键有效性、重复写与入表判据。
 func (in *Inputs) setEntry(ref keyRef, v any, skip, arrived bool) error {
 	if in == nil {
-		return fmt.Errorf("pulse: nil Inputs: take the address of a value (pulse.Seed(&in, k, v))")
+		return fmt.Errorf("pulse: nil Inputs: take the address of an Inputs value (Seed(&in, k, v))")
 	}
 	if !ref.valid() {
 		return fmt.Errorf("pulse: %s: zero key: build it with NewKey[T] and pass it whole", ref)

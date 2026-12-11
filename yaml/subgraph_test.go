@@ -14,7 +14,7 @@ import (
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
-// #295：YAML 里「一步 = 一张子图」。这一层只把引擎已有的能力（`pulse.Sub`）
+// #295：YAML 里「一步 = 一张子图」。这一层只把引擎已有的能力（`flow.Sub`）
 // 写出来——拓扑归 YAML，Run 还是归注册的工厂。
 const subDoc = `
 version: 1
@@ -87,7 +87,7 @@ func TestLoadSubgraphEndToEnd(t *testing.T) {
 	g, plan, err := pulseyaml.Load([]byte(subDoc), reg, pulseyaml.LoadOptions{
 		GraphID: "P",
 		// 根图那条出口自己建（Path 留空 = 根这一层不写 pulse.path）。
-		Graph: []pulse.Option{flow.WithObserver(mustObs(t, sink, ""))},
+		Graph: []flow.Option{flow.WithObserver(mustObs(t, sink, ""))},
 		ObserverFor: func(path string) flow.Observer {
 			return mustObs(t, sink, path)
 		},
@@ -1128,7 +1128,7 @@ func TestLoadAspectsReachEveryLayerOnce(t *testing.T) {
 	reg := subReg(t, &got)
 	g, plan, err := pulseyaml.Load([]byte(subDoc), reg, pulseyaml.LoadOptions{
 		GraphID: "P",
-		Graph:   []pulse.Option{pulse.WithAspects(counting)},
+		Graph:   []flow.Option{flow.WithAspects(counting)},
 	})
 	if err != nil {
 		t.Fatal(err)

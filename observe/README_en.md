@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` converts the Pulse engine's `Observer` callbacks into structured `Record`s and sends them to a host-selected `Sink`. This page is a package reference for configuration, events and sinks. For a step-by-step integration, see the [graph observation guide](https://luo-root.github.io/pulse/en/guide/observability).
 
-This package depends directly on `core/flow` event types and the Go standard library. The example builds the workflow with `pulse` and sets its observer with `flow`.
+This package depends directly on `core/flow` event types and the Go standard library. The example imports `core/flow` as `flow` to assemble a workflow and set its observer.
 
 ## Installation
 
@@ -24,7 +24,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
@@ -43,12 +42,12 @@ func run() (err error) {
 		}
 	}()
 
-	g, err := pulse.New("demo", "A single observed node")
+	g, err := flow.New("demo", "A single observed node")
 	if err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("work", "Complete one step", nil, nil,
-		func(*pulse.RunCtx) error { return nil },
+	if err := g.Add(flow.NewNode("work", "Complete one step", nil, nil,
+		func(*flow.RunCtx) error { return nil },
 	)); err != nil {
 		return err
 	}
@@ -61,7 +60,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	if err := g.Run(context.Background(), pulse.Inputs{}, flow.WithExecObserver(obs)); err != nil {
+	if err := g.Run(context.Background(), flow.Inputs{}, flow.WithExecObserver(obs)); err != nil {
 		return err
 	}
 	return nil
@@ -118,7 +117,7 @@ A child without its own observer inherits the parent's effective observer. Each 
 
 The zero value of Attrs is usable. Write with `observe.Set(&attrs, key, value)` and read with `observe.Get[T](attrs, key)`, checking the returned `ok`. Values are string, int64, float64, bool, or named types with one of those underlying types.
 
-Attribute names follow `<component>.<field>`, such as `app.model`. The `pulse` package defines constants for engine attributes. First insertion determines order; replacing a value retains its position. Range, LineSink and SlogSink preserve insertion order; MarshalJSON sorts by key.
+Attribute names follow `<component>.<field>`, such as `app.model`. The `core/flow` package defines constants for engine attributes. First insertion determines order, and replacing a value retains its position. Range, LineSink and SlogSink preserve insertion order. MarshalJSON sorts by key.
 
 Record has no arbitrary-object or business-value container. Scalar constraints cannot detect sensitive content inside a string. Filtering, truncation and attribute-count limits belong in a host Sink when needed.
 
@@ -147,7 +146,7 @@ The five Observer callback types do not map one-to-one onto these five Record ev
 
 ### Automatic aspect records
 
-`NewRecordObserver` also implements Core's optional `flow.AspectObserver`. Installation is unchanged: existing `pulse.Retry(3, delay)` and `pulse.Timeout(d)` usage automatically produces `EventAspect` (`pulse.aspect`), without business-body logging or repeated node Waiting/Running callbacks. Existing Observer implementations still need only five methods. `MultiObserver` fans out the optional interface with panic isolation per member.
+`NewRecordObserver` also implements Core's optional `flow.AspectObserver`. Installation is unchanged: existing `flow.Retry(3, delay)` and `flow.Timeout(d)` usage automatically produces `EventAspect` (`pulse.aspect`), without business-body logging or repeated node Waiting/Running callbacks. Existing Observer implementations still need only five methods. `MultiObserver` fans out the optional interface with panic isolation per member.
 
 | `pulse.aspect.phase` | Actual fact | `Status` / `Duration` |
 |---|---|---|
@@ -164,7 +163,7 @@ Checkpoint attempts additionally carry `pulse.attempt.scope` / `pulse.attempt.pa
 Custom functions have no inherent stable name. Register explicitly:
 
 ```go
-observedApproval := pulse.NamedAspect("approval", approvalAspect)
+observedApproval := flow.NamedAspect("approval", approvalAspect)
 ```
 
 The wrapper reports only this invocation's started/finished. Business facts such as approval reasons still come from the owning aspect through Record/Attrs/Sink; no function names or internal attempts are inferred. NamedAspect panics during construction for an empty name or nil aspect. Inside an aspect, `rc.Site()` returns an accurate location copy retained by Fork/Timeout, with no business values or mutable execution handle.

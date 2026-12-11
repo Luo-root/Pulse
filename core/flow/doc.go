@@ -13,5 +13,5 @@
 //
 // [Graph.Topology] 提供静态拓扑，[Execution.Snapshot] 提供本轮状态，
 // [Observer] 接收执行事件。可靠集成用 [CheckpointHooks] 接入检查点桥。
-// 本包依赖 Go 标准库和 core/errors。根包提供普通工作流入口。
+// 本包依赖 Go 标准库和 core/errors。根包转发基础构造器和节点槽位读写。
 package pulse

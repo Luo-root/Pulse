@@ -1,19 +1,19 @@
 # Pulse 包边界、错误契约与迁移提案
 
-> `core/flow` 实现图引擎，`core/errors` 定义公开错误契约，根包 `pulse` 提供调用入口。实施与验收见 [#593](https://github.com/Luo-root/pulse/issues/593)。
+> `core/flow` 实现图引擎，`core/errors` 定义公开错误契约，根包 `pulse` 提供基础构造与节点槽位读写。实施与验收见 [#593](https://github.com/Luo-root/pulse/issues/593)。
 
 ## 1. 目标与现状
 
-让调用方继续从 `pulse` 创建、组装和运行工作流，让每项运行约束由掌握状态的一层维护，让同一种失败从不同入口返回时可用同一判据识别。提案范围为包结构、错误职责和迁移门槛。调度、重试、检查点和流协议的行为变更由对应缺陷单独跟踪。
+让调用方从 `core/flow` 组装和运行工作流，同时保留 `pulse` 的基础构造与节点槽位读写入口。每项运行约束由掌握状态的一层维护，同一种失败从不同入口返回时可用同一判据识别。提案范围为包结构、错误职责和迁移门槛。调度、重试、检查点和流协议的行为变更由对应缺陷单独跟踪。
 
-根包提供普通工作流的公开入口。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
+根包提供基础构造器和节点槽位读写，完整的装配和执行由 `core/flow` 提供。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
 
 ## 2. 包的所有权
 
 | 包 | 所有权与公开入口 |
 | --- | --- |
-| `pulse` | 通过类型别名、常量和函数转发提供普通工作流的定义、装配、运行和结果读取入口。 |
-| `core/flow` | 持有 `Graph`、`Execution`、节点与运行上下文、键与端口、子图、流、检查点桥、事件与状态视图。 |
+| `pulse` | 转发 `New`、`NewNode`、`NewKey`、`Get` 和 `Set`，提供 `Graph`、`Node`、`Key[T]` 和 `RunCtx` 类型别名。 |
+| `core/flow` | 持有 `Graph`、`Execution`、节点与运行上下文、键与端口、依赖声明、输入和结果读取、子图、流、检查点桥、事件与状态视图。 |
 | `core/errors` | 九个哨兵，`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure`，以及 `NoValue`、`OnlySkipCauses`、`OnlyCancellationCauses` 和 `AllBranches`。依赖限于标准库。 |
 | `observe` | 消费执行事件，生成记录，管理 Sink、输出和呈现。观测入口继续由 `observe` 提供。 |
 | `yaml` | 解析配置、定位条目、调用引擎入口装配图，通过 `core/errors` 取用公共哨兵。 |
@@ -36,7 +36,7 @@ core/flow     → core/errors
 - `core/...` 是 Go 可外部导入的包。新增导出符号前记录其调用方、职责和兼容承诺，方法集和接口一并纳入审查。运行时可变状态和锁由所属包封装。门面用函数转发构造入口，保持零值、参数推断及操作副作用。
 - Go 方法无法声明额外类型参数。独立的泛型函数承担按操作推断类型的职责。`flow.KeyRef` 是内部键引用的公开别名，供 `NewNode`、`Requires`、`Provides` 和 Registry 等入口传递。`ExecOption` 使用私有配置类型。外部模块应验证这些调用组合及零值边界。
 - 类型别名保留源码的赋值和方法集。`core/flow` 保留 `package pulse`，常见短标签可继续使用。定义包改变会影响 `reflect.Type.PkgPath()` 以及某些类型的 `String()`，包括含 Pulse 类型实参的泛型标签。Registry 继续精确校验登记类型，升级和回退时用各自应用的登记表验证配置。 [迁移说明](../../site/reference/migration.md)
-- 归属包维护公开契约。根包新增包级入口时，用普通工作流的完整使用路径说明其用途。流与检查点、Registry、观测协议和具名视图留在 `core/flow`，错误哨兵、结构化错误和判据留在 `core/errors`。从根包移走已公开的名称按 minor 处理，迁移规则见[迁移说明](../../site/reference/migration.md)。
+- 归属包维护公开契约。根包承担基础构造和节点槽位读写，依赖声明、端口、输入、执行和结果读取等工作流 API 由 `core/flow` 提供。错误哨兵、结构化错误和判据归 `core/errors`。从根包移走已公开的名称按 minor 处理。 [迁移说明](../../site/reference/migration.md)
 - Durable 的 Codec、持久记录指纹和双向恢复随 Durable 重构验收。相关阶段和试验见 [#593](https://github.com/Luo-root/pulse/issues/593)。
 
 ## 4. 错误的职责

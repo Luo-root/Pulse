@@ -1,6 +1,6 @@
 # 流式处理
 
-需要连续产生数据、逐条确认或跨子图传递实时结果时，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，使用 `pulse.Key[flow.Stream[T]]`。槽位发布端点，端点管理消息序号、读取组、背压和生产终态。
+需要连续产生数据、逐条确认或跨子图传递实时结果时，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，使用 `flow.Key[flow.Stream[T]]`。槽位发布端点，端点管理消息序号、读取组、背压和生产终态。
 
 ## 完整示例：一个额度，广播到两个消费端
 
@@ -15,20 +15,19 @@ import (
 	"log"
 	"time"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func run() error {
-	numbers := pulse.NewKey[flow.Stream[int]]("numbers")
-	left := pulse.NewKey[flow.Stream[int]]("left")
-	right := pulse.NewKey[flow.Stream[int]]("right")
-	g, err := pulse.New("stream-demo", "受管广播", pulse.WithMaxRunning(1))
+	numbers := flow.NewKey[flow.Stream[int]]("numbers")
+	left := flow.NewKey[flow.Stream[int]]("left")
+	right := flow.NewKey[flow.Stream[int]]("right")
+	g, err := flow.New("stream-demo", "受管广播", flow.WithMaxRunning(1))
 	if err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(g, "source", "生成数字", numbers,
-		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
+		func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
@@ -38,19 +37,19 @@ func run() error {
 		}, flow.WithBuffer(1)); err != nil {
 		return err
 	}
-	if err := flow.TeeStream(g, "broadcast", "复制到两路", numbers, pulse.Keys(left, right)); err != nil {
+	if err := flow.TeeStream(g, "broadcast", "复制到两路", numbers, flow.Keys(left, right)); err != nil {
 		return err
 	}
 	var leftSum, rightSum int
 	if err := flow.ConsumeStream(g, "left-sink", "累计左路", left,
-		func(rc *pulse.RunCtx, value int) error {
+		func(rc *flow.RunCtx, value int) error {
 			leftSum += value
 			return nil
 		}); err != nil {
 		return err
 	}
 	if err := flow.ConsumeStream(g, "right-sink", "累计右路", right,
-		func(rc *pulse.RunCtx, value int) error {
+		func(rc *flow.RunCtx, value int) error {
 			rightSum += value
 			return nil
 		}); err != nil {
@@ -61,7 +60,7 @@ func run() error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if err := g.Run(ctx, pulse.Inputs{}); err != nil {
+	if err := g.Run(ctx, flow.Inputs{}); err != nil {
 		return err
 	}
 	fmt.Printf("left=%d right=%d\n", leftSum, rightSum)
@@ -106,7 +105,7 @@ left=6 right=6
 | `ConsumeStream` | `fn(*RunCtx, T) error` | 每条 Receive → HandleMessage → 成功 Ack |
 | `TeeStream` | `outs []Key[Stream[T]]` | 一条输入的一批分支输出确认后 Ack 输入 |
 
-三者均为 `g, id, description, ...`，使用普通 `NewNode` 链。`flow.WithStreamAspects(pulse.Timeout(time.Second))` 配置节点切面；图级与执行级切面仍在节点切面之外，重复选项按声明顺序追加，先声明的在外。选项复制切片，闭包中的业务状态仍共享。Timeout 等内层退出，真实错误和 panic 保留为失败。
+三者均为 `g, id, description, ...`，使用普通 `NewNode` 链。`flow.WithStreamAspects(flow.Timeout(time.Second))` 配置节点切面；图级与执行级切面仍在节点切面之外，重复选项按声明顺序追加，先声明的在外。选项复制切片，闭包中的业务状态仍共享。Timeout 等内层退出，真实错误和 panic 保留为失败。
 
 `WithBuffer(n)` 控制**排队 + 已领取未确认**的总在途条数，受管流默认上限为 1；非正数不改变配置。Receive 不释放容量，Ack 才释放。ConsumeStream 不创建缓冲，传正数在装配期拒绝。TeeStream 为每个出口各设容量；慢支提供有界背压，不等待后代业务全部完成，也不承诺多分支同一瞬间可见。
 
@@ -116,13 +115,13 @@ left=6 right=6
 
 ## 手写 NewNode、Receive 和 Ack
 
-以下函数放在已有 Go 程序中，沿用示例的 `pulse`、`flow` 和 `fmt` 导入，再导入 `io`。输入键由上游提供。写端必须在自己的节点调用链内使用，不能留给节点返回后的 goroutine。同一 RunCtx（包括 Fork）的 I/O 串行使用。
+以下函数放在已有 Go 程序中，沿用示例的 `flow` 和 `fmt` 导入，再导入 `io`。输入键由上游提供。写端必须在自己的节点调用链内使用，不能留给节点返回后的 goroutine。同一 RunCtx（包括 Fork）的 I/O 串行使用。
 
 ```go
-func addReader(g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
-	return g.Add(pulse.NewNode("reader", "逐条处理并确认", pulse.Requires(key), nil,
-		func(rc *pulse.RunCtx) error {
-			stream, err := pulse.Get(rc, key)
+func addReader(g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
+	return g.Add(flow.NewNode("reader", "逐条处理并确认", flow.Requires(key), nil,
+		func(rc *flow.RunCtx) error {
+			stream, err := flow.Get(rc, key)
 			if err != nil {
 				return err
 			}
@@ -152,7 +151,7 @@ Delivery 从序号 1 开始。Ack 对同一有效交付幂等；Nack 作废这�
 Messages 返回同一消息队列的 `<-chan Delivery[T]`，不创建转发 goroutine。它仅支持单读取者；FanOut 多 worker 必须用 Receive 登记交付归属。以下函数需要 `context` 与 `fmt`：
 
 ```go
-func readNative(rc *pulse.RunCtx, stream flow.Stream[int]) error {
+func readNative(rc *flow.RunCtx, stream flow.Stream[int]) error {
 	messages, err := stream.Messages(rc)
 	if err != nil {
 		return err
@@ -199,11 +198,11 @@ WaitStream 回调**只能等待和记录结果**，不能处理业务、重入�
 
 ## 宿主在运行中订阅
 
-给 `g` 声明 `DeclareOutput(pulse.NewPort(key))` 并添加生产者后，可用以下函数消费。导入标准库 `errors`，并将 `github.com/Luo-root/pulse/core/errors` 导入为 `pulseerrors`。skipped 出口也是正常结束。
+给 `g` 声明 `DeclareOutput(flow.NewPort(key))` 并添加生产者后，可用以下函数消费。导入标准库 `errors`，并将 `github.com/Luo-root/pulse/core/errors` 导入为 `pulseerrors`。skipped 出口也是正常结束。
 
 ```go
-func readHost(ctx context.Context, g *pulse.Graph, key pulse.Key[flow.Stream[int]]) error {
-	e, err := g.NewExecution(ctx, pulse.Inputs{})
+func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		return err
 	}
@@ -243,17 +242,17 @@ SubscribeStream 必须在 NewExecution 后、Start 前登记，参与别名和�
 以下装配函数可配合 readHost 使用：父图创建后调用它，声明父出口，再调用 readHost。子图内部没有输入也能生产。
 
 ```go
-func addSubSource(parent *pulse.Graph, out pulse.Key[flow.Stream[int]]) error {
-	inside := pulse.NewKey[flow.Stream[int]]("child.numbers")
-	child, err := pulse.New("source-module", "可复用流来源")
+func addSubSource(parent *flow.Graph, out flow.Key[flow.Stream[int]]) error {
+	inside := flow.NewKey[flow.Stream[int]]("child.numbers")
+	child, err := flow.New("source-module", "可复用流来源")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(child, "source", "产生三个数字", inside,
-		func(rc *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
+		func(rc *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 			for _, value := range []int{1, 2, 3} {
 				if err := writer.Send(value); err != nil {
 					return err
@@ -263,7 +262,7 @@ func addSubSource(parent *pulse.Graph, out pulse.Key[flow.Stream[int]]) error {
 		}); err != nil {
 		return err
 	}
-	return pulse.Sub(parent, "module", "挂载实时来源", []pulse.SubBind{pulse.Out(inside, out)}, child)
+	return flow.Sub(parent, "module", "挂载实时来源", []flow.SubBind{flow.Out(inside, out)}, child)
 }
 ```
 
@@ -274,8 +273,8 @@ Sub 没有整体输入门。In 绑定稳定来源槽，即使仍 pending，内�
 有限变换用 HandleMessage：在回调外打开输出并取得 delivery，回调内只计算这一条的有限成果。以下函数显式设置 `WithMessageRetry(3, 0)`，表示当前交付**总共最多尝试三次：首次处理加最多两次重试**。失败时仍处理这份交付，不会先读取下一条：
 
 ```go
-func transform(rc *pulse.RunCtx, delivery flow.Delivery[int], writer *flow.StreamWriter[int]) error {
-	return flow.HandleMessage(rc, delivery, func(rc *pulse.RunCtx, value int) error {
+func transform(rc *flow.RunCtx, delivery flow.Delivery[int], writer *flow.StreamWriter[int]) error {
+	return flow.HandleMessage(rc, delivery, func(rc *flow.RunCtx, value int) error {
 		return writer.Send(value * 2)
 	}, flow.WithMessageRetry(3, 0), flow.WithMessageLimit(8))
 }

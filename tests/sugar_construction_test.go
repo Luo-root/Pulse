@@ -18,7 +18,7 @@ func sugarConstructionMust(t *testing.T, err error) {
 	}
 }
 
-func sugarConstructionRun(t *testing.T, g *pulse.Graph, in pulse.Inputs) *pulse.Execution {
+func sugarConstructionRun(t *testing.T, g *pulse.Graph, in flow.Inputs) *flow.Execution {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -42,12 +42,12 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 			sugarConstructionMust(t, err)
 			in := pulse.NewKey[int]("in")
 			first, second, joined := pulse.NewKey[int]("first"), pulse.NewKey[int]("second"), pulse.NewKey[int]("joined")
-			sugarConstructionMust(t, g.DeclareInput(pulse.NewPort(in)))
-			sugarConstructionMust(t, g.DeclareOutput(pulse.NewPort(joined)))
-			sugarConstructionMust(t, pulse.FanOut(g, "worker", tc.description, in, pulse.Keys(first, second),
+			sugarConstructionMust(t, g.DeclareInput(flow.NewPort(in)))
+			sugarConstructionMust(t, g.DeclareOutput(flow.NewPort(joined)))
+			sugarConstructionMust(t, flow.FanOut(g, "worker", tc.description, in, flow.Keys(first, second),
 				func(_ *pulse.RunCtx, shard, value int) (int, error) { return value + shard, nil }))
-			sugarConstructionMust(t, pulse.Join(g, "join", tc.description, pulse.Keys(first, second), joined,
-				func(_ *pulse.RunCtx, batch pulse.Batch[int]) (int, error) {
+			sugarConstructionMust(t, flow.Join(g, "join", tc.description, flow.Keys(first, second), joined,
+				func(_ *pulse.RunCtx, batch flow.Batch[int]) (int, error) {
 					sum := 0
 					for _, value := range batch.Values() {
 						sum += value
@@ -58,9 +58,9 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 			src, a, b := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b")
 			sugarConstructionMust(t, flow.Produce(g, "produce", tc.description, src,
 				func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
-			sugarConstructionMust(t, flow.Tee(g, "tee", tc.description, src, pulse.Keys(a, b)))
+			sugarConstructionMust(t, flow.Tee(g, "tee", tc.description, src, flow.Keys(a, b)))
 			var received [2][]int
-			for i, key := range pulse.Keys(a, b) {
+			for i, key := range flow.Keys(a, b) {
 				id := []string{"consume-a", "consume-b"}[i]
 				sugarConstructionMust(t, flow.Consume(g, id, tc.description, key, func(_ *pulse.RunCtx, value int) error {
 					received[i] = append(received[i], value)
@@ -78,8 +78,8 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 					t.Fatalf("Topology node %d = %q / %q, want %q / %q", i, node.ID, node.Description, ids[i], tc.description)
 				}
 			}
-			var inputs pulse.Inputs
-			sugarConstructionMust(t, pulse.Seed(&inputs, in, 10))
+			var inputs flow.Inputs
+			sugarConstructionMust(t, flow.Seed(&inputs, in, 10))
 			e := sugarConstructionRun(t, g, inputs)
 			snapshot := e.Snapshot()
 			if len(snapshot.Nodes) != len(ids) {
@@ -90,7 +90,7 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 					t.Fatalf("Snapshot node %d = %+v, want %q / %q / completed", i, node, ids[i], tc.description)
 				}
 			}
-			if value, state, err := pulse.ReadOutput(e, joined); err != nil || state != pulse.SlotStateReady || value != 23 {
+			if value, state, err := flow.ReadOutput(e, joined); err != nil || state != flow.SlotStateReady || value != 23 {
 				t.Fatalf("joined = %d / %s / %v, want 23 / ready / nil", value, state, err)
 			}
 			if want := [2][]int{{7}, {7}}; !reflect.DeepEqual(received, want) {
@@ -115,11 +115,11 @@ func TestJoinConstructionCopiesInputs(t *testing.T) {
 				g, err := pulse.New("join-copy", "固定汇聚接线")
 				sugarConstructionMust(t, err)
 				a, b, other, out := pulse.NewKey[string]("a"), pulse.NewKey[string]("b"), pulse.NewKey[string]("other"), pulse.NewKey[string]("out")
-				sugarConstructionMust(t, g.DeclareInput(pulse.NewPort(a), pulse.NewPort(b)))
-				sugarConstructionMust(t, g.DeclareOutput(pulse.NewPort(out)))
-				ins := pulse.Keys(a, b)
-				var received pulse.Batch[string]
-				sugarConstructionMust(t, pulse.Join(g, "join", "汇聚", ins, out, func(_ *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+				sugarConstructionMust(t, g.DeclareInput(flow.NewPort(a), flow.NewPort(b)))
+				sugarConstructionMust(t, g.DeclareOutput(flow.NewPort(out)))
+				ins := flow.Keys(a, b)
+				var received flow.Batch[string]
+				sugarConstructionMust(t, flow.Join(g, "join", "汇聚", ins, out, func(_ *pulse.RunCtx, batch flow.Batch[string]) (string, error) {
 					received = batch
 					return strings.Join(batch.Values(), ""), nil
 				}))
@@ -127,21 +127,21 @@ func TestJoinConstructionCopiesInputs(t *testing.T) {
 				if when == "after-validation" {
 					sugarConstructionMust(t, g.Validate().Err())
 				}
-				keys := pulse.Keys(a, b, other)
+				keys := flow.Keys(a, b, other)
 				ins[0], ins[1] = keys[change.order[0]], keys[change.order[1]]
 				sugarConstructionMust(t, g.Validate().Err())
 				if got := g.Topology(); !reflect.DeepEqual(got, top) {
 					t.Fatalf("changing caller inputs changed topology: got %+v, want %+v", got.Nodes, top.Nodes)
 				}
-				var inputs pulse.Inputs
-				sugarConstructionMust(t, pulse.Seed(&inputs, a, "A"))
-				sugarConstructionMust(t, pulse.Seed(&inputs, b, "B"))
+				var inputs flow.Inputs
+				sugarConstructionMust(t, flow.Seed(&inputs, a, "A"))
+				sugarConstructionMust(t, flow.Seed(&inputs, b, "B"))
 				e := sugarConstructionRun(t, g, inputs)
-				want := []pulse.BatchItem[string]{{Key: "a", Value: "A", Present: true}, {Key: "b", Value: "B", Present: true}}
+				want := []flow.BatchItem[string]{{Key: "a", Value: "A", Present: true}, {Key: "b", Value: "B", Present: true}}
 				if !reflect.DeepEqual(received.Items, want) {
 					t.Fatalf("Batch = %+v, want %+v", received.Items, want)
 				}
-				if value, state, err := pulse.ReadOutput(e, out); err != nil || state != pulse.SlotStateReady || value != "AB" {
+				if value, state, err := flow.ReadOutput(e, out); err != nil || state != flow.SlotStateReady || value != "AB" {
 					t.Fatalf("joined = %q / %s / %v, want AB / ready / nil", value, state, err)
 				}
 			})
@@ -165,10 +165,10 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 				sugarConstructionMust(t, err)
 				src, a, b, other := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b"), pulse.NewKey[<-chan int]("other")
 				sugarConstructionMust(t, flow.Produce(g, "produce", "生产", src, func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
-				outs := pulse.Keys(a, b)
+				outs := flow.Keys(a, b)
 				sugarConstructionMust(t, flow.Tee(g, "tee", "广播", src, outs, flow.WithBuffer(1)))
 				var received [2][]int
-				for i, key := range pulse.Keys(a, b) {
+				for i, key := range flow.Keys(a, b) {
 					id := []string{"consume-a", "consume-b"}[i]
 					sugarConstructionMust(t, flow.Consume(g, id, "消费", key, func(_ *pulse.RunCtx, value int) error {
 						received[i] = append(received[i], value)
@@ -179,13 +179,13 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 				if when == "after-validation" {
 					sugarConstructionMust(t, g.Validate().Err())
 				}
-				keys := pulse.Keys(a, b, other)
+				keys := flow.Keys(a, b, other)
 				outs[0], outs[1] = keys[change.order[0]], keys[change.order[1]]
 				sugarConstructionMust(t, g.Validate().Err())
 				if got := g.Topology(); !reflect.DeepEqual(got, top) {
 					t.Fatalf("changing caller outputs changed topology: got %+v, want %+v", got.Nodes, top.Nodes)
 				}
-				e := sugarConstructionRun(t, g, pulse.Inputs{})
+				e := sugarConstructionRun(t, g, flow.Inputs{})
 				if want := [2][]int{{7}, {7}}; !reflect.DeepEqual(received, want) {
 					t.Fatalf("broadcast values = %v, want %v", received, want)
 				}
@@ -195,7 +195,7 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 					}
 					if node.ID == "tee" {
 						for i, output := range node.Outputs {
-							if output.Name != []string{"a", "b"}[i] || output.State != pulse.SlotStateReady {
+							if output.Name != []string{"a", "b"}[i] || output.State != flow.SlotStateReady {
 								t.Fatalf("Tee output %d = %+v, want original ready output", i, output)
 							}
 						}

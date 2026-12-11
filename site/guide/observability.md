@@ -16,23 +16,22 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
 func run() error {
-	result := pulse.NewKey[int]("result")
-	g, err := pulse.New("observe-demo", "记录独立运行")
+	result := flow.NewKey[int]("result")
+	g, err := flow.New("observe-demo", "记录独立运行")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("answer", "生成结果", nil,
-		pulse.Provides(result), func(rc *pulse.RunCtx) error {
-			return pulse.Set(rc, result, 42)
+	if err := g.Add(flow.NewNode("answer", "生成结果", nil,
+		flow.Provides(result), func(rc *flow.RunCtx) error {
+			return flow.Set(rc, result, 42)
 		})); err != nil {
 		return err
 	}
@@ -44,7 +43,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		e, err := g.NewExecution(context.Background(), pulse.Inputs{},
+		e, err := g.NewExecution(context.Background(), flow.Inputs{},
 			flow.WithExecObserver(obs))
 		if err != nil {
 			return err
@@ -56,7 +55,7 @@ func run() error {
 		if err := e.Wait(); err != nil {
 			return err
 		}
-		value, state, err := pulse.ReadOutput(e, result)
+		value, state, err := flow.ReadOutput(e, result)
 		if err != nil {
 			return err
 		}
@@ -110,7 +109,7 @@ run=2 status=completed value=42 state=ready records=4
 
 ## 直接看懂 Retry 与 Timeout
 
-已有节点保持 `pulse.Retry(3, time.Second)` 的装法；按上例安装 RecordObserver 后，会额外收到 `pulse.aspect` 记录。比如第一次失败、第二次成功，阶段依次是：
+已有节点保持 `flow.Retry(3, time.Second)` 的装法；按上例安装 RecordObserver 后，会额外收到 `pulse.aspect` 记录。比如第一次失败、第二次成功，阶段依次是：
 
 ```text
 started
@@ -129,7 +128,7 @@ Timeout 自动报告自己的 started、deadline（若本层确实到期）、fi
 
 独立 RPC 返回 context.Canceled / DeadlineExceeded，而执行域仍有效时，终态记录为 failed；业务返回后的 `defer rc.Cancel()` 清理不会把它改成 canceled。宿主取消、外层控制时限实际到期，或引擎已经锁存的明确取消来源仍记录为 canceled。未标记的局部 Fork 取消不能仅凭最终 context 状态推断为宿主中断。
 
-自定义切面用 `pulse.NamedAspect("approval", approvalAspect)` 显式包装进出；裸函数不会被猜名，也不会自动猜审批原因。切面可用 `rc.Site()` 和 `rc.NodeID()` 读取真实位置；Fork 和 Timeout 保留同一 Site，返回的是不带业务值的副本。
+自定义切面用 `flow.NamedAspect("approval", approvalAspect)` 显式包装进出；裸函数不会被猜名，也不会自动猜审批原因。切面可用 `rc.Site()` 和 `rc.NodeID()` 读取真实位置；Fork 和 Timeout 保留同一 Site，返回的是不带业务值的副本。
 
 要直接消费 Core 事实，可让原 Observer 另实现 `flow.AspectObserver`，或填 `flow.ObserverFunc.Aspect`。通过同一观察者选项装配，MultiObserver 隔离每个成员的 panic；额外回调与 Sink 重入 Snapshot 不持有引擎状态锁。无观察者时不写日志。
 
@@ -169,7 +168,7 @@ fmt.Println(g.Topology().Mermaid(flow.WithMermaidSnapshot(progress)))
 以下辅助函数演示 LineSink 收尾。需要 `context`、`errors`、`os`、`pulse` 和 `observe` 导入；`g` 是已装配图：
 
 ```go
-func runLogged(ctx context.Context, g *pulse.Graph, in pulse.Inputs) error {
+func runLogged(ctx context.Context, g *flow.Graph, in flow.Inputs) error {
 	sink := observe.NewLineSink(os.Stdout)
 	obs, err := observe.NewRecordObserver(observe.ObserveConfig{
 		Sink: sink, HostID: "app", TraceID: observe.NewTraceID(),

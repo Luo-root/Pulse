@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/yaml"
 )
@@ -51,30 +50,30 @@ nodes:
 `
 
 func run() error {
-	topic := pulse.NewKey[string]("topic")
-	childTopic := pulse.NewKey[string]("child.topic")
-	prefix := pulse.NewKey[string]("child.prefix")
-	summary := pulse.NewKey[string]("child.summary")
-	report := pulse.NewKey[string]("report")
+	topic := flow.NewKey[string]("topic")
+	childTopic := flow.NewKey[string]("child.topic")
+	prefix := flow.NewKey[string]("child.prefix")
+	summary := flow.NewKey[string]("child.summary")
+	report := flow.NewKey[string]("report")
 	reg := flow.NewRegistry()
-	for _, key := range pulse.Keys(topic, childTopic, prefix, summary, report) {
+	for _, key := range flow.Keys(topic, childTopic, prefix, summary, report) {
 		if err := flow.RegisterKey(reg, key); err != nil {
 			return err
 		}
 	}
-	if err := reg.Register("demo.format", func(rc *pulse.RunCtx) error {
-		if err := pulse.WaitAll(rc, pulse.Requires(childTopic, prefix)...); err != nil {
+	if err := reg.Register("demo.format", func(rc *flow.RunCtx) error {
+		if err := flow.WaitAll(rc, flow.Requires(childTopic, prefix)...); err != nil {
 			return err
 		}
-		value, err := pulse.Get(rc, childTopic)
+		value, err := flow.Get(rc, childTopic)
 		if err != nil {
 			return err
 		}
-		p, err := pulse.Get(rc, prefix)
+		p, err := flow.Get(rc, prefix)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, summary, p+value)
+		return flow.Set(rc, summary, p+value)
 	}); err != nil {
 		return err
 	}
@@ -84,7 +83,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(report)); err != nil {
 		return err
 	}
 	if err := g.Validate().Err(); err != nil {
@@ -105,7 +104,7 @@ func run() error {
 	if err := e.Wait(); err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(e, report)
+	value, state, err := flow.ReadOutput(e, report)
 	if err != nil {
 		return err
 	}

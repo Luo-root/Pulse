@@ -6,23 +6,23 @@
 
 ## 声明接口与节点读写
 
-以下片段放在返回 `error` 的装配函数内，需要导入 `github.com/Luo-root/pulse`。`g` 是尚未封闭的图，`request` 和 `result` 是已有的 `Key[string]`。
+将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，把以下片段放在返回 `error` 的装配函数内。`g` 是尚未封闭的图，`request` 和 `result` 是已有的 `Key[string]`。
 
 ```go
-if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(pulse.NewNode("format", "格式化输入",
-	pulse.Requires(request), pulse.Provides(result),
-	func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, request)
+if err := g.Add(flow.NewNode("format", "格式化输入",
+	flow.Requires(request), flow.Provides(result),
+	func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, request)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, "result: "+value)
+		return flow.Set(rc, result, "result: "+value)
 	})); err != nil {
 	return err
 }
@@ -30,15 +30,15 @@ if err := g.Add(pulse.NewNode("format", "格式化输入",
 
 `DeclareInput` 允许宿主向该键提供输入。`DeclareOutput` 允许宿主或父图读取该键；它不会创建生产者。一个出口必须由图内节点生产，或同时声明为入口形成透传，否则 `Validate` 和 `Start` 会拒绝。
 
-`Requires` 和 `Provides` 是节点的权限声明：节点可读取自己声明的键，只能写自己的 `Provides`。同名同类型的键等价，同名不同类型会在装配时拒绝。不同类型的多路声明可以用 `pulse.Deps` 拼接。
+`Requires` 和 `Provides` 是节点的权限声明：节点可读取自己声明的键，只能写自己的 `Provides`。同名同类型的键等价，同名不同类型会在装配时拒绝。不同类型的多路声明可以用 `flow.Deps` 拼接。
 
 ## 为每次运行准备输入
 
 继续在同一个宿主函数中准备输入；此处 `request` 已声明为入口。
 
 ```go
-var in pulse.Inputs
-if err := pulse.Seed(&in, request, "hello"); err != nil {
+var in flow.Inputs
+if err := flow.Seed(&in, request, "hello"); err != nil {
 	return err
 }
 ```
@@ -46,8 +46,8 @@ if err := pulse.Seed(&in, request, "hello"); err != nil {
 `Inputs` 的零值可用。`Seed` 给值，`SkipSeed` 明确表示正常无值。若这次没有请求值，用下面的片段替换上面的 `Seed`，不要向同一份输入连续写两次：
 
 ```go
-var in pulse.Inputs
-if err := pulse.SkipSeed(&in, request); err != nil {
+var in flow.Inputs
+if err := flow.SkipSeed(&in, request); err != nil {
 	return err
 }
 ```
@@ -80,16 +80,16 @@ if err := e.Start(); err != nil {
 if err := e.Wait(); err != nil {
 	return err
 }
-value, state, err := pulse.ReadOutput(e, result)
+value, state, err := flow.ReadOutput(e, result)
 if err != nil {
 	return err
 }
 switch state {
-case pulse.SlotStateReady:
+case flow.SlotStateReady:
 	fmt.Println(value)
-case pulse.SlotStateSkipped:
+case flow.SlotStateSkipped:
 	fmt.Println("本次没有结果")
-case pulse.SlotStatePending:
+case flow.SlotStatePending:
 	fmt.Println("可选透传入口未提供")
 }
 ```

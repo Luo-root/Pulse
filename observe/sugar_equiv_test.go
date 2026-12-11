@@ -33,9 +33,9 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	sg := mustGraph(t, "equiv", flow.WithObserver(sugarObs))
-	var sugarInputs pulse.Inputs
+	var sugarInputs flow.Inputs
 	feedIn(t, sg, &sugarInputs, in, "doc")
-	if err := pulse.FanOut(sg, "worker", "", in, []pulse.Key[string]{r1, r2},
+	if err := flow.FanOut(sg, "worker", "", in, []pulse.Key[string]{r1, r2},
 		func(rc *pulse.RunCtx, shard int, v string) (string, error) {
 			if shard == 2 {
 				return "", coreerrors.NoValue()
@@ -44,8 +44,8 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 		}); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Join(sg, "collect", "", []pulse.Key[string]{r1, r2}, joined,
-		func(rc *pulse.RunCtx, b pulse.Batch[string]) (string, error) {
+	if err := flow.Join(sg, "collect", "", []pulse.Key[string]{r1, r2}, joined,
+		func(rc *pulse.RunCtx, b flow.Batch[string]) (string, error) {
 			return fmt.Sprintf("%d/%d", b.Len(), len(b.Missing())), nil
 		}); err != nil {
 		t.Fatal(err)
@@ -61,11 +61,11 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	hg := mustGraph(t, "equiv", flow.WithObserver(handObs))
-	var handInputs pulse.Inputs
+	var handInputs flow.Inputs
 	feedIn(t, hg, &handInputs, in, "doc")
 	for i, out := range []pulse.Key[string]{r1, r2} {
 		out, shard := out, i+1
-		if err := hg.Add(pulse.NewNode("worker-"+fmt.Sprint(shard), "", pulse.Requires(in), pulse.Provides(out),
+		if err := hg.Add(pulse.NewNode("worker-"+fmt.Sprint(shard), "", flow.Requires(in), flow.Provides(out),
 			func(rc *pulse.RunCtx) error {
 				v, err := pulse.Get(rc, in)
 				if err != nil {
@@ -79,11 +79,11 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := hg.Add(pulse.NewNode("collect", "", pulse.Requires(r1, r2), pulse.Provides(joined),
+	if err := hg.Add(pulse.NewNode("collect", "", flow.Requires(r1, r2), flow.Provides(joined),
 		func(rc *pulse.RunCtx) error {
 			n, missing := 0, 0
 			for _, k := range []pulse.Key[string]{r1, r2} {
-				_, ok, skipped, err := pulse.TryGet(rc, k)
+				_, ok, skipped, err := flow.TryGet(rc, k)
 				if err != nil {
 					return err
 				}
@@ -132,7 +132,7 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	// addUse 两侧共用：同名的下游、同样的读法。
 	addUse := func(g *pulse.Graph, id string, k pulse.Key[string], hit *bool) {
 		t.Helper()
-		if err := g.Add(pulse.NewNode(id, "", pulse.Requires(k), nil, func(rc *pulse.RunCtx) error {
+		if err := g.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *pulse.RunCtx) error {
 			v, err := pulse.Get(rc, k)
 			if err != nil {
 				return err
@@ -155,14 +155,14 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	}
 	sugarUseA, sugarUseB := false, false
 	sg := mustGraph(t, "only", flow.WithObserver(sugarObs))
-	if err := sg.Add(pulse.NewNode("route", "", nil, pulse.Provides(a, b), func(rc *pulse.RunCtx) error {
-		return pulse.Only(rc, a, "走A")
+	if err := sg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *pulse.RunCtx) error {
+		return flow.Only(rc, a, "走A")
 	})); err != nil {
 		t.Fatal(err)
 	}
 	addUse(sg, "useA", a, &sugarUseA)
 	addUse(sg, "useB", b, &sugarUseB)
-	if err := sg.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := sg.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,17 +174,17 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	}
 	handUseA, handUseB := false, false
 	hg := mustGraph(t, "only", flow.WithObserver(handObs))
-	if err := hg.Add(pulse.NewNode("route", "", nil, pulse.Provides(a, b), func(rc *pulse.RunCtx) error {
+	if err := hg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *pulse.RunCtx) error {
 		if err := pulse.Set(rc, a, "走A"); err != nil {
 			return err
 		}
-		return pulse.Skip(rc, b)
+		return flow.Skip(rc, b)
 	})); err != nil {
 		t.Fatal(err)
 	}
 	addUse(hg, "useA", a, &handUseA)
 	addUse(hg, "useB", b, &handUseB)
-	if err := hg.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := hg.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -240,7 +240,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Tee(sg, "fan", "", stream, pulse.Keys(sA, sB)); err != nil {
+	if err := flow.Tee(sg, "fan", "", stream, flow.Keys(sA, sB)); err != nil {
 		t.Fatal(err)
 	}
 	var sugarMu sync.Mutex
@@ -258,7 +258,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	if err := consume("sinkB", sB); err != nil {
 		t.Fatal(err)
 	}
-	if err := sg.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := sg.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +270,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	}
 	handGot := map[string][]int{}
 	hg := mustGraph(t, "st", flow.WithObserver(handObs))
-	if err := hg.Add(pulse.NewNode("src", "", nil, pulse.Provides(stream), func(rc *pulse.RunCtx) error {
+	if err := hg.Add(pulse.NewNode("src", "", nil, flow.Provides(stream), func(rc *pulse.RunCtx) error {
 		ch := make(chan int)
 		defer close(ch) // 关闭只在 defer：成功 / 出错 / 取消都走它，不会双次 close
 		if err := pulse.Set(rc, stream, ch); err != nil {
@@ -287,7 +287,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	if err := hg.Add(pulse.NewNode("fan", "", pulse.Requires(stream), pulse.Provides(sA, sB),
+	if err := hg.Add(pulse.NewNode("fan", "", flow.Requires(stream), flow.Provides(sA, sB),
 		func(rc *pulse.RunCtx) error {
 			src, err := pulse.Get(rc, stream)
 			if err != nil {
@@ -330,7 +330,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 		k  pulse.Key[<-chan int]
 	}{{"sinkA", sA}, {"sinkB", sB}} {
 		id, k := c.id, c.k
-		if err := hg.Add(pulse.NewNode(id, "", pulse.Requires(k), nil, func(rc *pulse.RunCtx) error {
+		if err := hg.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *pulse.RunCtx) error {
 			ch, err := pulse.Get(rc, k)
 			if err != nil {
 				return err
@@ -352,7 +352,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := hg.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := hg.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 

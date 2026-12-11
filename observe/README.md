@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` 把 Pulse 引擎的 `Observer` 回调转换为结构化 `Record`，再交给宿主选择的 `Sink`。本页是配置、事件和出口的包参考；逐步接入方法见[图观测指南](https://luo-root.github.io/pulse/guide/observability)。
 
-本包直接依赖 `core/flow` 的事件类型和 Go 标准库。示例用 `pulse` 构造普通工作流，用 `flow` 配置事件回调。
+本包直接依赖 `core/flow` 的事件类型和 Go 标准库。示例将 `core/flow` 导入为 `flow`，用于装配工作流和配置事件回调。
 
 ## 安装
 
@@ -24,7 +24,6 @@ import (
 	"log"
 	"os"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
@@ -43,12 +42,12 @@ func run() (err error) {
 		}
 	}()
 
-	g, err := pulse.New("demo", "A single observed node")
+	g, err := flow.New("demo", "A single observed node")
 	if err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("work", "Complete one step", nil, nil,
-		func(*pulse.RunCtx) error { return nil },
+	if err := g.Add(flow.NewNode("work", "Complete one step", nil, nil,
+		func(*flow.RunCtx) error { return nil },
 	)); err != nil {
 		return err
 	}
@@ -61,7 +60,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	if err := g.Run(context.Background(), pulse.Inputs{}, flow.WithExecObserver(obs)); err != nil {
+	if err := g.Run(context.Background(), flow.Inputs{}, flow.WithExecObserver(obs)); err != nil {
 		return err
 	}
 	return nil
@@ -118,7 +117,7 @@ func run() (err error) {
 
 `Attrs` 零值可用；通过 `observe.Set(&attrs, key, value)` 写入，通过 `observe.Get[T](attrs, key)` 读取，并检查返回的 `ok`。值域为 string、int64、float64、bool，以及底层类型属于这四类的命名类型。
 
-属性名使用 `<组件>.<字段>`，例如 `app.model`。引擎属性的常量由 `pulse` 定义。首次写入决定顺序，同名覆盖保持原位置；`Range`、LineSink 和 SlogSink 按插入序输出，`MarshalJSON` 按键排序。
+属性名使用 `<组件>.<字段>`，例如 `app.model`。`core/flow` 定义引擎属性的常量。首次写入决定顺序，同名覆盖保持原位置。`Range`、LineSink 和 SlogSink 按插入序输出，`MarshalJSON` 按键排序。
 
 Record 不提供任意对象或业务值容器。标量类型约束不能识别字符串中的敏感内容；需要过滤、截断或限制属性数量时，由宿主 Sink 处理。
 
@@ -147,7 +146,7 @@ Observer 的五种回调与上述五种 Record 事件并非一一对应：Waitin
 
 ### 自动切面记录
 
-`NewRecordObserver` 同时实现 Core 的可选 `flow.AspectObserver`。安装方式不变：业务原有的 `pulse.Retry(3, delay)` 和 `pulse.Timeout(d)` 自动生成 `EventAspect`（`pulse.aspect`），无需在业务体加日志，也不重复节点 Waiting/Running。原 Observer 实现仍只需五个方法；`MultiObserver` 对可选接口逐成员隔离扇出。
+`NewRecordObserver` 同时实现 Core 的可选 `flow.AspectObserver`。安装方式不变：业务原有的 `flow.Retry(3, delay)` 和 `flow.Timeout(d)` 自动生成 `EventAspect`（`pulse.aspect`），无需在业务体加日志，也不重复节点 Waiting/Running。原 Observer 实现仍只需五个方法；`MultiObserver` 对可选接口逐成员隔离扇出。
 
 | `pulse.aspect.phase` | 实际事实 | `Status` / `Duration` |
 |---|---|---|
@@ -164,7 +163,7 @@ Observer 的五种回调与上述五种 Record 事件并非一一对应：Waitin
 自定义切面没有天然稳定名称，必须显式包装：
 
 ```go
-observedApproval := pulse.NamedAspect("approval", approvalAspect)
+observedApproval := flow.NamedAspect("approval", approvalAspect)
 ```
 
 包装只报告该调用的 started/finished；审批原因等业务事实仍由该切面自行写入 Record/Attrs/Sink，不猜函数名，也不推测内部尝试。`name` 为空或切面为 nil 时，NamedAspect 在构造时 panic。切面中可用 `rc.Site()` 读取准确位置副本，Fork/Timeout 保留身份；它不提供业务值或可变执行对象。

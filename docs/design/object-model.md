@@ -25,7 +25,7 @@
 | `Graph` 同时持定义与一次运行的全部字段：`ctx/cancel/slots/slotsMu/states/err/started/claimed/done/wg/finishOnce` | `graph.go` 的 `Graph` | **拆**：定义留 `Graph`，运行搬 `Execution`。**阶段 2 已落地**：那些字段全在 `execution.go`，`Graph` 只剩 id / 描述 / Key / 来源表 / 端口 / 节点 / 声明式默认配置 + `sealed` |
 | `Graph.sem` 是**死字段**（全仓无读无写；名额在 `limiter.sem`） | 迁移前 `graph.go` 的 `Graph`；当前 `execution_run.go` 的 `limiter` | 迁移时已删掉（旧模型活的是 `g.lim.sem`，不是 `Graph.sem`）；当前名额由 Execution 的 limiter 持有。**阶段 2 已落地** |
 | `New(ctx, graphID, description, opts…)`：ctx 属于**定义** | `graph.go` 的 `New` | ctx 移到 `NewExecution`；`New` 只收定义信息。**阶段 2 已落地**：`New(graphID, description, opts…)`，一次运行的取消域由 `Run(ctx, in)` / `NewExecution(ctx, in)` 给 |
-| `Seed` / `SkipSeed` / `SeedByName` / `SkipSeedByName`：既是「声明外部来源」又是「写这一轮的值」 | 迁移前 `graph.go` 的 `Seed` 一族；当前 `inputs.go` 的输入与形状对齐 | **拆**成两件事：静态端口声明 + 本次执行输入。**声明的另一半阶段 1 已落地**（`DeclareInput` / `DeclareOutput` + `SourceInput`）；**值的这一半阶段 2 已落地**：`pulse.Seed(&in, k, v)` 收的是这一次运行的 `*Inputs`（零值可用、重复写当场报），同一家族的 `Fix` / `FixSkip` 把「属于某一处挂载」的固定值也收进绑定；定义层的 `SourceSeed` 随之删除 |
+| `Seed` / `SkipSeed` / `SeedByName` / `SkipSeedByName`：既是「声明外部来源」又是「写这一轮的值」 | 迁移前 `graph.go` 的 `Seed` 一族；当前 `inputs.go` 的输入与形状对齐 | **拆**成两件事：静态端口声明 + 本次执行输入。**声明的另一半阶段 1 已落地**（`DeclareInput` / `DeclareOutput` + `SourceInput`）；**值的这一半阶段 2 已落地**：`flow.Seed(&in, k, v)` 收的是这一次运行的 `*Inputs`（零值可用、重复写当场报），同一家族的 `Fix` / `FixSkip` 把「属于某一处挂载」的固定值也收进绑定；定义层的 `SourceSeed` 随之删除 |
 | 旧的动态形态 `SubFunc(g, id, desc, binds, build)`：子图在**运行期**由 `build(*SubCtx)` 造，**绑定校验也在运行期**（`runSub` 建完子图才比对键存在与类型） | **已删除**（原 `sub.go` 的 `SubCtx` / `SubFunc` / `runSub` / `subStartedErr`） | 由 `Sub` 组合现成 `*Graph` 取代；绑定校验进装配期与 `Validate`。**阶段 1 已落地**：整套动态面**直接删掉**，不是改名留着——改名只是把旧模型带进新模型；端口 / 类型 / 环都在装配期与 `Validate` 报 |
 | `claimSub` + `adopt`：认领一次性 + **改写子图字段**（`observer` / `lim` / `aspects`） | `graph.go` 的 `claimSub`、`sub.go` 的 `adopt` | 由「创建子 Execution 时算有效配置」取代，定义不再被写。**阶段 1 做了一半**（`path` 已经不上定义，按挂载位置现推）；**阶段 2 已收口**：两个东西整体删除——不再有认领（定义可以跑很多次），有效配置（观察者 / 名额 / 图级切面）在**建子执行**时按「父执行环境 + 子图自己的声明」算出来 |
 | `Start` / `Wait` / `Run` / `Err` 都在 `Graph` 上；`Start` 只能成功一次 | `graph.go` 的运行入口 | 搬到 `Execution`；`Graph` 只留同步便捷入口。**阶段 2 已落地**：`Start` / `Wait` / `Err` / `Cancel` / `Site` / `ID` 以及槽位与每节点状态都在 `Execution`；`Graph` 留 `Run(ctx, in)`，内部 `NewExecution` + `Start` + `Wait`。`ErrGraphStarted` 的第二层含义（定义已封口的那条）不变 |
@@ -34,7 +34,7 @@
 | `Topology()` 只覆盖**一张图** | `topology.go` 的 `Topology` | 递归全树。**阶段 1 已落地**：静态挂载的子图在 `Nodes[i].Sub` 里、路径按挂载位置推导（`GraphShape.Path` 是**这一次视图里**的位置，不需要运行、也不上定义） |
 | `Graph.Snapshot()` + `NodeState.Child *Graph` 建在「Graph = 一次运行」之上 | PR #310 的旧草案 | **阶段 4 已实现（#319），静态端口、执行快照、Mermaid 与 YAML Analyze 均已具备**：`Execution.Snapshot()` 替换旧形状，保留本次 Execution 身份、状态和来源；Child 是最新已创建尝试的活子执行。Topology 补完整声明端口，Mermaid 从结构派生，YAML Analyze 无需注册表 |
 | `Validate()` 只看本图；`Problems` 一次给全、`Start` 报第一条 | `topology.go` 的 `Topology`、`problems.go` | 组合**整棵树**校验；错误仍在最早可判定处报。**阶段 1 已落地**：`Validate` 沿静态挂载边递归、**按引用点**各报一条并点明挂载位置；组合环在 `Sub` 装配期拒 |
-| YAML 的 `Load` 返回 `(*Graph, *SeedPlan)`，子图也在运行期建 | `yaml/load.go`、`yaml/subgraph.go` | 结构语义与 Go 组合对齐；`SeedPlan` 只负责**本次执行**的输入。**阶段 1 已落地**：子图在 `Load` 期按挂载位置装一次（一处一张实例、装完即可递归看全树）。**阶段 3 已落地**：`retry:` 落在 `graph:` 节点上照装照跑（每次尝试各建一份新子执行，第一次那轮的桥回随它自己那条写暂存一起作废）。**阶段 2 已落地**：`SeedPlan.Apply` 换成 `SeedPlan.Inputs(resolve)`——它产的是**一次运行**的 `pulse.Inputs`，装配器不再碰任何 ctx（`LoadOptions.Context` 随之删除） |
+| YAML 的 `Load` 返回 `(*Graph, *SeedPlan)`，子图也在运行期建 | `yaml/load.go`、`yaml/subgraph.go` | 结构语义与 Go 组合对齐；`SeedPlan` 只负责**本次执行**的输入。**阶段 1 已落地**：子图在 `Load` 期按挂载位置装一次（一处一张实例、装完即可递归看全树）。**阶段 3 已落地**：`retry:` 落在 `graph:` 节点上照装照跑（每次尝试各建一份新子执行，第一次那轮的桥回随它自己那条写暂存一起作废）。**阶段 2 已落地**：`SeedPlan.Apply` 换成 `SeedPlan.Inputs(resolve)`——它产的是**一次运行**的 `flow.Inputs`，装配器不再碰任何 ctx（`LoadOptions.Context` 随之删除） |
 | 限流 / 切面 / 观察者靠 `adopt` **继承**（写进子图字段） | 原 `sub.go` 的 `adopt`；当前 `execution.go` 的有效配置与 `execution_run.go` 的 limiter | 改成「执行树创建时算有效配置」，不动共享定义。**阶段 2 已落地**：三个有效值（出口 / 名额 / 图级切面）在建子执行时按「父执行环境 + 子图自己的声明」算定，此后不写；`WithExecObserver` / `WithExecMaxRunning` / `WithExecAspects` 覆盖**这一次运行**，优先级 = 本次运行 > 定义声明 > 父执行环境 |
 
 ## 3. 职责与生命周期
@@ -58,7 +58,7 @@
 2. **组合接线（静态）**：`Sub(g, id, desc, binds, child)` 把父侧的 Key 接到子图的端口上（沿用 `In(父, 子)` / `Out(子, 父)` 的方向语义）。父图装配完就能递归校验整棵树。
 3. **本次输入（运行）**：`Execution` 的入参提供实际值 / 显式跳过。根图这一层是宿主给的；子图这一层由父 Execution 按绑定喂进去。YAML 的 `SeedPlan` 属于这一层——它**不**再往定义里写东西。
 
-**来源类型也要跟着分开**：静态拓扑里「端口」的来源是**新增的 `SourceInput`**（`pulse.SourceInput`），不再是 `SourceSeed`。理由：`Seed` 是**运行期**的动作，让静态结构里出现一个只在该次运行成立的来源名，等于把「定义」和「这一次」又混回去了。**阶段 2 之后 `SourceSeed` 已经删除**：值属于一次运行的 `Inputs`，定义层的「外部来源」只剩 `SourceInput` 这一种写法（`SourceKind` 因此只有 `SourceNone` / `SourceInput` / `SourceNode` 三个值）。
+**来源类型也要跟着分开**：静态拓扑里「端口」的来源是**新增的 `SourceInput`**（`flow.SourceInput`），不再是 `SourceSeed`。理由：`Seed` 是**运行期**的动作，让静态结构里出现一个只在该次运行成立的来源名，等于把「定义」和「这一次」又混回去了。**阶段 2 之后 `SourceSeed` 已经删除**：值属于一次运行的 `Inputs`，定义层的「外部来源」只剩 `SourceInput` 这一种写法（`SourceKind` 因此只有 `SourceNone` / `SourceInput` / `SourceNode` 三个值）。
 
 校验分工：`Validate()` 只查静态结构与组合约束（不要求运行值存在）；`NewExecution` 查「这次运行需要的输入齐不齐」（这是启动条件，不是静态毛病）。
 
@@ -113,7 +113,7 @@ func (g *Graph) Run(ctx context.Context, in Inputs, opts ...ExecOption) error
 
 - **封口时机（评审 #157 定案）**：**`Validate()` 通过才封口**——校验失败时图保持**可变**，调用方补上 `Add` / `DeclareInput` 之后再校验（这条与 `Start` 现有行为同一条线性化规则：校验没过就说明「图还没装配完」，不是「装配完了但坏了」）。**不设独立的 `Seal()`**：它和「成功即封口」的 `Validate()` 职责重叠，多一个入口只会多一种「到底封没封」的问法；要显式冻结就调一次 `Validate()`。**封的是整棵子树**（阶段 1 落地）：挂上去的子图是这张定义的一部分，只封自己那句话就是半句空——子图还能接着 `Add`，刚校验过的那棵树会变；失败则一层都不封。
 - `Run` 留在 `Graph` 上，但**不**在 `Graph` 上留 `Start` / `Wait` / `Snapshot`——避免「隐式 Execution」这种半吊子状态。
-- `Inputs` 是**值**（`pulse.Seed(&in, k, v)` / `pulse.SkipSeed(&in, k)`），不是变参 Options：一次运行的输入是一份数据，不是一串装饰。
+- `Inputs` 是**值**（`flow.Seed(&in, k, v)` / `flow.SkipSeed(&in, k)`），不是变参 Options：一次运行的输入是一份数据，不是一串装饰。
 - 端口构造器 `NewPort(k Key[T]) Port` 收类型化的键，名字与类型只写一遍——写字符串名字最容易歪。
 - `NodeState.Child` 从 `*Graph` 变成 `*Execution`；`Topology().Nodes[i].Sub *Topology` 承载静态子树，`Binds` 承载父子接线。
 - **不**另造 `GraphTemplate` / `GraphPlan`：`Graph` 本身就是那个可复用定义。
@@ -161,10 +161,10 @@ outbox 需要将业务变更与消息可靠地共同提交，保持事件身份�
 ## 6. 兼容与迁移
 
 - **发布兼容性**：0.x 期间的破坏性变更随 minor 发布，并提供迁移说明。发布流程见 [`workflow-foundation.md` §8](workflow-foundation.md#8-演进顺序与可交付产物)。
-- **`Sub` 换了含义（最要紧的一条，迁移说明放最前）**：`pulse.Sub(g, id, desc, binds, build)`（运行期现造子图）**被删除**，今天 `Sub` 是「挂一张**现成的**子图」（第 4 节）。跟着一起没的还有 `SubCtx`（`Context()` / `GraphID()` / `Path()` / `Observer()`）与运行期的绑定校验。替代写法逐条：① 子图在**装配期**建好，并 `DeclareInput` / `DeclareOutput` 声明端口——接线只能接端口，接子图内部的中间 Key 是静态错；② 子图的取消域**不用自己管**：每一次跑到那一步，引擎从**那一步的 ctx** 派生子执行的 ctx（阶段 2 之后没有转发 goroutine 这回事）；③ 图 id 自己起，建议沿用 `<父图 id>/<节点 id>` 这套写法；④ 挂载位置随每条回调由引擎发出来（`Site.Path`），出口直接读它就能带 `pulse.path`——不必再按层各建一个出口。`Fix` / `FixSkip` 补上「某一处挂载的固定值」这一格。YAML 侧**阶段 1 收紧过的那条已经撤回**（阶段 3）：`graph:` 节点上的 `retry:` 照装照跑——每一次尝试各建一份**新的子执行**，第一次那轮的桥回随它自己那条写暂存一起作废，父侧只拿得到成功那一次的输出版本（Go 侧 `Sub(..., pulse.Retry(...))` 同理）。
+- **`Sub` 换了含义（最要紧的一条，迁移说明放最前）**：`pulse.Sub(g, id, desc, binds, build)`（运行期现造子图）**被删除**，今天 `Sub` 是「挂一张**现成的**子图」（第 4 节）。跟着一起没的还有 `SubCtx`（`Context()` / `GraphID()` / `Path()` / `Observer()`）与运行期的绑定校验。替代写法逐条：① 子图在**装配期**建好，并 `DeclareInput` / `DeclareOutput` 声明端口——接线只能接端口，接子图内部的中间 Key 是静态错；② 子图的取消域**不用自己管**：每一次跑到那一步，引擎从**那一步的 ctx** 派生子执行的 ctx（阶段 2 之后没有转发 goroutine 这回事）；③ 图 id 自己起，建议沿用 `<父图 id>/<节点 id>` 这套写法；④ 挂载位置随每条回调由引擎发出来（`Site.Path`），出口直接读它就能带 `pulse.path`——不必再按层各建一个出口。`Fix` / `FixSkip` 补上「某一处挂载的固定值」这一格。YAML 侧**阶段 1 收紧过的那条已经撤回**（阶段 3）：`graph:` 节点上的 `retry:` 照装照跑——每一次尝试各建一份**新的子执行**，第一次那轮的桥回随它自己那条写暂存一起作废，父侧只拿得到成功那一次的输出版本（Go 侧 `Sub(..., flow.Retry(...))` 同理）。
 - **哨兵触发点**：`ErrGraphStarted` 用于修改已封口的定义，或调用要求执行尚未启动的入口。`ErrGraphNotStarted` 用于执行尚未成功启动时调用 `Wait`，或对宿主订阅调用 `Receive`、`Stop`。`Err` 随时可读。收尾前读取首错或当前上下文错误，收尾后与并发或重复 `Wait` 共用最终结果。会合可靠工作后，已锁存的树级 `CheckpointError` 优先并归为 failed。其余情况保留普通首错或真实取消。参见[错误参考](../../site/reference/errors.md)。
 - **端口是新的一层，子图要跟着声明**：`DeclareInput` / `DeclareOutput` 落地后，**被当作子图组合的图必须声明端口**——旧形态那种「绑定指向子图里任意声明过的 Key」不再成立（接到非端口是静态错）。迁移说明要逐条给出「原来绑内部 Key → 现在补一句 `DeclareOutput`」的改法。
-- **来源类型多一个值**：`pulse.SourceInput` 与 `node` 并列（`SourceSeed` 已随阶段 2 删除，见第 6 节）。`SourceKind` 不在冻结面里（冻结面只有槽位三态、`Aspect`、七条哨兵、Observer 次数、六条编码原语 + `LineRenderer`），所以这是**新增**而不是破坏。
+- **来源类型多一个值**：`flow.SourceInput` 与 `node` 并列（`SourceSeed` 已随阶段 2 删除，见第 6 节）。`SourceKind` 不在冻结面里（冻结面只有槽位三态、`Aspect`、七条哨兵、Observer 次数、六条编码原语 + `LineRenderer`），所以这是**新增**而不是破坏。
 - **组合环是新拒的一类**：今天 YAML 只查 graph-reference 名环；引擎侧「同一张图挂进自己的子树」从阶段 1 起在 `Sub` 装配期拒（见第 3.4 节）。这是**新增的静态错**，迁移说明里点名。
 - **不保留旧入口**：`Seed` / `SkipSeed` 这类「往定义里写值」的入口不留在 `Graph` 上（留着就会让「装配完即可见完整结构」这个核心性质在旧入口上不成立，两套语义并存=含糊）。`Add` / `Validate` / `Topology` 这类不冲突的入口保持。
 - **PR #310 的处置**（#311 点名要评审）：**已定案——替换**（见第 8 节）。`Graph.Snapshot()` / `Child *Graph` 这个形状不进 main；它的成果面向 `Execution` 重做，**归阶段 4**（阶段 2 只把运行态搬到位，没有引入快照）。
@@ -188,7 +188,7 @@ outbox 需要将业务变更与消息可靠地共同提交，保持事件身份�
 
 **已定案（2026-10-11，含 PR #312 评审后的补充）**：
 
-- **(a) 输入的形状**：`Inputs` 值 + `pulse.Seed(&in, k, v)` / `pulse.SkipSeed(&in, k)`——一次运行的输入是一份数据，不是一串装饰。
+- **(a) 输入的形状**：`Inputs` 值 + `flow.Seed(&in, k, v)` / `flow.SkipSeed(&in, k)`——一次运行的输入是一份数据，不是一串装饰。
 - **(b) 端口声明**：`g.DeclareInput(ports…)` + **对称的 `g.DeclareOutput(ports…)`**。端口是**唯一的接线面**：`In` 只能接输入端口、`Out` 只能接输出端口，接到内部中间 Key 是静态错；来源类型用**新增的 `SourceInput`**（第 3.1 节）。
 - **(c) 封口时机（评审 #157 补充定案）**：`Validate()` **通过才封口**，校验失败保持可变（补 `Add` / `DeclareInput` 再校验）；**不设 `Seal()`**。阶段 1 加固时补了两条同源的边界，写进这里是免得后面重开：① **`Start()` 成功同样封整棵子树**（阶段 2 之后这个 `Start()` 是 `(*Execution).Start()`；删掉这一步，持有子图指针的调用方能在「父图已启动、子图还没轮到」之间接着 `Add` / `DeclareInput`——实测都进得去）；② **改定义的四个入口（`Add` / `DeclareInput` / `DeclareOutput` / `Sub`）与 `Validate` / `Start` 的「判 + 封」共用一把装配锁**，所以「判完整棵树」与「封上它」之间没有窗口——不加锁的话 `Validate()` 会报告通过却封住一份没校验过的定义（实测第 0 轮即中）。`Graph.sealed` 与 `Execution.started` 是两个对象上的独立状态，不存在字段优先级：四个改定义入口按定义是否 sealed 拒绝；同一份 `Execution` 二次 `Start` 按该执行是否已启动拒绝。两种触发共用 `ErrGraphStarted`，封口后的定义仍能创建新的执行。
 - **(d) 多 Key 提交可见性**：只保证「失败 attempt 不可见」；成功提交逐条写，窗口的准确形状是「一部分输出已 `ready`、其余仍 `pending`」（见第 5 节第 9 条）。

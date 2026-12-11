@@ -6,15 +6,15 @@
 
 ## 给外部调用安装切面
 
-以下是可放入现有程序的装配函数。需要导入 `context`、`time` 和 `github.com/Luo-root/pulse`。`fetch` 是宿主提供的业务函数，必须将传入的上下文用于请求；`input` 应有来源，`result` 尚未被其他节点生产。
+将以下装配函数放入现有程序。导入 `context`、`time`，以及 `github.com/Luo-root/pulse/core/flow`（别名 `flow`）。`fetch` 由宿主提供，必须在请求中使用传入的上下文。`input` 应有来源，`result` 尚未被其他节点生产。
 
 ```go
-func addFetch(g *pulse.Graph, input, result pulse.Key[string],
+func addFetch(g *flow.Graph, input, result flow.Key[string],
 	fetch func(context.Context, string) (string, error)) error {
-	return g.Add(pulse.NewNode("fetch", "调用外部服务",
-		pulse.Requires(input), pulse.Provides(result),
-		func(rc *pulse.RunCtx) error {
-			request, err := pulse.Get(rc, input)
+	return g.Add(flow.NewNode("fetch", "调用外部服务",
+		flow.Requires(input), flow.Provides(result),
+		func(rc *flow.RunCtx) error {
+			request, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
@@ -22,10 +22,10 @@ func addFetch(g *pulse.Graph, input, result pulse.Key[string],
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, result, value)
+			return flow.Set(rc, result, value)
 		},
-		pulse.Timeout(2*time.Second),
-		pulse.Retry(3, 100*time.Millisecond)))
+		flow.Timeout(2*time.Second),
+		flow.Retry(3, 100*time.Millisecond)))
 }
 ```
 

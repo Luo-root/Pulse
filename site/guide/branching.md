@@ -17,40 +17,40 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func run() error {
-	request := pulse.NewKey[string]("request")
-	left := pulse.NewKey[string]("left")
-	right := pulse.NewKey[string]("right")
-	report := pulse.NewKey[string]("report")
-	g, err := pulse.New("branch-demo", "选择一路并收集结果")
+	request := flow.NewKey[string]("request")
+	left := flow.NewKey[string]("left")
+	right := flow.NewKey[string]("right")
+	report := flow.NewKey[string]("report")
+	g, err := flow.New("branch-demo", "选择一路并收集结果")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+	if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(report)); err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("route", "选择处理路径",
-		pulse.Requires(request), pulse.Provides(left, right),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, request)
+	if err := g.Add(flow.NewNode("route", "选择处理路径",
+		flow.Requires(request), flow.Provides(left, right),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, request)
 			if err != nil {
 				return err
 			}
 			if strings.HasPrefix(value, "urgent:") {
-				return pulse.Only(rc, left, strings.TrimPrefix(value, "urgent:"))
+				return flow.Only(rc, left, strings.TrimPrefix(value, "urgent:"))
 			}
-			return pulse.Only(rc, right, value)
+			return flow.Only(rc, right, value)
 		})); err != nil {
 		return err
 	}
-	if err := pulse.Join(g, "collect", "收集分支结果", pulse.Keys(left, right), report,
-		func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+	if err := flow.Join(g, "collect", "收集分支结果", flow.Keys(left, right), report,
+		func(rc *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 			return strings.Join(batch.Values(), ", "), nil
 		}); err != nil {
 		return err
@@ -58,8 +58,8 @@ func run() error {
 	if err := g.Validate().Err(); err != nil {
 		return err
 	}
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, request, "urgent:review"); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, request, "urgent:review"); err != nil {
 		return err
 	}
 	e, err := g.NewExecution(context.Background(), in)
@@ -73,7 +73,7 @@ func run() error {
 	if err := e.Wait(); err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(e, report)
+	value, state, err := flow.ReadOutput(e, report)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ report=review state=ready
 
 `Only` 写出选中的键，并跳过本节点其他全部输出。`collect` 看到 `left=ready`、`right=skipped`，两条都到达后进入回调。`Values` 只返回有值项，所以报告包含 `review`。
 
-将输入改为 `pulse.SkipSeed(&in, request)` 时，`route` 和 `collect` 都不进入业务体，报告为 `skipped`，整轮仍成功。输入值为 `""` 时，它仍然是有值的输入，不会因零值自动跳过。
+将输入改为 `flow.SkipSeed(&in, request)` 时，`route` 和 `collect` 都不进入业务体，报告为 `skipped`，整轮仍成功。输入值为 `""` 时，它仍然是有值的输入，不会因零值自动跳过。
 
 ## 汇聚的两步判断
 
@@ -122,7 +122,7 @@ report=review state=ready
 对严格汇聚，需要在处理前显式检查所有输入都有值。以下回调可以替换完整示例中的 `Join` 回调：
 
 ```go
-func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+func(rc *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 	if err := batch.WaitAll(); err != nil {
 		return "", err
 	}
@@ -130,7 +130,7 @@ func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
 }
 ```
 
-示例是排他分支，始终有一条缺值；使用严格回调会让报告正常跳过。这是调用方声明的策略。普通 `NewNode` 可以用 `pulse.WaitAll(rc, pulse.Deps(pulse.Requires(a), pulse.Requires(b))...)` 实现相同检查；`a`、`b` 必须是该节点已声明的输入。
+示例是排他分支，始终有一条缺值；使用严格回调会让报告正常跳过。这是调用方声明的策略。普通 `NewNode` 可以用 `flow.WaitAll(rc, flow.Deps(flow.Requires(a), flow.Requires(b))...)` 实现相同检查；`a`、`b` 必须是该节点已声明的输入。
 
 ## 读取 Batch 与选择分支方式
 
@@ -157,8 +157,8 @@ func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
 将 `github.com/Luo-root/pulse/core/errors` 导入为 `pulseerrors`。以下片段放在返回 `error` 的装配函数内，使用已有的 `g`、`docs`（`Key[[]string]`）与 `r1`、`r2`（`Key[string]`）。
 
 ```go
-if err := pulse.FanOut(g, "worker", "处理文档分片", docs, pulse.Keys(r1, r2),
-	func(rc *pulse.RunCtx, shard int, values []string) (string, error) {
+if err := flow.FanOut(g, "worker", "处理文档分片", docs, flow.Keys(r1, r2),
+	func(rc *flow.RunCtx, shard int, values []string) (string, error) {
 		if shard > len(values) {
 			return "", pulseerrors.NoValue()
 		}

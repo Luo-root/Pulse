@@ -6,15 +6,15 @@ This page is for developers calling external services, handling transient faults
 
 ## Add aspects to an external call
 
-This assembly function can be added to an existing program. It needs `context`, `time`, and `github.com/Luo-root/pulse`. `fetch` is a host-supplied business function and must use its context for the request. `input` must have a source; `result` must not already have another producer.
+Add this assembly function to an existing program. Import `context`, `time`, and `github.com/Luo-root/pulse/core/flow` as `flow`. The host-supplied `fetch` function must use its context for the request. Give `input` a source and leave `result` available for this node to produce.
 
 ```go
-func addFetch(g *pulse.Graph, input, result pulse.Key[string],
+func addFetch(g *flow.Graph, input, result flow.Key[string],
 	fetch func(context.Context, string) (string, error)) error {
-	return g.Add(pulse.NewNode("fetch", "Call an external service",
-		pulse.Requires(input), pulse.Provides(result),
-		func(rc *pulse.RunCtx) error {
-			request, err := pulse.Get(rc, input)
+	return g.Add(flow.NewNode("fetch", "Call an external service",
+		flow.Requires(input), flow.Provides(result),
+		func(rc *flow.RunCtx) error {
+			request, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
@@ -22,10 +22,10 @@ func addFetch(g *pulse.Graph, input, result pulse.Key[string],
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, result, value)
+			return flow.Set(rc, result, value)
 		},
-		pulse.Timeout(2*time.Second),
-		pulse.Retry(3, 100*time.Millisecond)))
+		flow.Timeout(2*time.Second),
+		flow.Retry(3, 100*time.Millisecond)))
 }
 ```
 

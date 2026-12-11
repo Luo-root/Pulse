@@ -267,11 +267,11 @@ func TestAnalyzeHostBindingTypeLabels(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				child, in, out := analysisHostPassThrough(t, nested, "inside")
 				left, right := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
-				opts := pulseyaml.LoadOptions{GraphID: "host-labels", Graph: []pulse.Option{func(g *pulse.Graph) {
-					if err := g.DeclareInput(pulse.NewPort(left)); err != nil {
+				opts := pulseyaml.LoadOptions{GraphID: "host-labels", Graph: []flow.Option{func(g *pulse.Graph) {
+					if err := g.DeclareInput(flow.NewPort(left)); err != nil {
 						t.Fatal(err)
 					}
-					if err := pulse.Sub(g, "host", "", []pulse.SubBind{pulse.In(left, in), pulse.Out(out, right)}, child); err != nil {
+					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.In(left, in), flow.Out(out, right)}, child); err != nil {
 						t.Fatal(err)
 					}
 				}}, ObserverFor: func(string) flow.Observer { t.Error("analysis must not call ObserverFor"); return nil }}
@@ -335,20 +335,20 @@ seeds:
 nodes:
   - {id: yaml, uses: f, requires: [{name: right.a, type: example.A}, {name: right.b, type: example.B}]}
 `
-			opts := pulseyaml.LoadOptions{GraphID: "host-scopes", Graph: []pulse.Option{func(g *pulse.Graph) {
+			opts := pulseyaml.LoadOptions{GraphID: "host-scopes", Graph: []flow.Option{func(g *pulse.Graph) {
 				if fixed {
-					bind := pulse.Fix(in, 7)
+					bind := flow.Fix(in, 7)
 					if mode == "fixed-skip" {
-						bind = pulse.FixSkip(in)
+						bind = flow.FixSkip(in)
 					}
-					if err := pulse.Sub(g, "host", "", []pulse.SubBind{bind, pulse.Out(out, pulse.NewKey[int]("right"))}, child); err != nil {
+					if err := flow.Sub(g, "host", "", []flow.SubBind{bind, flow.Out(out, pulse.NewKey[int]("right"))}, child); err != nil {
 						t.Fatal(err)
 					}
 					return
 				}
 				for _, suffix := range []string{"a", "b"} {
-					binds := []pulse.SubBind{pulse.In(pulse.NewKey[int]("left."+suffix), in), pulse.Out(out, pulse.NewKey[int]("right."+suffix))}
-					if err := pulse.Sub(g, suffix, "", binds, child); err != nil {
+					binds := []flow.SubBind{flow.In(pulse.NewKey[int]("left."+suffix), in), flow.Out(out, pulse.NewKey[int]("right."+suffix))}
+					if err := flow.Sub(g, suffix, "", binds, child); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -392,11 +392,11 @@ func TestAnalyzeUnusedHostBindingLabels(t *testing.T) {
 			child, in, out := analysisHostPassThrough(t, false, "inside")
 			left, right := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
 			// 根身份与模板名相同也不能混用两棵校验树的标签。
-			opts := pulseyaml.LoadOptions{GraphID: "unused", Graph: []pulse.Option{func(g *pulse.Graph) {
-				if err := g.DeclareInput(pulse.NewPort(left)); err != nil {
+			opts := pulseyaml.LoadOptions{GraphID: "unused", Graph: []flow.Option{func(g *pulse.Graph) {
+				if err := g.DeclareInput(flow.NewPort(left)); err != nil {
 					t.Fatal(err)
 				}
-				if err := pulse.Sub(g, "host", "", []pulse.SubBind{pulse.In(left, in), pulse.Out(out, right)}, child); err != nil {
+				if err := flow.Sub(g, "host", "", []flow.SubBind{flow.In(left, in), flow.Out(out, right)}, child); err != nil {
 					t.Fatal(err)
 				}
 			}}}
@@ -434,17 +434,17 @@ func analysisHostPassThrough(t *testing.T, nested bool, name string) (*pulse.Gra
 	child, err := pulse.New("same-host-id", "")
 	must(err)
 	inside := pulse.NewKey[int](name)
-	must(child.DeclareInput(pulse.NewPort(inside)))
-	must(child.DeclareOutput(pulse.NewPort(inside)))
+	must(child.DeclareInput(flow.NewPort(inside)))
+	must(child.DeclareOutput(flow.NewPort(inside)))
 	if !nested {
 		return child, inside, inside
 	}
 	mid, err := pulse.New("same-host-id", "")
 	must(err)
 	in, out := pulse.NewKey[int]("mid.in"), pulse.NewKey[int]("mid.out")
-	must(mid.DeclareInput(pulse.NewPort(in)))
-	must(mid.DeclareOutput(pulse.NewPort(out)))
-	must(pulse.Sub(mid, "inner", "", []pulse.SubBind{pulse.In(in, inside), pulse.Out(inside, out)}, child))
+	must(mid.DeclareInput(flow.NewPort(in)))
+	must(mid.DeclareOutput(flow.NewPort(out)))
+	must(flow.Sub(mid, "inner", "", []flow.SubBind{flow.In(in, inside), flow.Out(inside, out)}, child))
 	return mid, in, out
 }
 

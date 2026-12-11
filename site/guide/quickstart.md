@@ -18,7 +18,7 @@ go mod init example.com/pulse-quickstart
 
 ## 1. 创建程序
 
-新建 `main.go`，写入完整代码：
+新建 `main.go`。程序将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，用它装配和运行工作流。
 
 ```go
 package main
@@ -29,50 +29,50 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
-	documents := pulse.NewKey[[]string]("documents")
-	summary := pulse.NewKey[string]("summary")
-	report := pulse.NewKey[string]("report")
+	documents := flow.NewKey[[]string]("documents")
+	summary := flow.NewKey[string]("summary")
+	report := flow.NewKey[string]("report")
 
-	g, err := pulse.New("documents", "生成文档报告")
+	g, err := flow.New("documents", "生成文档报告")
 	check(err)
-	check(g.DeclareInput(pulse.NewPort(documents)))
-	check(g.DeclareOutput(pulse.NewPort(report)))
+	check(g.DeclareInput(flow.NewPort(documents)))
+	check(g.DeclareOutput(flow.NewPort(report)))
 
-	check(g.Add(pulse.NewNode("summarize", "整理文档列表",
-		pulse.Requires(documents), pulse.Provides(summary),
-		func(rc *pulse.RunCtx) error {
-			docs, err := pulse.Get(rc, documents)
+	check(g.Add(flow.NewNode("summarize", "整理文档列表",
+		flow.Requires(documents), flow.Provides(summary),
+		func(rc *flow.RunCtx) error {
+			docs, err := flow.Get(rc, documents)
 			if err != nil {
 				return err
 			}
 			text := fmt.Sprintf("%s (%d documents)", strings.Join(docs, ", "), len(docs))
-			return pulse.Set(rc, summary, text)
+			return flow.Set(rc, summary, text)
 		})))
 
-	check(g.Add(pulse.NewNode("format", "生成最终报告",
-		pulse.Requires(summary), pulse.Provides(report),
-		func(rc *pulse.RunCtx) error {
-			text, err := pulse.Get(rc, summary)
+	check(g.Add(flow.NewNode("format", "生成最终报告",
+		flow.Requires(summary), flow.Provides(report),
+		func(rc *flow.RunCtx) error {
+			text, err := flow.Get(rc, summary)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, report, "Report: "+text)
+			return flow.Set(rc, report, "Report: "+text)
 		})))
 
-	var in pulse.Inputs
-	check(pulse.Seed(&in, documents, []string{"alpha", "beta"}))
+	var in flow.Inputs
+	check(flow.Seed(&in, documents, []string{"alpha", "beta"}))
 	e, err := g.NewExecution(context.Background(), in)
 	check(err)
 	check(e.Start())
 	check(e.Wait())
 
-	value, state, err := pulse.ReadOutput(e, report)
+	value, state, err := flow.ReadOutput(e, report)
 	check(err)
-	if state != pulse.SlotStateReady {
+	if state != flow.SlotStateReady {
 		log.Fatalf("expected a report, got %s", state)
 	}
 	fmt.Println(value)
@@ -131,13 +131,13 @@ Report: alpha, beta (2 documents)
 保留图定义，创建新的输入与执行即可。下面是可放在上述 `main` 函数末尾的片段：
 
 ```go
-var another pulse.Inputs
-check(pulse.Seed(&another, documents, []string{"gamma"}))
+var another flow.Inputs
+check(flow.Seed(&another, documents, []string{"gamma"}))
 ex, err := g.NewExecution(context.Background(), another)
 check(err)
 check(ex.Start())
 check(ex.Wait())
-nextReport, nextState, err := pulse.ReadOutput(ex, report)
+nextReport, nextState, err := flow.ReadOutput(ex, report)
 check(err)
 fmt.Println(nextReport, nextState)
 ```

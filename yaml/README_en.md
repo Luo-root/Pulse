@@ -2,11 +2,11 @@
 
 # yaml
 
-`github.com/Luo-root/pulse/yaml` assembles YAML into a reusable `pulse.Graph` and a run-input plan, `SeedPlan`. It also offers static analysis without a host registry. This page references APIs, fields and assembly contracts. For a step-by-step tutorial, see the [declarative assembly guide](https://luo-root.github.io/pulse/en/guide/assembly).
+`github.com/Luo-root/pulse/yaml` assembles YAML into a reusable `flow.Graph` and a run-input plan, `SeedPlan`. It also offers static analysis without a host registry. This page references APIs, fields and assembly contracts. For a step-by-step tutorial, see the [declarative assembly guide](https://luo-root.github.io/pulse/en/guide/assembly).
 
-YAML declares the topology. Host-registered named factories supply only a node's `pulse.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
+YAML declares the topology. Host-registered named factories supply only a node's `flow.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
 
-This package assembles graphs through `core/flow` and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The example declares keys and node functions with `pulse` and manages the registry with `flow`.
+This package assembles graphs through `core/flow` and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The example imports `core/flow` as `flow` to declare keys, register node functions, and work with the registry.
 
 ## Installation
 
@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
@@ -52,13 +51,13 @@ func main() {
 }
 
 func run() error {
-	items := pulse.NewKey[[]string]("items")
+	items := flow.NewKey[[]string]("items")
 	reg := flow.NewRegistry()
 	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
-	if err := reg.Register("demo.count", func(rc *pulse.RunCtx) error {
-		values, err := pulse.Get(rc, items)
+	if err := reg.Register("demo.count", func(rc *flow.RunCtx) error {
+		values, err := flow.Get(rc, items)
 		if err != nil {
 			return err
 		}
@@ -117,7 +116,7 @@ Each SeedPlan.Inputs call creates an independent input table, allowing execution
 | Field | Purpose | Rules |
 |---|---|---|
 | `GraphID` | Root definition identity | Required; the engine separately creates an execution identity for each run |
-| `Graph` | Root `[]flow.Option` | For options such as `flow.WithObserver` and `pulse.WithAspects`. Children inherit the effective execution environment |
+| `Graph` | Root `[]flow.Option` | For options such as `flow.WithObserver` and `flow.WithAspects`. Children inherit the effective execution environment |
 | `MaxRunning` | Shared running-node quota for the declaration tree | Prefer configuring the quota here; defaults to unlimited, and mount nodes consume no quota themselves |
 | `ObserverFor` | `func(path string) flow.Observer` | Selects separate observers at child mount sites; omit when destinations need not differ |
 
@@ -135,12 +134,12 @@ LoadOptions has no context field. A graph definition has no lifecycle. Run / New
 |---|---|
 | `flow.NewRegistry()` | Creates an independent assembly-time registry |
 | `flow.RegisterKey(reg, key)` | Registers a Key name and actual Go type; repeating the same name and type is allowed, a different type is rejected |
-| `reg.Register(name, run)` | Registers a named pulse.RunFunc, shaped as func(*pulse.RunCtx) error; duplicate names are rejected |
+| `reg.Register(name, run)` | Registers a named flow.RunFunc, shaped as func(*flow.RunCtx) error; duplicate names are rejected |
 | `reg.TypeTagOf(name)` | Returns (string, bool), supplying the type tag to use in the document |
 | `reg.ResolveKey(name, typeTag)` | Reconciles a name and nonempty type tag; unregistered keys or mismatched types are rejected |
 | `flow.MustRegisterKey` / `reg.MustRegister` | Panic versions of registration, for known-valid static initialization |
 
-A "factory" here is a named Run body, not a constructor returning Node. Load finds it and builds a node from the YAML requires / provides declarations. The body uses declared keys through pulse.Get / pulse.Set; missing declarations and type mismatches remain subject to core validation.
+A "factory" here is a named Run body, not a constructor returning Node. Load finds it and builds a node from the YAML requires / provides declarations. The body uses declared keys through flow.Get / flow.Set; missing declarations and type mismatches remain subject to core validation.
 
 ### Type tags
 

@@ -6,13 +6,13 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 
 | Import path | Responsibility | Dependencies | Reference |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | Define, assemble, run, and read results from ordinary workflows | Standard library plus `core/flow` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | Basic graph, node, and key constructors and convenience node-slot reads and writes | Standard library plus `core/flow` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
 | `github.com/Luo-root/pulse/core/flow` | Graph definition, execution, nodes and ports, subgraphs, aspects, streams, checkpoint bridge, and state views | Standard library and `core/errors` in the same module | [core/flow package reference](/en/packages/core/flow/) |
 | `github.com/Luo-root/pulse/core/errors` | Public sentinels, structured errors, and cause checks | Standard library | [core/errors package reference](/en/packages/core/errors/) · [Errors and troubleshooting](/en/reference/errors) |
 | `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `core/flow`, standard library | [observe package reference](/en/packages/observe/) |
 | `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `core/flow`, `core/errors`, `gopkg.in/yaml.v3`, standard library | [yaml package reference](/en/packages/yaml/) |
 
-The root package covers ordinary workflows. Import `core/flow` for streams, checkpoints, the Registry, event registration, or explicit references to view types. `observe` and `yaml` import `core/flow` directly and can be used independently.
+Use `core/flow` for dependency declarations, ports, inputs, execution, and output reads in a complete workflow. The root package keeps only basic constructors and convenience node-slot reads and writes. Types from both packages interoperate. `observe` and `yaml` import `core/flow` directly and can be used independently.
 
 ## Find the right reference
 

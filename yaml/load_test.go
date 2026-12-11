@@ -156,7 +156,7 @@ nodes:
 		t.Fatal(err)
 	}
 	_ = plan
-	if err := g.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := g.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -229,7 +229,7 @@ nodes:
 		t.Fatal(err)
 	}
 	_ = plan
-	if err := g.Run(context.Background(), pulse.Inputs{}); err != nil {
+	if err := g.Run(context.Background(), flow.Inputs{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -271,7 +271,7 @@ nodes:
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = g.Run(context.Background(), pulse.Inputs{})
+	err = g.Run(context.Background(), flow.Inputs{})
 	if err == nil {
 		t.Fatal("want timeout error")
 	}

@@ -147,16 +147,15 @@ func (g *Graph) scanRequiredInputsLocked(yield func(keyRef, string) bool) {
 // 用 `NewPort` 从已有的 `Key[T]` 造：名字与类型都从那条 Key 拿，**只写一遍**。写字符串
 // 名字的那种形状（`DeclareInput("topic")`）要到装图期才能对出类型，写歪了只能等到那时。
 //
-// 端口是**静态**的：它只参与拓扑与静态校验，不携带任何一次运行的值——本次执行给什么值
-// 走那一层的输入（今天还是 `Seed`，新模型里是 `Execution` 的输入）。
+// 端口描述静态接线。宿主通过 [Seed] 将本次执行的入口值写入 [Inputs]。
 type Port struct {
 	ref keyRef
 }
 
-// NewPort 从一条 `Key[T]` 造端口声明。
+// NewPort 从一条 `Key[T]` 造端口声明。以下示例将本包导入为 flow。
 //
-//	g.DeclareInput(pulse.NewPort(topic), pulse.NewPort(user))
-//	g.DeclareOutput(pulse.NewPort(summary))
+//	g.DeclareInput(flow.NewPort(topic), flow.NewPort(user))
+//	g.DeclareOutput(flow.NewPort(summary))
 func NewPort[T any](k Key[T]) Port { return Port{ref: k.asRef()} }
 
 // PortRef 是 `NewPort` 的**动态版**：从已解析的 key 记号造端口声明。
@@ -476,7 +475,3 @@ func (r *Registry) KeyRefs(pairs []NameType) ([]KeyRef, error) {
 	}
 	return out, nil
 }
-
-// SeedByName / SkipSeedByName 住在 inputs.go：它们往**一次运行**的输入里写，
-// 不再碰图（旧版本是 `pulse.Seed(g, k, v)`，第一个参数是 `*Graph`——那正是
-// 「定义被这一次运行写脏」与「一张图只能跑一次」的根）。
