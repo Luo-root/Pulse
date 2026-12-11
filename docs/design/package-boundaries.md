@@ -6,13 +6,13 @@
 
 让调用方继续从 `pulse` 创建、组装和运行工作流，让每项运行约束由掌握状态的一层维护，让同一种失败从不同入口返回时可用同一判据识别。提案范围为包结构、错误职责和迁移门槛。调度、重试、检查点和流协议的行为变更由对应缺陷单独跟踪。
 
-根包提供公开入口。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
+根包提供普通工作流的公开入口。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
 
 ## 2. 包的所有权
 
 | 包 | 所有权与公开入口 |
 | --- | --- |
-| `pulse` | 提供工作流、键、节点等公开入口。以类型别名、常量和函数转发暴露引擎 API，并保留公开错误的兼容入口。 |
+| `pulse` | 通过类型别名、常量和函数转发提供普通工作流的定义、装配、运行和结果读取入口。 |
 | `core/flow` | 持有 `Graph`、`Execution`、节点与运行上下文、键与端口、子图、流、检查点桥、事件与状态视图。 |
 | `core/errors` | 九个哨兵，`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure`，以及 `NoValue`、`OnlySkipCauses`、`OnlyCancellationCauses` 和 `AllBranches`。依赖限于标准库。 |
 | `observe` | 消费执行事件，生成记录，管理 Sink、输出和呈现。观测入口继续由 `observe` 提供。 |
@@ -20,10 +20,10 @@
 | `pulse-durable` | 负责 Store、Codec、持久身份和恢复协调，通过 Core 检查点桥接入。 |
 
 ```text
-pulse-durable → pulse
-observe       → pulse
-yaml          → pulse, core/errors
-pulse         → core/flow, core/errors
+pulse-durable → core/flow, core/errors
+observe       → core/flow
+yaml          → core/flow, core/errors
+pulse         → core/flow
 core/flow     → core/errors
 ```
 
@@ -36,7 +36,7 @@ core/flow     → core/errors
 - `core/...` 是 Go 可外部导入的包。新增导出符号前记录其调用方、职责和兼容承诺，方法集和接口一并纳入审查。运行时可变状态和锁由所属包封装。门面用函数转发构造入口，保持零值、参数推断及操作副作用。
 - Go 方法无法声明额外类型参数。独立的泛型函数承担按操作推断类型的职责。`flow.KeyRef` 是内部键引用的公开别名，供 `NewNode`、`Requires`、`Provides` 和 Registry 等入口传递。`ExecOption` 使用私有配置类型。外部模块应验证这些调用组合及零值边界。
 - 类型别名保留源码的赋值和方法集。`core/flow` 保留 `package pulse`，常见短标签可继续使用。定义包改变会影响 `reflect.Type.PkgPath()` 以及某些类型的 `String()`，包括含 Pulse 类型实参的泛型标签。Registry 继续精确校验登记类型，升级和回退时用各自应用的登记表验证配置。 [迁移说明](../../site/reference/migration.md)
-- 根包哨兵变量初始化为 `core/errors` 的常量。引擎和 YAML 适配器使用常量比较，给根变量赋值只会改变该变量。公开错误类型保留根包别名，`pulse.NoValue` 转发到 `core/errors.NoValue`。变量重绑定及反射身份的差异按 minor 处理。参见[错误契约迁移](../../site/reference/migration.md)。
+- 归属包维护公开契约。根包新增包级入口时，用普通工作流的完整使用路径说明其用途。流与检查点、Registry、观测协议和具名视图留在 `core/flow`，错误哨兵、结构化错误和判据留在 `core/errors`。从根包移走已公开的名称按 minor 处理，迁移规则见[迁移说明](../../site/reference/migration.md)。
 - Durable 的 Codec、持久记录指纹和双向恢复随 Durable 重构验收。相关阶段和试验见 [#593](https://github.com/Luo-root/pulse/issues/593)。
 
 ## 4. 错误的职责

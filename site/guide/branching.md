@@ -154,13 +154,13 @@ func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
 
 `FanOut` 的调用参数依次是 `g, id, description, in, outs, fn, aspects...`。它在装配期按输出数量创建 `id-1` 至 `id-N` 节点，分片号从 1 开始。所有实例共用传入的 `description`，空串合法，仍由各自的 ID 区分。普通值输入由每个实例完整读取，函数自己按分片号选择工作。它不会自动把切片拆成几份。
 
-以下片段放在返回 `error` 的装配函数内，已有 `g`、`docs`（`Key[[]string]`）与 `r1`、`r2`（`Key[string]`）：
+将 `github.com/Luo-root/pulse/core/errors` 导入为 `pulseerrors`。以下片段放在返回 `error` 的装配函数内，使用已有的 `g`、`docs`（`Key[[]string]`）与 `r1`、`r2`（`Key[string]`）。
 
 ```go
 if err := pulse.FanOut(g, "worker", "处理文档分片", docs, pulse.Keys(r1, r2),
 	func(rc *pulse.RunCtx, shard int, values []string) (string, error) {
 		if shard > len(values) {
-			return "", pulse.NoValue()
+			return "", pulseerrors.NoValue()
 		}
 		return strings.ToUpper(values[shard-1]), nil
 	}); err != nil {

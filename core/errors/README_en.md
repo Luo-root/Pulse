@@ -63,6 +63,6 @@ If the checkpoint integration can validate and read nested pass-through referenc
 
 Managed streams use `err == io.EOF` to detect normal receive completion. When a producer fails with `io.EOF`, `errors.Is(err, io.EOF)` can identify the cause. When a `ConsumeStream` callback returns `ErrStreamStopped` directly, `ConsumeStream` stops the reading group after successfully acknowledging the current message. [Streams guide](../../site/en/guide/streams.md)
 
-## Root package compatibility
+## Migrate from the root package
 
-The root `pulse` package retains its error type aliases, sentinel variables, and `NoValue` forwarding function. The engine uses the sentinel constants defined here, and assigning to a root variable changes that variable alone. Consult the migration guide when upgrading code that relies on reflection, YAML type tags, or direct error serialization. [Migration guide](../../site/en/reference/migration.md#migrate-to-the-shared-error-package) · [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse/core/errors)
+Update former references to root `pulse` error types, sentinels, and `NoValue` to use this package. The migration guide details changes to sentinel constants, reflected types, YAML tags, and direct error serialization. [Migration guide](../../site/en/reference/migration.md#migrate-to-the-shared-error-package) · [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse/core/errors)

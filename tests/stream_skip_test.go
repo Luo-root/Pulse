@@ -11,6 +11,8 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func skipStreamMust(t *testing.T, err error) {
@@ -31,12 +33,12 @@ func skipStreamGraph(t *testing.T, id string, opts ...p.Option) *p.Graph {
 // 该节点自己 Requires B 的 done；B 的 done 桥回又等消费节点看到 Tee 关闭。
 func skipStreamFlow(t *testing.T, opts ...p.Option) (*p.Graph, p.Key[<-chan int], *atomic.Int32) {
 	t.Helper()
-	flow := skipStreamGraph(t, "flow", opts...)
+	g := skipStreamGraph(t, "flow", opts...)
 	src, a, b := p.NewKey[<-chan int]("src"), p.NewKey[<-chan int]("a"), p.NewKey[<-chan int]("b")
 	in, trigger, done := p.NewKey[<-chan int]("in"), p.NewKey[bool]("trigger"), p.NewKey[bool]("done")
 	count := &atomic.Int32{}
 	A, B := skipStreamGraph(t, "A"), skipStreamGraph(t, "B")
-	skipStreamMust(t, flow.DeclareInput(p.NewPort(src)))
+	skipStreamMust(t, g.DeclareInput(p.NewPort(src)))
 	skipStreamMust(t, A.DeclareInput(p.NewPort(in), p.NewPort(trigger)))
 	skipStreamMust(t, B.DeclareInput(p.NewPort(in), p.NewPort(done)))
 	skipStreamMust(t, B.DeclareOutput(p.NewPort(done)))
@@ -57,12 +59,12 @@ func skipStreamFlow(t *testing.T, opts ...p.Option) (*p.Graph, p.Key[<-chan int]
 			}
 		}
 	})))
-	skipStreamMust(t, p.Consume(B, "consume", "", in, func(*p.RunCtx, int) error { count.Add(1); return nil }))
+	skipStreamMust(t, flow.Consume(B, "consume", "", in, func(*p.RunCtx, int) error { count.Add(1); return nil }))
 	// 固定普通出口仍等 B 的整体完成才桥回；不额外声明第二个流读取者。
-	skipStreamMust(t, p.Tee(flow, "tee", "", src, p.Keys(a, b)))
-	skipStreamMust(t, p.Sub(flow, "B", "", []p.SubBind{p.In(b, in), p.Fix(done, true), p.Out(done, done)}, B))
-	skipStreamMust(t, p.Sub(flow, "A", "", []p.SubBind{p.In(a, in), p.In(done, trigger)}, A))
-	return flow, src, count
+	skipStreamMust(t, flow.Tee(g, "tee", "", src, p.Keys(a, b)))
+	skipStreamMust(t, p.Sub(g, "B", "", []p.SubBind{p.In(b, in), p.Fix(done, true), p.Out(done, done)}, B))
+	skipStreamMust(t, p.Sub(g, "A", "", []p.SubBind{p.In(a, in), p.In(done, trigger)}, A))
+	return g, src, count
 }
 
 func skipStreamExecution(t *testing.T, g *p.Graph, in p.Inputs, opts ...p.ExecOption) *p.Execution {
@@ -93,13 +95,13 @@ func skipStreamAssertFlow(t *testing.T, e *p.Execution, count *atomic.Int32) {
 		t.Fatalf("skipped flow executed business callbacks: %d", count.Load())
 	}
 	for _, n := range e.Snapshot().Nodes {
-		if n.ID == "tee" && n.Status != p.NodeStatusSkipped {
+		if n.ID == "tee" && n.Status != flow.NodeStatusSkipped {
 			t.Fatalf("Tee status = %s, want skipped", n.Status)
 		}
 	}
 }
 
-func skipStreamAssertTopology(t *testing.T, top *p.Topology) {
+func skipStreamAssertTopology(t *testing.T, top *flow.Topology) {
 	t.Helper()
 	if len(top.Problems) != 0 {
 		t.Fatalf("skipped mounted view at %q was rejected: %v", top.Graph.Path, top.Problems)
@@ -297,7 +299,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 		for _, where := range []string{"none", "node", "graph", "inherited", "execution", "cut-inherited", "cut-node", "cut-local"} {
 			for _, reader := range []string{"none", "buffer-fits", "node", "outlet", "host"} {
 				t.Run(seed+"/"+where+"/"+reader, func(t *testing.T) {
-					trigger, key := p.NewKey[bool]("trigger"), p.NewKey[p.Stream[int]]("stream")
+					trigger, key := p.NewKey[bool]("trigger"), p.NewKey[flow.Stream[int]]("stream")
 					var opened, sent, bodies, sum atomic.Int32
 					messages := 2
 					if reader == "buffer-fits" {
@@ -305,7 +307,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 					}
 					publish := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 						if rc.NodeID() == "writer" {
-							writer, err := p.OpenStream(rc, key, p.WithBuffer(1))
+							writer, err := flow.OpenStream(rc, key, flow.WithBuffer(1))
 							if err != nil {
 								return err
 							}
@@ -337,7 +339,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 					}
 					skipStreamMust(t, child.Add(p.NewNode("writer", "", p.Requires(trigger), p.Provides(key), func(*p.RunCtx) error { bodies.Add(1); return nil }, aspects...)))
 					if reader == "node" {
-						skipStreamMust(t, p.ConsumeStream(child, "reader", "", key, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
+						skipStreamMust(t, flow.ConsumeStream(child, "reader", "", key, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
 					}
 					binds := []p.SubBind{p.FixSkip(trigger)}
 					var in p.Inputs
@@ -375,9 +377,9 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 					e, err := root.NewExecution(ctx, in, options...)
 					skipStreamMust(t, err)
 					defer e.Cancel()
-					var subscription *p.StreamSubscription[int]
+					var subscription *flow.StreamSubscription[int]
 					if reader == "host" {
-						subscription, err = p.SubscribeStream(e, key)
+						subscription, err = flow.SubscribeStream(e, key)
 						skipStreamMust(t, err)
 					}
 					start := e.Start()
@@ -385,7 +387,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 						if start == nil || !strings.Contains(start.Error(), "nothing consumes it") {
 							t.Fatalf("Start=%v; possible live output must have a reader", start)
 						}
-						if opened.Load() != 0 || sent.Load() != 0 || bodies.Load() != 0 || !errors.Is(e.Wait(), p.ErrGraphNotStarted) {
+						if opened.Load() != 0 || sent.Load() != 0 || bodies.Load() != 0 || !errors.Is(e.Wait(), coreerrors.ErrGraphNotStarted) {
 							t.Fatal("rejected Start executed user I/O or started the execution")
 						}
 						return
@@ -405,7 +407,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 							if _, err := subscription.Receive(ctx); !errors.Is(err, io.EOF) {
 								t.Fatalf("host terminal=%v; want EOF", err)
 							}
-						} else if _, err := subscription.Receive(ctx); !errors.Is(err, p.ErrSkipped) {
+						} else if _, err := subscription.Receive(ctx); !errors.Is(err, coreerrors.ErrSkipped) {
 							t.Fatalf("absent host endpoint=%v; want skipped", err)
 						}
 					}
@@ -430,12 +432,12 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 }
 
 func TestStreamSkipReaderWithoutAspectsKeepsExplicitExecAspects(t *testing.T) {
-	trigger, key := p.NewKey[bool]("trigger"), p.NewKey[p.Stream[int]]("stream")
+	trigger, key := p.NewKey[bool]("trigger"), p.NewKey[flow.Stream[int]]("stream")
 	g := skipStreamGraph(t, "root", p.WithoutAspects())
 	var called atomic.Int32
 	publish := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 		called.Add(1)
-		if _, err := p.OpenStream(rc, key); err != nil {
+		if _, err := flow.OpenStream(rc, key); err != nil {
 			return err
 		}
 		return next(rc)
@@ -466,9 +468,9 @@ func TestStreamSkipReaderNativeOutputFacts(t *testing.T) {
 				child, root := skipStreamGraph(t, "child"), skipStreamGraph(t, "root")
 				skipStreamMust(t, child.DeclareInput(p.NewPort(input)))
 				var called, sum atomic.Int32
-				var options []p.StreamOption
+				var options []flow.StreamOption
 				if aspect {
-					options = []p.StreamOption{p.WithStreamAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+					options = []flow.StreamOption{flow.WithStreamAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 						called.Add(1)
 						ch := make(chan int, 1)
 						defer close(ch)
@@ -485,9 +487,9 @@ func TestStreamSkipReaderNativeOutputFacts(t *testing.T) {
 						return next(rc)
 					})}
 				}
-				skipStreamMust(t, p.Tee(child, "writer", "", input, p.Keys(output), options...))
+				skipStreamMust(t, flow.Tee(child, "writer", "", input, p.Keys(output), options...))
 				if reader == "node" {
-					skipStreamMust(t, p.Consume(child, "reader", "", output, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
+					skipStreamMust(t, flow.Consume(child, "reader", "", output, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
 				}
 				binds := []p.SubBind{p.FixSkip(input)}
 				if reader == "outlet" {

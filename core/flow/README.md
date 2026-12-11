@@ -2,9 +2,9 @@
 
 # core/flow
 
-`github.com/Luo-root/pulse/core/flow` 实现 Pulse 的图定义、装配和执行。本包声明为 `package pulse`。以下示例将它导入为 `flow`，以便与根包 `github.com/Luo-root/pulse` 同时使用。根包通过类型别名和函数转发调用同一套实现。
+`github.com/Luo-root/pulse/core/flow` 实现 Pulse 的图定义、装配和执行，并提供流、检查点桥、Registry、事件与状态视图的公开入口。本包声明为 `package pulse`。以下示例将它导入为 `flow`，以便与根包 `github.com/Luo-root/pulse` 同时使用。根包的普通工作流入口复用本包的类型和函数，两个导入路径可以在同一张图上使用。
 
-`core/flow` 依赖 Go 标准库与同模块的 `core/errors`。根包依赖 `core/flow` 和 `core/errors`，`observe` 和 `yaml` 通过根包接入引擎。错误匹配和原因判据在错误包中维护。 [core/errors 包参考](../errors/README.md)
+`core/flow` 依赖 Go 标准库与同模块的 `core/errors`。根包、`observe` 和 `yaml` 直接依赖 `core/flow`。错误匹配和原因判据在错误包中维护。 [core/errors 包参考](../errors/README.md)
 
 ## 运行一次工作流
 

@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 正常跳过覆盖两段：NoValue 在 Run 内收尾，全输入 skipped 在等待后收尾。
@@ -20,7 +22,7 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g := mustGraph(t, "normal-terminal", pulse.WithObserver(obs))
+			g := mustGraph(t, "normal-terminal", flow.WithObserver(obs))
 			out := pulse.NewKey[int]("out")
 			var inputs pulse.Inputs
 			requires := pulse.Requires[int]()
@@ -34,7 +36,7 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 			if err := g.Add(pulse.NewNode("source", "正常终态", requires, pulse.Provides(out), func(rc *pulse.RunCtx) error {
 				sourceCalls++
 				if mode == "no-value" {
-					return pulse.NoValue(out.Name())
+					return coreerrors.NoValue(out.Name())
 				}
 				return pulse.Set(rc, out, 42)
 			})); err != nil {
@@ -88,7 +90,7 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 				if rec.Event == EventNodeFinished {
 					t.Errorf("已观测分段的节点不该补终态记录: %+v", rec)
 				}
-				if rec.Status == string(pulse.NodeSkipped) {
+				if rec.Status == string(flow.NodeSkipped) {
 					switch rec.Event {
 					case EventNodeWaitFinished:
 						skippedWait++
@@ -107,7 +109,7 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 				t.Fatalf("skipped wait/run=%d/%d, want %d/%d", skippedWait, skippedRun, wantSkippedWait, wantSkippedRun)
 			}
 			last := recs[len(recs)-1]
-			if last.Event != EventGraphFinished || last.Status != string(pulse.NodeCompleted) {
+			if last.Event != EventGraphFinished || last.Status != string(flow.NodeCompleted) {
 				t.Fatalf("整轮必须正常完成: %+v", last)
 			}
 		})
@@ -123,15 +125,15 @@ func TestRecordObserverSkippedReasonClearsDiagnostic(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			site := pulse.Site{Graph: "reason", Execution: "reason#1"}
+			site := flow.Site{Graph: "reason", Execution: "reason#1"}
 			obs.OnNodeWaiting(site, "n")
 			if ran {
 				obs.OnNodeRunning(site, "n")
 			}
-			obs.OnNodeFinished(site, "n", pulse.NodeSkipped, errors.New("missing input diagnostic"))
+			obs.OnNodeFinished(site, "n", flow.NodeSkipped, errors.New("missing input diagnostic"))
 			recs := sink.Snapshot()
 			last := recs[len(recs)-1]
-			if last.Status != string(pulse.NodeSkipped) || last.Err != nil {
+			if last.Status != string(flow.NodeSkipped) || last.Err != nil {
 				t.Fatalf("正常 skipped 不得带失败字段: %+v", last)
 			}
 		})
@@ -147,7 +149,7 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			g := mustGraph(t, "reliable-terminal", pulse.WithObserver(obs))
+			g := mustGraph(t, "reliable-terminal", flow.WithObserver(obs))
 			out := pulse.NewKey[int]("out")
 			if err := g.Add(pulse.NewNode("n", "可靠失败不是跳过", nil, pulse.Provides(out), func(rc *pulse.RunCtx) error {
 				return pulse.Set(rc, out, 7)
@@ -155,15 +157,15 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			hooks := recordTerminalCheckpointHooks()
-			cause := fmt.Errorf("uncertain storage: %w", pulse.ErrSkipped)
+			cause := fmt.Errorf("uncertain storage: %w", coreerrors.ErrSkipped)
 			if stage == "open" {
-				hooks.OpenAttempt = func(context.Context, pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
-					return pulse.CheckpointAttempt{}, cause
+				hooks.OpenAttempt = func(context.Context, flow.CheckpointAttemptRequest) (flow.CheckpointAttempt, error) {
+					return flow.CheckpointAttempt{}, cause
 				}
 			} else {
-				hooks.Commit = func(context.Context, pulse.CheckpointCommit) error { return cause }
+				hooks.Commit = func(context.Context, flow.CheckpointCommit) error { return cause }
 			}
-			e, err := g.NewExecution(context.Background(), pulse.Inputs{}, pulse.WithExecCheckpoint("root", hooks))
+			e, err := g.NewExecution(context.Background(), pulse.Inputs{}, flow.WithExecCheckpoint("root", hooks))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -171,11 +173,11 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = e.Wait()
-			var failure *pulse.CheckpointError
-			if !errors.As(err, &failure) || !errors.Is(err, pulse.ErrSkipped) {
+			var failure *coreerrors.CheckpointError
+			if !errors.As(err, &failure) || !errors.Is(err, coreerrors.ErrSkipped) {
 				t.Fatalf("丢失可靠失败原因: %v", err)
 			}
-			if snap := e.Snapshot(); snap.Graph.Status != pulse.GraphStatusFailed {
+			if snap := e.Snapshot(); snap.Graph.Status != flow.GraphStatusFailed {
 				t.Fatalf("可靠失败必须保留 failed 终态: %+v", snap)
 			}
 			recs := sink.Snapshot()
@@ -188,11 +190,11 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 				t.Fatalf("node records=%v, want %d", eventsOf(nodeRecs), wantRecords)
 			}
 			terminal := nodeRecs[len(nodeRecs)-1]
-			if terminal.Event != wantEvent || terminal.Status != string(pulse.NodeFailed) || !errors.As(terminal.Err, &failure) || !errors.Is(terminal.Err, cause) {
+			if terminal.Event != wantEvent || terminal.Status != string(flow.NodeFailed) || !errors.As(terminal.Err, &failure) || !errors.Is(terminal.Err, cause) {
 				t.Fatalf("可靠失败记录被丢弃或降成 skipped: %+v", terminal)
 			}
 			last := recs[len(recs)-1]
-			if last.Event != EventGraphFinished || last.Status != string(pulse.NodeFailed) || !errors.Is(last.Err, cause) {
+			if last.Event != EventGraphFinished || last.Status != string(flow.NodeFailed) || !errors.Is(last.Err, cause) {
 				t.Fatalf("整轮失败记录丢失: %+v", last)
 			}
 		})
@@ -202,7 +204,7 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 // guard 在 next 之前拒绝，合法父子端口绑定保证失败来自 guard 而不是装配。
 func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 	for _, mounted := range []bool{false, true} {
-		for _, reason := range []pulse.NodeFinishReason{pulse.NodeFailed, pulse.NodeCanceled} {
+		for _, reason := range []flow.NodeFinishReason{flow.NodeFailed, flow.NodeCanceled} {
 			t.Run(fmt.Sprintf("mounted=%t/%s", mounted, reason), func(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				defer cancel()
@@ -211,20 +213,20 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				var site pulse.Site
+				var site flow.Site
 				var finished, bodyCalls int
-				host := pulse.ObserverFunc{
-					Waiting: func(_ pulse.Site, id string) {
+				host := flow.ObserverFunc{
+					Waiting: func(_ flow.Site, id string) {
 						if id == "guarded" {
 							t.Error("guard 不应发 Waiting")
 						}
 					},
-					Running: func(_ pulse.Site, id string) {
+					Running: func(_ flow.Site, id string) {
 						if id == "guarded" {
 							t.Error("guard 不应发 Running")
 						}
 					},
-					Finished: func(got pulse.Site, id string, why pulse.NodeFinishReason, _ error) {
+					Finished: func(got flow.Site, id string, why flow.NodeFinishReason, _ error) {
 						if id == "guarded" {
 							site, finished = got, finished+1
 							if why != reason {
@@ -233,16 +235,16 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 						}
 					},
 				}
-				g := mustGraph(t, "guard-root", pulse.WithObserver(pulse.MultiObserver{obs, host}))
+				g := mustGraph(t, "guard-root", flow.WithObserver(flow.MultiObserver{obs, host}))
 				in, out := pulse.NewKey[int]("in"), pulse.NewKey[int]("out")
 				var inputs pulse.Inputs
 				feedIn(t, g, &inputs, in, 3)
 				cause := errors.New("guard denied")
-				if reason == pulse.NodeCanceled {
+				if reason == flow.NodeCanceled {
 					cause = context.Canceled
 				}
 				guard := func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
-					if reason == pulse.NodeCanceled {
+					if reason == flow.NodeCanceled {
 						cancel()
 					}
 					return cause
@@ -298,12 +300,12 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				if rec.Event != "pulse.node_finished" || rec.Status != string(reason) || rec.Duration != 0 || !errors.Is(rec.Err, cause) {
 					t.Fatalf("未测量终态记录错误: %+v", rec)
 				}
-				for key, want := range map[string]string{pulse.AttrGraph: target.ID(), pulse.AttrNode: "guarded", pulse.AttrExecution: site.Execution} {
+				for key, want := range map[string]string{flow.AttrGraph: target.ID(), flow.AttrNode: "guarded", flow.AttrExecution: site.Execution} {
 					if got, ok := Get[string](rec.Attrs, key); !ok || got != want || want == "" {
 						t.Errorf("归因 %s=(%q,%t), want %q", key, got, ok, want)
 					}
 				}
-				path, hasPath := Get[string](rec.Attrs, pulse.AttrPath)
+				path, hasPath := Get[string](rec.Attrs, flow.AttrPath)
 				if path != site.Path || hasPath != mounted || (mounted && path != "mount") || (!mounted && site.Execution != e.ID()) {
 					t.Errorf("挂载位置/执行身份错误: path=(%q,%t) site=%v root=%s", path, hasPath, site, e.ID())
 				}
@@ -318,7 +320,7 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 // 成功/跳过短路与恢复都只发 Finished；不编造计时或凭回调猜恢复来源。
 func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 	for _, restored := range []bool{false, true} {
-		for _, reason := range []pulse.NodeFinishReason{pulse.NodeCompleted, pulse.NodeSkipped} {
+		for _, reason := range []flow.NodeFinishReason{flow.NodeCompleted, flow.NodeSkipped} {
 			t.Run(fmt.Sprintf("restored=%t/%s", restored, reason), func(t *testing.T) {
 				sink := &MemorySink{}
 				obs, err := NewRecordObserver(testObsCfg(sink))
@@ -326,22 +328,22 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 					t.Fatal(err)
 				}
 				var bodies, aspects, hooksCalled, finished int
-				host := pulse.ObserverFunc{
-					Waiting: func(pulse.Site, string) { t.Error("Finished-only 节点不得发 Waiting") },
-					Running: func(pulse.Site, string) { t.Error("Finished-only 节点不得发 Running") },
-					Finished: func(_ pulse.Site, _ string, why pulse.NodeFinishReason, _ error) {
+				host := flow.ObserverFunc{
+					Waiting: func(flow.Site, string) { t.Error("Finished-only 节点不得发 Waiting") },
+					Running: func(flow.Site, string) { t.Error("Finished-only 节点不得发 Running") },
+					Finished: func(_ flow.Site, _ string, why flow.NodeFinishReason, _ error) {
 						finished++
 						if why != reason {
 							t.Errorf("reason=%s, want %s", why, reason)
 						}
 					},
 				}
-				g := mustGraph(t, "finished-only", pulse.WithObserver(pulse.MultiObserver{obs, host}))
+				g := mustGraph(t, "finished-only", flow.WithObserver(flow.MultiObserver{obs, host}))
 				out := pulse.NewKey[int]("out")
 				short := func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
 					aspects++
-					if reason == pulse.NodeSkipped {
-						return pulse.NoValue()
+					if reason == flow.NodeSkipped {
+						return coreerrors.NoValue()
 					}
 					return nil
 				}
@@ -350,26 +352,26 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 				}
 				hooks := recordTerminalCheckpointHooks()
 				open := hooks.OpenAttempt
-				hooks.OpenAttempt = func(ctx context.Context, req pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
+				hooks.OpenAttempt = func(ctx context.Context, req flow.CheckpointAttemptRequest) (flow.CheckpointAttempt, error) {
 					hooksCalled++
 					return open(ctx, req)
 				}
-				hooks.Commit = func(context.Context, pulse.CheckpointCommit) error { hooksCalled++; return nil }
+				hooks.Commit = func(context.Context, flow.CheckpointCommit) error { hooksCalled++; return nil }
 				hooks.FailAttempt = func(context.Context, string) error { t.Error("正常终态不得 FailAttempt"); return nil }
-				hooks.OpenChild = func(context.Context, pulse.CheckpointChild) ([]pulse.NodeCheckpoint, error) {
+				hooks.OpenChild = func(context.Context, flow.CheckpointChild) ([]flow.NodeCheckpoint, error) {
 					t.Error("没有子图")
 					return nil, nil
 				}
-				e, err := g.NewExecution(context.Background(), pulse.Inputs{}, pulse.WithExecCheckpoint("root", hooks))
+				e, err := g.NewExecution(context.Background(), pulse.Inputs{}, flow.WithExecCheckpoint("root", hooks))
 				if err != nil {
 					t.Fatal(err)
 				}
 				if restored {
-					output := pulse.CheckpointOutput{Key: pulse.CheckpointKey{Name: out.Name(), Type: reflect.TypeFor[int]()}, State: pulse.SlotStateSkipped}
-					if reason == pulse.NodeCompleted {
+					output := flow.CheckpointOutput{Key: flow.CheckpointKey{Name: out.Name(), Type: reflect.TypeFor[int]()}, State: pulse.SlotStateSkipped}
+					if reason == flow.NodeCompleted {
 						output.State, output.Value = pulse.SlotStateReady, 42
 					}
-					if err := e.RestoreNodes([]pulse.NodeCheckpoint{{NodeID: "n", Reason: reason, Outputs: []pulse.CheckpointOutput{output}}}); err != nil {
+					if err := e.RestoreNodes([]flow.NodeCheckpoint{{NodeID: "n", Reason: reason, Outputs: []flow.CheckpointOutput{output}}}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -387,7 +389,7 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 					t.Fatalf("body/aspect/hooks/Finished=%d/%d/%d/%d, want 0/%d/%d/1", bodies, aspects, hooksCalled, finished, wantAspects, wantHooks)
 				}
 				recs := sink.Snapshot()
-				if len(recs) != 2 || recs[0].Event != EventGraphStarted || recs[1].Event != EventGraphFinished || recs[1].Status != string(pulse.NodeCompleted) || recs[1].Err != nil {
+				if len(recs) != 2 || recs[0].Event != EventGraphStarted || recs[1].Event != EventGraphFinished || recs[1].Status != string(flow.NodeCompleted) || recs[1].Err != nil {
 					t.Fatalf("成功/跳过 Finished-only 不得编造节点记录: %v", eventsOf(recs))
 				}
 			})
@@ -398,20 +400,20 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 func recordTerminalNodeRecords(recs []Record, id string) []Record {
 	var out []Record
 	for _, rec := range recs {
-		if node, ok := Get[string](rec.Attrs, pulse.AttrNode); ok && node == id {
+		if node, ok := Get[string](rec.Attrs, flow.AttrNode); ok && node == id {
 			out = append(out, rec)
 		}
 	}
 	return out
 }
 
-func recordTerminalCheckpointHooks() pulse.CheckpointHooks {
-	return pulse.CheckpointHooks{
-		OpenAttempt: func(_ context.Context, req pulse.CheckpointAttemptRequest) (pulse.CheckpointAttempt, error) {
-			return pulse.CheckpointAttempt{Scope: req.Parent + "/" + req.NodeID, Index: 1}, nil
+func recordTerminalCheckpointHooks() flow.CheckpointHooks {
+	return flow.CheckpointHooks{
+		OpenAttempt: func(_ context.Context, req flow.CheckpointAttemptRequest) (flow.CheckpointAttempt, error) {
+			return flow.CheckpointAttempt{Scope: req.Parent + "/" + req.NodeID, Index: 1}, nil
 		},
 		FailAttempt: func(context.Context, string) error { return nil },
-		OpenChild:   func(context.Context, pulse.CheckpointChild) ([]pulse.NodeCheckpoint, error) { return nil, nil },
-		Commit:      func(context.Context, pulse.CheckpointCommit) error { return nil },
+		OpenChild:   func(context.Context, flow.CheckpointChild) ([]flow.NodeCheckpoint, error) { return nil, nil },
+		Commit:      func(context.Context, flow.CheckpointCommit) error { return nil },
 	}
 }

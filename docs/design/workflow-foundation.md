@@ -55,7 +55,7 @@ Durable `v0.1.0`（首期）采用**显式整图启用、按节点保存检查�
 | `pulse-durable` | 长期运行记录、编码后的数据、Store、稳定运行身份 | 检查点提交、兼容性校验、Run/Resume、并发恢复协调；后续管理等待、唤醒与 worker 所有权 |
 | 宿主业务 | 数据含义、外部服务、业务事务 | 节点业务体、外部副作用幂等/事务/补偿、部署和业务权限 |
 
-`observe`、`yaml` 与 `durable` 通过根包 `pulse` 使用引擎。根包依赖同模块的 `core/flow` 和 `core/errors`，`core/flow` 只依赖标准库和 `core/errors`。存储驱动与网络协议由扩展层提供。
+根包 `pulse`、`observe`、`yaml` 与配对的 Durable 通过 `core/flow` 使用同一引擎。`core/flow` 只依赖标准库和同模块的 `core/errors`。存储驱动与网络协议由扩展层提供。
 
 ```mermaid
 flowchart TB

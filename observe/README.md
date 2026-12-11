@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` 把 Pulse 引擎的 `Observer` 回调转换为结构化 `Record`，再交给宿主选择的 `Sink`。本页是配置、事件和出口的包参考；逐步接入方法见[图观测指南](https://luo-root.github.io/pulse/guide/observability)。
 
-依赖方向为 `pulse` ← `observe`。本包只依赖根包 `pulse` 和标准库；只使用根包时，无须引入观测包。
+本包直接依赖 `core/flow` 的事件类型和 Go 标准库。示例用 `pulse` 构造普通工作流，用 `flow` 配置事件回调。
 
 ## 安装
 
@@ -25,6 +25,7 @@ import (
 	"os"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -60,7 +61,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	if err := g.Run(context.Background(), pulse.Inputs{}, pulse.WithExecObserver(obs)); err != nil {
+	if err := g.Run(context.Background(), pulse.Inputs{}, flow.WithExecObserver(obs)); err != nil {
 		return err
 	}
 	return nil
@@ -73,7 +74,7 @@ func run() (err error) {
 
 ## 配置与身份
 
-`NewRecordObserver(cfg)` 返回 `(pulse.Observer, error)`；`cfg.Sink` 为 nil 时返回 `ErrNilSink`。
+`NewRecordObserver(cfg)` 返回 `(flow.Observer, error)`；`cfg.Sink` 为 nil 时返回 `ErrNilSink`。
 
 | `ObserveConfig` 字段 | 用途 | 使用规则 |
 |---|---|---|
@@ -94,7 +95,7 @@ func run() (err error) {
 
 节点记录还带 `pulse.node`；运行级记录不带节点属性。根图的 `Site.Path` 为空，普通配置下不写 `pulse.path`。所有引擎运行记录都带 `pulse.execution`，不能仅按 graph + path 汇总并发运行。
 
-观察者内部按执行身份记账，可安全服务多个图和并发执行。但复用一个带固定 TraceID 的配置，会把独立请求关联到一起。对可重复运行的图，建议像示例一样每轮创建配置与观察者，用 `pulse.WithExecObserver(obs)` 注入；Sink 可以共享。定义级默认观察者使用 `pulse.WithObserver(obs)`。这两个选项都是覆盖单个观察者；需要组合宿主观察者时，用 `pulse.MultiObserver`。
+观察者内部按执行身份记账，可安全服务多个图和并发执行。但复用一个带固定 TraceID 的配置，会把独立请求关联到一起。对可重复运行的图，建议像示例一样每轮创建配置与观察者，用 `flow.WithExecObserver(obs)` 注入；Sink 可以共享。定义级默认观察者使用 `flow.WithObserver(obs)`。这两个选项都是覆盖单个观察者；需要组合宿主观察者时，用 `flow.MultiObserver`。
 
 子图未声明自己的观察者时继承父执行的有效观察者，每条回调已携带挂载位置，因此一个 Sink 可以接收整棵执行树的记录。树形结构可从 Topology 和 Execution 快照读取，Record 本身保持平面结构。
 
@@ -146,7 +147,7 @@ Observer 的五种回调与上述五种 Record 事件并非一一对应：Waitin
 
 ### 自动切面记录
 
-`NewRecordObserver` 同时实现 Core 的可选 `pulse.AspectObserver`。安装方式不变：业务原有的 `pulse.Retry(3, delay)` 和 `pulse.Timeout(d)` 自动生成 `EventAspect`（`pulse.aspect`），无需在业务体加日志，也不重复节点 Waiting/Running。原 Observer 实现仍只需五个方法；`MultiObserver` 对可选接口逐成员隔离扇出。
+`NewRecordObserver` 同时实现 Core 的可选 `flow.AspectObserver`。安装方式不变：业务原有的 `pulse.Retry(3, delay)` 和 `pulse.Timeout(d)` 自动生成 `EventAspect`（`pulse.aspect`），无需在业务体加日志，也不重复节点 Waiting/Running。原 Observer 实现仍只需五个方法；`MultiObserver` 对可选接口逐成员隔离扇出。
 
 | `pulse.aspect.phase` | 实际事实 | `Status` / `Duration` |
 |---|---|---|
@@ -173,7 +174,7 @@ observedApproval := pulse.NamedAspect("approval", approvalAspect)
 | 节点经历 | 产生的节点记录 |
 |---|---|
 | 全部输入跳过，未进入业务体 | 一条 `skipped` 的等待结束记录 |
-| 业务体进入 Run 后返回 `pulse.NoValue()` | 等待结束记录 + `skipped` 的执行结束记录 |
+| 业务体进入 Run 后返回 `core/errors` 的 `NoValue()` | 等待结束记录 + `skipped` 的执行结束记录 |
 | 切面在 next 前失败或取消 | 一条无计时的 node_finished，保留完整图、执行、路径和节点归因 |
 | 切面在 next 前成功或正常跳过 | 不伪造等待或执行记录 |
 | 检查点恢复的 completed / skipped 节点 | 不伪造业务计时记录；恢复事实由 Durable 事件报告 |
@@ -198,7 +199,7 @@ observedApproval := pulse.NamedAspect("approval", approvalAspect)
 
 Snapshot 分别采样定义、节点状态与槽位，不保证某一瞬间的原子视图。`Child` 是最近一次已创建尝试的活子 Execution，失败或取消后仍保留；继续调用 `Child.Snapshot()` 会得到另一个时刻的读数。图在 Wait 收尾时转为终态，只 Start 不 Wait 时仍为 running。
 
-可用 `g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))` 把当前状态叠加到静态结构上。无快照时只画结构；固定值和错误正文不进入 Mermaid 图。
+可用 `g.Topology().Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))` 把当前状态叠加到静态结构上。无快照时只画结构；固定值和错误正文不进入 Mermaid 图。
 
 ## Sink 选择与契约
 

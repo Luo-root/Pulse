@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -61,7 +62,7 @@ func TestConfigurationIntegersPreserveDefaultsAndBudgets(t *testing.T) {
 			{"retry: {attempts: 2}", 2},
 		} {
 			t.Run(fmt.Sprintf("%s/%s", version, retry.fields), func(t *testing.T) {
-				reg := pulse.NewRegistry()
+				reg := flow.NewRegistry()
 				calls := 0
 				failure := errors.New("business failure")
 				reg.MustRegister("fail", func(*pulse.RunCtx) error {
@@ -88,7 +89,7 @@ func TestConfigurationIntegersPreserveDefaultsAndBudgets(t *testing.T) {
 func TestConfigurationIntegersAcceptIntRange(t *testing.T) {
 	maxInt := int(^uint(0) >> 1)
 	for _, attempts := range []int{maxInt, -maxInt - 1} {
-		reg := pulse.NewRegistry()
+		reg := flow.NewRegistry()
 		reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
 		doc := []byte("nodes: [{id: n, uses: noop, retry: {attempts: " + strconv.Itoa(attempts) + "}}]\n")
 		opts := pulseyaml.LoadOptions{GraphID: "integer-range"}
@@ -102,9 +103,9 @@ func TestConfigurationIntegersAcceptIntRange(t *testing.T) {
 }
 
 func TestConfigurationIntegerChecksPreserveBusinessValues(t *testing.T) {
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	payload := pulse.NewKey[any]("payload")
-	pulse.MustRegisterKey(reg, payload)
+	flow.MustRegisterKey(reg, payload)
 	want := map[string]any{
 		"version": 1.9,
 		"nodes":   []any{map[string]any{"retry": map[string]any{"attempts": 2.9}}},

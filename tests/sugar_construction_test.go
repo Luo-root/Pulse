@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func sugarConstructionMust(t *testing.T, err error) {
@@ -55,13 +56,13 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 				}))
 
 			src, a, b := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b")
-			sugarConstructionMust(t, pulse.Produce(g, "produce", tc.description, src,
+			sugarConstructionMust(t, flow.Produce(g, "produce", tc.description, src,
 				func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
-			sugarConstructionMust(t, pulse.Tee(g, "tee", tc.description, src, pulse.Keys(a, b)))
+			sugarConstructionMust(t, flow.Tee(g, "tee", tc.description, src, pulse.Keys(a, b)))
 			var received [2][]int
 			for i, key := range pulse.Keys(a, b) {
 				id := []string{"consume-a", "consume-b"}[i]
-				sugarConstructionMust(t, pulse.Consume(g, id, tc.description, key, func(_ *pulse.RunCtx, value int) error {
+				sugarConstructionMust(t, flow.Consume(g, id, tc.description, key, func(_ *pulse.RunCtx, value int) error {
 					received[i] = append(received[i], value)
 					return nil
 				}))
@@ -85,7 +86,7 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 				t.Fatalf("Snapshot nodes = %d, want %d", len(snapshot.Nodes), len(ids))
 			}
 			for i, node := range snapshot.Nodes {
-				if node.ID != ids[i] || node.Description != tc.description || node.Status != pulse.NodeStatusCompleted {
+				if node.ID != ids[i] || node.Description != tc.description || node.Status != flow.NodeStatusCompleted {
 					t.Fatalf("Snapshot node %d = %+v, want %q / %q / completed", i, node, ids[i], tc.description)
 				}
 			}
@@ -163,13 +164,13 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 				g, err := pulse.New("tee-copy", "固定广播接线")
 				sugarConstructionMust(t, err)
 				src, a, b, other := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b"), pulse.NewKey[<-chan int]("other")
-				sugarConstructionMust(t, pulse.Produce(g, "produce", "生产", src, func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
+				sugarConstructionMust(t, flow.Produce(g, "produce", "生产", src, func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
 				outs := pulse.Keys(a, b)
-				sugarConstructionMust(t, pulse.Tee(g, "tee", "广播", src, outs, pulse.WithBuffer(1)))
+				sugarConstructionMust(t, flow.Tee(g, "tee", "广播", src, outs, flow.WithBuffer(1)))
 				var received [2][]int
 				for i, key := range pulse.Keys(a, b) {
 					id := []string{"consume-a", "consume-b"}[i]
-					sugarConstructionMust(t, pulse.Consume(g, id, "消费", key, func(_ *pulse.RunCtx, value int) error {
+					sugarConstructionMust(t, flow.Consume(g, id, "消费", key, func(_ *pulse.RunCtx, value int) error {
 						received[i] = append(received[i], value)
 						return nil
 					}))
@@ -189,7 +190,7 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 					t.Fatalf("broadcast values = %v, want %v", received, want)
 				}
 				for _, node := range e.Snapshot().Nodes {
-					if node.Status != pulse.NodeStatusCompleted {
+					if node.Status != flow.NodeStatusCompleted {
 						t.Fatalf("node %q status = %s, want completed", node.ID, node.Status)
 					}
 					if node.ID == "tee" {

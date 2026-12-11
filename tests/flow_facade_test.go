@@ -23,9 +23,9 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 	label := flow.NewKey[string]("label")
 	computed := pulse.NewKey[int]("computed")
 	output := flow.NewKey[int]("output")
-	registry := pulse.NewRegistry()
+	registry := flow.NewRegistry()
 	managedPublicOK(t, flow.RegisterKey(registry, input))
-	managedPublicOK(t, pulse.RegisterKey(registry, argument))
+	managedPublicOK(t, flow.RegisterKey(registry, argument))
 	managedPublicOK(t, flow.RegisterKey(registry, computed))
 	parentIn, err := registry.ResolveKey(input.Name(), "int")
 	managedPublicOK(t, err)
@@ -38,7 +38,7 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 
 	child, err := flow.New("child", "计算子图", pulse.WithMaxRunning(1))
 	managedPublicOK(t, err)
-	managedPublicOK(t, child.DeclareInput(pulse.PortRef(childIn), flow.NewPort(label)))
+	managedPublicOK(t, child.DeclareInput(flow.PortRef(childIn), flow.NewPort(label)))
 	managedPublicOK(t, child.DeclareOutput(flow.PortRef(childOut)))
 	var newNode func(string, string, []flow.KeyRef, []flow.KeyRef, func(*flow.RunCtx) error, ...flow.Aspect) *flow.Node = pulse.NewNode
 	var requires func(...flow.Key[int]) []flow.KeyRef = pulse.Requires[int]
@@ -65,7 +65,7 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 	managedPublicOK(t, pulse.Sub(root, "mount", "混用类型化键与动态绑定", []flow.SubBind{
 		flow.InRef(parentIn, childIn),
 		pulse.Fix(label, "ok"),
-		pulse.OutRef(childOut, pulse.Provides(output)[0]),
+		flow.OutRef(childOut, pulse.Provides(output)[0]),
 	}, child))
 	managedPublicOK(t, root.Validate().Err())
 
@@ -77,15 +77,15 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 		}
 		return nil, nil
 	}
-	var finished pulse.Site
-	observer := flow.ObserverFunc{GraphFinished: func(site pulse.Site, reason pulse.NodeFinishReason, err error) {
+	var finished flow.Site
+	observer := flow.ObserverFunc{GraphFinished: func(site flow.Site, reason flow.NodeFinishReason, err error) {
 		if site.Path == "" && reason == flow.NodeCompleted && err == nil {
 			finished = site
 		}
 	}}
 	var in pulse.Inputs
 	managedPublicOK(t, flow.Seed(&in, input, 40))
-	options := []flow.ExecOption{pulse.WithExecObserver(observer), flow.WithExecCheckpoint("root", hooks)}
+	options := []flow.ExecOption{flow.WithExecObserver(observer), flow.WithExecCheckpoint("root", hooks)}
 	execution, err := root.NewExecution(managedPublicContext(t), in, options...)
 	managedPublicOK(t, err)
 	defer execution.Cancel()
@@ -112,18 +112,18 @@ func TestFlowFacadeComposesManagedStream(t *testing.T) {
 	managedPublicOK(t, err)
 	key := pulse.NewKey[flow.Stream[int]]("messages")
 	managedPublicOK(t, g.DeclareOutput(flow.NewPort(key)))
-	managedPublicOK(t, flow.ProduceStream(g, "source", "发送一条消息", key, func(_ *pulse.RunCtx, writer *pulse.StreamWriter[int]) error {
+	managedPublicOK(t, flow.ProduceStream(g, "source", "发送一条消息", key, func(_ *pulse.RunCtx, writer *flow.StreamWriter[int]) error {
 		return writer.Send(7)
-	}, pulse.WithBuffer(1)))
+	}, flow.WithBuffer(1)))
 
 	execution, err := g.NewExecution(ctx, flow.Inputs{}, pulse.WithExecMaxRunning(1))
 	managedPublicOK(t, err)
 	defer execution.Cancel()
-	var subscribe func(*flow.Execution, flow.Key[flow.Stream[int]]) (*flow.StreamSubscription[int], error) = pulse.SubscribeStream[int]
+	var subscribe func(*flow.Execution, flow.Key[flow.Stream[int]]) (*flow.StreamSubscription[int], error) = flow.SubscribeStream[int]
 	subscription, err := subscribe(execution, key)
 	managedPublicOK(t, err)
 	managedPublicOK(t, execution.Start())
-	var delivery pulse.Delivery[int]
+	var delivery flow.Delivery[int]
 	delivery, err = subscription.Receive(ctx)
 	managedPublicOK(t, err)
 	if delivery.Value != 7 || delivery.Sequence != 1 {
@@ -161,9 +161,9 @@ nodes:
 	output := flow.NewKey[int]("output")
 	registry := flow.NewRegistry()
 	managedPublicOK(t, flow.RegisterKey(registry, input))
-	managedPublicOK(t, pulse.RegisterKey(registry, argument))
+	managedPublicOK(t, flow.RegisterKey(registry, argument))
 	managedPublicOK(t, flow.RegisterKey(registry, computed))
-	managedPublicOK(t, pulse.RegisterKey(registry, output))
+	managedPublicOK(t, flow.RegisterKey(registry, output))
 	var runs atomic.Int32
 	var increment pulse.RunFunc = func(rc *flow.RunCtx) error {
 		runs.Add(1)
@@ -181,7 +181,7 @@ nodes:
 	var mounts []string
 	opts := pulseyaml.LoadOptions{
 		GraphID: "adapter",
-		Graph: []flow.Option{pulse.WithObserver(observer), func(g *flow.Graph) {
+		Graph: []flow.Option{flow.WithObserver(observer), func(g *flow.Graph) {
 			managedPublicOK(t, g.DeclareOutput(pulse.NewPort(output)))
 		}},
 		ObserverFor: func(path string) flow.Observer {
@@ -212,8 +212,8 @@ nodes:
 		entry string
 		err   error
 	}{{"Analyze", analyzeErr}, {"Load", loadErr}} {
-		if !errors.Is(result.err, pulse.ErrDuplicateSource) || !errors.Is(result.err, coreerrors.ErrDuplicateSource) {
-			t.Errorf("%s conflict = %v, want ErrDuplicateSource through both imports", result.entry, result.err)
+		if !errors.Is(result.err, coreerrors.ErrDuplicateSource) {
+			t.Errorf("%s conflict = %v, want ErrDuplicateSource", result.entry, result.err)
 		}
 	}
 	if badTopology != nil || badGraph != nil || badPlan != nil || len(mounts) != 1 || sink.Len() != 0 || runs.Load() != 0 {
@@ -250,7 +250,7 @@ nodes:
 			if id != site.Execution {
 				continue
 			}
-			graphID, _ := observe.Get[string](record.Attrs, pulse.AttrGraph)
+			graphID, _ := observe.Get[string](record.Attrs, flow.AttrGraph)
 			path, hasPath := observe.Get[string](record.Attrs, flow.AttrPath)
 			if graphID != site.Graph || path != site.Path || hasPath != (site.Path != "") || record.Err != nil {
 				t.Fatalf("unexpected observer record for %v: %+v", site, record)
@@ -283,14 +283,11 @@ func TestFlowFacadeStopUsesCanonicalSentinel(t *testing.T) {
 	execution, err := g.NewExecution(ctx, pulse.Inputs{})
 	managedPublicOK(t, err)
 	defer execution.Cancel()
-	subscription, err := pulse.SubscribeStream(execution, key)
+	subscription, err := flow.SubscribeStream(execution, key)
 	managedPublicOK(t, err)
 	managedPublicOK(t, execution.Start())
 	managedPublicOK(t, subscription.Stop(ctx))
 
-	previous := pulse.ErrStreamStopped
-	t.Cleanup(func() { pulse.ErrStreamStopped = previous })
-	pulse.ErrStreamStopped = nil
 	close(stopped)
 	managedPublicOK(t, execution.Wait())
 	select {

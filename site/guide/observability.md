@@ -17,6 +17,7 @@ import (
 	"log"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -44,7 +45,7 @@ func run() error {
 			return err
 		}
 		e, err := g.NewExecution(context.Background(), pulse.Inputs{},
-			pulse.WithExecObserver(obs))
+			flow.WithExecObserver(obs))
 		if err != nil {
 			return err
 		}
@@ -95,7 +96,7 @@ run=2 status=completed value=42 state=ready records=4
 
 ## 识别定义、运行与挂载位置
 
-每条引擎回调都带 `pulse.Site`：
+每条引擎回调都带 `flow.Site`：
 
 | 字段 | 含义 | 记录属性 |
 |---|---|---|
@@ -130,7 +131,7 @@ Timeout 自动报告自己的 started、deadline（若本层确实到期）、fi
 
 自定义切面用 `pulse.NamedAspect("approval", approvalAspect)` 显式包装进出；裸函数不会被猜名，也不会自动猜审批原因。切面可用 `rc.Site()` 和 `rc.NodeID()` 读取真实位置；Fork 和 Timeout 保留同一 Site，返回的是不带业务值的副本。
 
-要直接消费 Core 事实，可让原 Observer 另实现 `pulse.AspectObserver`，或填 `pulse.ObserverFunc.Aspect`。通过同一观察者选项装配，MultiObserver 隔离每个成员的 panic；额外回调与 Sink 重入 Snapshot 不持有引擎状态锁。无观察者时不写日志。
+要直接消费 Core 事实，可让原 Observer 另实现 `flow.AspectObserver`，或填 `flow.ObserverFunc.Aspect`。通过同一观察者选项装配，MultiObserver 隔离每个成员的 panic；额外回调与 Sink 重入 Snapshot 不持有引擎状态锁。无观察者时不写日志。
 
 检查点编号来自实际持久游标，`origin` 区分 new、resumed；桥未提供可选 `CheckpointAttempt.Resumed` 时为 unknown。认回第 2 次不等于刚发生一次新重试；完整恢复的节点不产生历史切面记录。Scope / ParentScope 来自桥，稳定 RunID 由 Durable 的 Sink 适配补充。字段、耗时与每个阶段见 [observe 包参考](../packages/observe/index.md)。
 
@@ -142,7 +143,7 @@ Timeout 自动报告自己的 started、deadline（若本层确实到期）、fi
 progress := e.Snapshot()
 fmt.Println(progress.Graph.Status)
 fmt.Println(g.Topology().Mermaid())
-fmt.Println(g.Topology().Mermaid(pulse.WithMermaidSnapshot(progress)))
+fmt.Println(g.Topology().Mermaid(flow.WithMermaidSnapshot(progress)))
 ```
 
 `Topology` 包含完整声明端口、节点、绑定、静态子树和 `Problems`。读取不会封闭定义；它在尚未完成装配时也能返回问题列表。Mermaid 的结构来自 Topology，没有快照时不叠加运行状态。
@@ -176,7 +177,7 @@ func runLogged(ctx context.Context, g *pulse.Graph, in pulse.Inputs) error {
 	if err != nil {
 		return err
 	}
-	runErr := g.Run(ctx, in, pulse.WithExecObserver(obs))
+	runErr := g.Run(ctx, in, flow.WithExecObserver(obs))
 	return errors.Join(runErr, sink.Flush())
 }
 ```

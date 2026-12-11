@@ -9,6 +9,7 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
@@ -20,7 +21,7 @@ func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
 			streamAspectsMust(t, err)
 			root, err := p.New("skip-retry-root", "")
 			streamAspectsMust(t, err)
-			absent, outside := p.NewKey[p.Stream[int]]("absent"), p.NewKey[p.Stream[int]]("outside")
+			absent, outside := p.NewKey[flow.Stream[int]]("absent"), p.NewKey[flow.Stream[int]]("outside")
 			result := p.NewKey[int]("result")
 			streamAspectsMust(t, child.DeclareInput(p.NewPort(absent)))
 			streamAspectsMust(t, child.DeclareOutput(p.NewPort(result)))
@@ -92,7 +93,7 @@ func TestSubRetryFindsExternalReaderThroughPassThrough(t *testing.T) {
 	streamAspectsMust(t, pass.DeclareInput(p.NewPort(input)))
 	streamAspectsMust(t, pass.DeclareOutput(p.NewPort(input)))
 	streamAspectsMust(t, p.Sub(child, "pass", "", []p.SubBind{p.In(input, input), p.Out(input, alias)}, pass))
-	streamAspectsMust(t, p.Consume(child, "reader", "", alias, func(*p.RunCtx, int) error { return nil }))
+	streamAspectsMust(t, flow.Consume(child, "reader", "", alias, func(*p.RunCtx, int) error { return nil }))
 	var calls atomic.Int32
 	streamAspectsMust(t, child.Add(p.NewNode("scalar", "", nil, p.Provides(result), func(rc *p.RunCtx) error {
 		calls.Add(1)

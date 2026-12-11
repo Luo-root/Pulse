@@ -12,6 +12,8 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func streamAspectsMust(t *testing.T, err error) {
@@ -94,14 +96,14 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 	for _, layer := range []string{"none", "graph", "execution", "both"} {
 		t.Run(layer, func(t *testing.T) {
 			var trace streamAspectTrace
-			observer := p.ObserverFunc{
-				GraphStarted:  func(p.Site) { trace.add("graph", "started") },
-				GraphFinished: func(p.Site, p.NodeFinishReason, error) { trace.add("graph", "finished") },
-				Waiting:       func(_ p.Site, id string) { trace.add(id, "waiting") },
-				Running:       func(_ p.Site, id string) { trace.add(id, "running") },
-				Finished:      func(_ p.Site, id string, _ p.NodeFinishReason, _ error) { trace.add(id, "finished") },
+			observer := flow.ObserverFunc{
+				GraphStarted:  func(flow.Site) { trace.add("graph", "started") },
+				GraphFinished: func(flow.Site, flow.NodeFinishReason, error) { trace.add("graph", "finished") },
+				Waiting:       func(_ flow.Site, id string) { trace.add(id, "waiting") },
+				Running:       func(_ flow.Site, id string) { trace.add(id, "running") },
+				Finished:      func(_ flow.Site, id string, _ flow.NodeFinishReason, _ error) { trace.add(id, "finished") },
 			}
-			graphOpts := []p.Option{p.WithObserver(observer)}
+			graphOpts := []p.Option{flow.WithObserver(observer)}
 			var execOpts []p.ExecOption
 			var outer []string
 			if layer == "graph" || layer == "both" {
@@ -116,7 +118,7 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 			g := streamAspectsGraph(t, graphOpts...)
 			src, a, b := p.NewKey[<-chan int]("src"), p.NewKey[<-chan int]("a"), p.NewKey[<-chan int]("b")
 			caller := []p.Aspect{trace.aspect("local-1"), trace.aspect("local-2")}
-			local := p.WithStreamAspects(caller...)
+			local := flow.WithStreamAspects(caller...)
 			caller[0] = trace.aspect("changed-before-assembly")
 			deadline := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 				limit, ok := rc.Context().Deadline()
@@ -126,19 +128,19 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 				}
 				return next(rc)
 			}
-			opts := []p.StreamOption{nil, p.WithStreamAspects(), local,
-				p.WithStreamAspects(trace.aspect("local-3"), p.Timeout(2*time.Second), deadline)}
-			streamAspectsMust(t, p.Produce(g, "produce", "", src, func(rc *p.RunCtx, send func(int) error) error {
+			opts := []flow.StreamOption{nil, flow.WithStreamAspects(), local,
+				flow.WithStreamAspects(trace.aspect("local-3"), p.Timeout(2*time.Second), deadline)}
+			streamAspectsMust(t, flow.Produce(g, "produce", "", src, func(rc *p.RunCtx, send func(int) error) error {
 				trace.add(rc.NodeID(), "body")
 				ch, err := p.Get(rc, src)
 				if err != nil || cap(ch) != 2 {
 					return fmt.Errorf("Produce buffer = %d / %v, want 2 / nil", cap(ch), err)
 				}
 				return send(7)
-			}, append(opts, p.WithBuffer(2))...))
-			streamAspectsMust(t, p.Tee(g, "tee", "", src, p.Keys(a, b), append([]p.StreamOption{p.WithBuffer(3)}, opts...)...))
+			}, append(opts, flow.WithBuffer(2))...))
+			streamAspectsMust(t, flow.Tee(g, "tee", "", src, p.Keys(a, b), append([]flow.StreamOption{flow.WithBuffer(3)}, opts...)...))
 			var got [2][]int
-			streamAspectsMust(t, p.Consume(g, "consume", "", a, func(rc *p.RunCtx, v int) error {
+			streamAspectsMust(t, flow.Consume(g, "consume", "", a, func(rc *p.RunCtx, v int) error {
 				trace.add(rc.NodeID(), "body")
 				ch, err := p.Get(rc, a)
 				if err != nil || cap(ch) != 3 {
@@ -147,7 +149,7 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 				got[0] = append(got[0], v)
 				return nil
 			}, opts...))
-			streamAspectsMust(t, p.Consume(g, "other", "", b, func(rc *p.RunCtx, v int) error {
+			streamAspectsMust(t, flow.Consume(g, "other", "", b, func(rc *p.RunCtx, v int) error {
 				trace.add(rc.NodeID(), "body")
 				got[1] = append(got[1], v)
 				return nil
@@ -157,7 +159,7 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 				return nil
 			}, trace.aspect("local-1"), trace.aspect("local-2"), trace.aspect("local-3"))))
 			caller[1] = trace.aspect("changed-after-assembly")
-			opts[2] = p.WithStreamAspects(trace.aspect("changed-option-list"))
+			opts[2] = flow.WithStreamAspects(trace.aspect("changed-option-list"))
 			e := streamAspectsStart(t, ctx, g, p.Inputs{}, execOpts...)
 			streamAspectsMust(t, e.Wait())
 			if want := [2][]int{{7}, {7}}; !reflect.DeepEqual(got, want) {
@@ -188,17 +190,17 @@ func TestStreamAspectsOrderAndScope(t *testing.T) {
 
 func TestStreamAspectsEmptyOptions(t *testing.T) {
 	var empty []p.Aspect
-	for name, opts := range map[string][]p.StreamOption{
-		"omitted": nil, "nil": {nil}, "empty": {p.WithStreamAspects()},
-		"nil-slice": {p.WithStreamAspects(empty...)}, "nonpositive-buffer": {p.WithBuffer(0), p.WithBuffer(-1)},
+	for name, opts := range map[string][]flow.StreamOption{
+		"omitted": nil, "nil": {nil}, "empty": {flow.WithStreamAspects()},
+		"nil-slice": {flow.WithStreamAspects(empty...)}, "nonpositive-buffer": {flow.WithBuffer(0), flow.WithBuffer(-1)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := streamAspectsGraph(t)
 			src, out := p.NewKey[<-chan int]("src"), p.NewKey[<-chan int]("out")
-			streamAspectsMust(t, p.Produce(g, "produce", "", src, func(_ *p.RunCtx, send func(int) error) error { return send(7) }, opts...))
-			streamAspectsMust(t, p.Tee(g, "tee", "", src, p.Keys(out), opts...))
+			streamAspectsMust(t, flow.Produce(g, "produce", "", src, func(_ *p.RunCtx, send func(int) error) error { return send(7) }, opts...))
+			streamAspectsMust(t, flow.Tee(g, "tee", "", src, p.Keys(out), opts...))
 			var got []int
-			streamAspectsMust(t, p.Consume(g, "consume", "", out, func(_ *p.RunCtx, v int) error { got = append(got, v); return nil }, opts...))
+			streamAspectsMust(t, flow.Consume(g, "consume", "", out, func(_ *p.RunCtx, v int) error { got = append(got, v); return nil }, opts...))
 			streamAspectsMust(t, streamAspectsStart(t, streamAspectsContext(t), g, p.Inputs{}).Wait())
 			if !reflect.DeepEqual(got, []int{7}) {
 				t.Fatalf("values = %v, want [7]", got)
@@ -215,12 +217,12 @@ func TestStreamAspectsConsumeRejectsBufferAtomically(t *testing.T) {
 			streamAspectsMust(t, g.DeclareInput(p.NewPort(in)))
 			before := g.Topology()
 			var calls atomic.Int32
-			local := p.WithStreamAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error { calls.Add(1); return next(rc) })
-			opts := []p.StreamOption{local, p.WithBuffer(4), p.WithBuffer(0)}
+			local := flow.WithStreamAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error { calls.Add(1); return next(rc) })
+			opts := []flow.StreamOption{local, flow.WithBuffer(4), flow.WithBuffer(0)}
 			if reverse {
-				opts = []p.StreamOption{p.WithBuffer(4), local}
+				opts = []flow.StreamOption{flow.WithBuffer(4), local}
 			}
-			err := p.Consume(g, "consume", "", in, func(*p.RunCtx, int) error { return nil }, opts...)
+			err := flow.Consume(g, "consume", "", in, func(*p.RunCtx, int) error { return nil }, opts...)
 			if err == nil || !strings.Contains(err.Error(), `Consume "consume"`) || !strings.Contains(err.Error(), "WithBuffer(4)") {
 				t.Fatalf("Consume = %v, want named buffer rejection", err)
 			}
@@ -228,7 +230,7 @@ func TestStreamAspectsConsumeRejectsBufferAtomically(t *testing.T) {
 				t.Fatal("rejected assembly changed the definition or invoked an aspect")
 			}
 			// 原 ID 仍可用，输入声明也保持原样。
-			streamAspectsMust(t, p.Consume(g, "consume", "", in, func(*p.RunCtx, int) error { return nil }, local))
+			streamAspectsMust(t, flow.Consume(g, "consume", "", in, func(*p.RunCtx, int) error { return nil }, local))
 			ch := make(chan int)
 			close(ch)
 			var inputs p.Inputs
@@ -255,7 +257,7 @@ func TestStreamAspectsTimeoutCancelsManagedIO(t *testing.T) {
 				innerResult <- err
 				return err
 			}
-			opts := p.WithStreamAspects(p.Timeout(50*time.Millisecond), probe)
+			opts := flow.WithStreamAspects(p.Timeout(50*time.Millisecond), probe)
 			var callbacks atomic.Int32
 			src := make(chan int, 1)
 			if mode == "Tee/send" {
@@ -274,14 +276,14 @@ func TestStreamAspectsTimeoutCancelsManagedIO(t *testing.T) {
 			target := strings.Split(mode, "/")[0]
 			switch target {
 			case "Produce":
-				streamAspectsMust(t, p.Produce(g, target, "", out, func(_ *p.RunCtx, send func(int) error) error {
+				streamAspectsMust(t, flow.Produce(g, target, "", out, func(_ *p.RunCtx, send func(int) error) error {
 					callbacks.Add(1)
 					return send(7)
 				}, opts))
 			case "Consume":
-				streamAspectsMust(t, p.Consume(g, target, "", in, func(*p.RunCtx, int) error { callbacks.Add(1); return nil }, opts))
+				streamAspectsMust(t, flow.Consume(g, target, "", in, func(*p.RunCtx, int) error { callbacks.Add(1); return nil }, opts))
 			case "Tee":
-				streamAspectsMust(t, p.Tee(g, target, "", in, p.Keys(out), opts))
+				streamAspectsMust(t, flow.Tee(g, target, "", in, p.Keys(out), opts))
 			}
 			if target != "Consume" {
 				// 真正 Requires 出口，但不从 channel 接收，发送必须被超时唤醒。
@@ -292,14 +294,14 @@ func TestStreamAspectsTimeoutCancelsManagedIO(t *testing.T) {
 			}
 			e := streamAspectsStart(t, ctx, g, inputs)
 			err := e.Wait()
-			if err == nil || errors.Is(err, p.ErrSkipped) || ctx.Err() != nil {
+			if err == nil || errors.Is(err, coreerrors.ErrSkipped) || ctx.Err() != nil {
 				t.Fatalf("Wait = %v, host = %v; want local timeout failure", err, ctx.Err())
 			}
 			if innerErr := streamAspectsAwait(t, ctx, innerResult); !errors.Is(innerErr, context.DeadlineExceeded) {
 				t.Fatalf("managed operation = %v, want deadline exceeded", innerErr)
 			}
 			for _, node := range e.Snapshot().Nodes {
-				if node.ID == target && (node.Status == p.NodeStatusCompleted || node.Status == p.NodeStatusSkipped) {
+				if node.ID == target && (node.Status == flow.NodeStatusCompleted || node.Status == flow.NodeStatusSkipped) {
 					t.Fatalf("truncated stream was reported as %s", node.Status)
 				}
 			}
@@ -326,8 +328,8 @@ func TestStreamAspectsTimeoutWaitsForInnerExit(t *testing.T) {
 			unblock := func() { once.Do(func() { close(release) }) }
 			t.Cleanup(unblock)
 			var earlyFinish atomic.Bool
-			g := streamAspectsGraph(t, p.WithObserver(p.ObserverFunc{
-				Finished: func(_ p.Site, id string, _ p.NodeFinishReason, _ error) {
+			g := streamAspectsGraph(t, flow.WithObserver(flow.ObserverFunc{
+				Finished: func(_ flow.Site, id string, _ flow.NodeFinishReason, _ error) {
 					if id == "target" {
 						select {
 						case <-exited:
@@ -356,12 +358,12 @@ func TestStreamAspectsTimeoutWaitsForInnerExit(t *testing.T) {
 				}
 				streamAspectsMust(t, p.Seed(&inputs, in, (<-chan int)(src)))
 			}
-			opts := p.WithStreamAspects(p.Timeout(50 * time.Millisecond))
+			opts := flow.WithStreamAspects(p.Timeout(50 * time.Millisecond))
 			switch kind {
 			case "Produce":
-				streamAspectsMust(t, p.Produce(g, "target", "", out, func(rc *p.RunCtx, _ func(int) error) error { return hold(rc) }, opts))
+				streamAspectsMust(t, flow.Produce(g, "target", "", out, func(rc *p.RunCtx, _ func(int) error) error { return hold(rc) }, opts))
 			case "Consume":
-				streamAspectsMust(t, p.Consume(g, "target", "", in, func(rc *p.RunCtx, _ int) error { return hold(rc) }, opts))
+				streamAspectsMust(t, flow.Consume(g, "target", "", in, func(rc *p.RunCtx, _ int) error { return hold(rc) }, opts))
 			case "Tee":
 				// Tee 无业务回调；同一链中的内层包装控制其退出。
 				probe := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
@@ -372,10 +374,10 @@ func TestStreamAspectsTimeoutWaitsForInnerExit(t *testing.T) {
 					close(exited)
 					return nil // 包装在观察取消后自行收尾，也不能把超时改成成功。
 				}
-				streamAspectsMust(t, p.Tee(g, "target", "", in, p.Keys(out), opts, p.WithStreamAspects(probe)))
+				streamAspectsMust(t, flow.Tee(g, "target", "", in, p.Keys(out), opts, flow.WithStreamAspects(probe)))
 			}
 			if kind != "Consume" {
-				streamAspectsMust(t, p.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { return nil }))
+				streamAspectsMust(t, flow.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { return nil }))
 			}
 			e := streamAspectsStart(t, ctx, g, inputs)
 			done := make(chan error, 1)
@@ -388,7 +390,7 @@ func TestStreamAspectsTimeoutWaitsForInnerExit(t *testing.T) {
 			case <-time.After(20 * time.Millisecond):
 			}
 			unblock()
-			if err := streamAspectsAwait(t, ctx, done); err == nil || errors.Is(err, p.ErrSkipped) || ctx.Err() != nil {
+			if err := streamAspectsAwait(t, ctx, done); err == nil || errors.Is(err, coreerrors.ErrSkipped) || ctx.Err() != nil {
 				t.Fatalf("Wait = %v, host = %v; want local timeout failure", err, ctx.Err())
 			}
 			streamAspectsAwait(t, ctx, exited)
@@ -409,18 +411,18 @@ func TestStreamAspectsProducerRetryStillRejected(t *testing.T) {
 			var callbacks atomic.Int32
 			var attempts atomic.Int32
 			probe := func(rc *p.RunCtx, next func(*p.RunCtx) error) error { attempts.Add(1); return next(rc) }
-			opts := p.WithStreamAspects(p.Retry(2, 0), probe)
+			opts := flow.WithStreamAspects(p.Retry(2, 0), probe)
 			src := make(chan int, 1)
 			src <- 7
 			close(src)
 			if kind == "Produce" {
-				streamAspectsMust(t, p.Produce(g, "target", "", out, func(_ *p.RunCtx, send func(int) error) error { callbacks.Add(1); return send(7) }, opts))
+				streamAspectsMust(t, flow.Produce(g, "target", "", out, func(_ *p.RunCtx, send func(int) error) error { callbacks.Add(1); return send(7) }, opts))
 			} else {
 				streamAspectsMust(t, g.DeclareInput(p.NewPort(in)))
 				streamAspectsMust(t, p.Seed(&inputs, in, (<-chan int)(src)))
-				streamAspectsMust(t, p.Tee(g, "target", "", in, p.Keys(out), opts))
+				streamAspectsMust(t, flow.Tee(g, "target", "", in, p.Keys(out), opts))
 			}
-			streamAspectsMust(t, p.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { callbacks.Add(1); return nil }))
+			streamAspectsMust(t, flow.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { callbacks.Add(1); return nil }))
 			err := streamAspectsStart(t, ctx, g, inputs).Wait()
 			for _, text := range []string{"per-attempt write set", `"target"`, `"out"`, "WithStreamAspects"} {
 				if err == nil || !strings.Contains(err.Error(), text) {
@@ -460,7 +462,7 @@ func TestStreamAspectsTimeoutRejectsExpiredNil(t *testing.T) {
 						return observe(rc)
 					})
 				}
-				opts := p.WithStreamAspects(aspects...)
+				opts := flow.WithStreamAspects(aspects...)
 				var inputs p.Inputs
 				if kind != "Produce" {
 					streamAspectsMust(t, g.DeclareInput(p.NewPort(in)))
@@ -473,27 +475,27 @@ func TestStreamAspectsTimeoutRejectsExpiredNil(t *testing.T) {
 				}
 				switch kind {
 				case "Produce":
-					streamAspectsMust(t, p.Produce(g, "target", "", out, func(rc *p.RunCtx, _ func(int) error) error {
+					streamAspectsMust(t, flow.Produce(g, "target", "", out, func(rc *p.RunCtx, _ func(int) error) error {
 						bodyCalls.Add(1)
 						return observe(rc)
 					}, opts))
 				case "Consume":
-					streamAspectsMust(t, p.Consume(g, "target", "", in, func(rc *p.RunCtx, _ int) error {
+					streamAspectsMust(t, flow.Consume(g, "target", "", in, func(rc *p.RunCtx, _ int) error {
 						bodyCalls.Add(1)
 						return observe(rc)
 					}, opts))
 				case "Tee":
-					streamAspectsMust(t, p.Tee(g, "target", "", in, p.Keys(out), opts))
+					streamAspectsMust(t, flow.Tee(g, "target", "", in, p.Keys(out), opts))
 				}
 				if kind != "Consume" {
-					streamAspectsMust(t, p.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { return nil }))
+					streamAspectsMust(t, flow.Consume(g, "sink", "", out, func(*p.RunCtx, int) error { return nil }))
 				}
 				e := streamAspectsStart(t, ctx, g, inputs)
 				err := e.Wait()
 				if !seenDeadline.Load() || ctx.Err() != nil || (kind != "Tee" && bodyCalls.Load() != 1) {
 					t.Fatalf("trial %d: local deadline observed=%v host=%v body calls=%d", trial, seenDeadline.Load(), ctx.Err(), bodyCalls.Load())
 				}
-				if err == nil || errors.Is(err, p.ErrSkipped) {
+				if err == nil || errors.Is(err, coreerrors.ErrSkipped) {
 					t.Fatalf("trial %d: inner observed deadline and returned nil, but Wait = %v; snapshot=%+v", trial, err, e.Snapshot().Nodes)
 				}
 			}

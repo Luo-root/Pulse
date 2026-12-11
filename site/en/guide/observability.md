@@ -17,6 +17,7 @@ import (
 	"log"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -44,7 +45,7 @@ func run() error {
 			return err
 		}
 		e, err := g.NewExecution(context.Background(), pulse.Inputs{},
-			pulse.WithExecObserver(obs))
+			flow.WithExecObserver(obs))
 		if err != nil {
 			return err
 		}
@@ -95,7 +96,7 @@ Each run records graph start, node wait completion, node run completion, and gra
 
 ## Identify the definition, execution, and mount
 
-Every engine callback carries `pulse.Site`:
+Every engine callback carries `flow.Site`:
 
 | Field | Meaning | Record attribute |
 |---|---|---|
@@ -130,7 +131,7 @@ An independent RPC returning context.Canceled / DeadlineExceeded while the execu
 
 Wrap custom aspects explicitly with `pulse.NamedAspect("approval", approvalAspect)` to report entry/exit. Bare functions have no inferred names or approval reasons. Use `rc.Site()` and `rc.NodeID()` inside an aspect for actual attribution. Fork and Timeout retain Site; the returned copy contains no business values.
 
-To consume Core facts directly, additionally implement `pulse.AspectObserver` on an Observer or set `pulse.ObserverFunc.Aspect`. Install through the same observer options. MultiObserver isolates each member's panic; extra callbacks and Sink reentry into Snapshot run outside engine state locks. Without an observer, no logs are written.
+To consume Core facts directly, additionally implement `flow.AspectObserver` on an Observer or set `flow.ObserverFunc.Aspect`. Install through the same observer options. MultiObserver isolates each member's panic; extra callbacks and Sink reentry into Snapshot run outside engine state locks. Without an observer, no logs are written.
 
 Checkpoint numbering comes from persistent cursors. Origin distinguishes new and resumed; an older bridge omitting optional `CheckpointAttempt.Resumed` yields unknown. Reclaiming attempt 2 does not imply a fresh retry just occurred, and fully restored nodes replay no aspect history. Scope / ParentScope come from the bridge; Durable's Sink adapter supplies a stable RunID. See the [observe package reference](../packages/observe/index.md) for fields, timing and phases.
 
@@ -142,7 +143,7 @@ This fragment belongs in a host program with existing `g`, `e`, and the `fmt` im
 progress := e.Snapshot()
 fmt.Println(progress.Graph.Status)
 fmt.Println(g.Topology().Mermaid())
-fmt.Println(g.Topology().Mermaid(pulse.WithMermaidSnapshot(progress)))
+fmt.Println(g.Topology().Mermaid(flow.WithMermaidSnapshot(progress)))
 ```
 
 Topology includes all declared ports, nodes, binds, the static child tree, and `Problems`. Reading does not seal definitions and can report problems during incomplete assembly. Mermaid derives its structure from Topology and adds no execution state without a snapshot.
@@ -176,7 +177,7 @@ func runLogged(ctx context.Context, g *pulse.Graph, in pulse.Inputs) error {
 	if err != nil {
 		return err
 	}
-	runErr := g.Run(ctx, in, pulse.WithExecObserver(obs))
+	runErr := g.Run(ctx, in, flow.WithExecObserver(obs))
 	return errors.Join(runErr, sink.Flush())
 }
 ```

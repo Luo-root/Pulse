@@ -6,7 +6,7 @@
 
 YAML declares the topology. Host-registered named factories supply only a node's `pulse.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
 
-This package assembles graphs through the root `pulse` package and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The root package depends on the standard library and core packages in the same module.
+This package assembles graphs through `core/flow` and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The example declares keys and node functions with `pulse` and manages the registry with `flow`.
 
 ## Installation
 
@@ -25,6 +25,7 @@ import (
 	"log"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -52,8 +53,8 @@ func main() {
 
 func run() error {
 	items := pulse.NewKey[[]string]("items")
-	reg := pulse.NewRegistry()
-	if err := pulse.RegisterKey(reg, items); err != nil {
+	reg := flow.NewRegistry()
+	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
 	if err := reg.Register("demo.count", func(rc *pulse.RunCtx) error {
@@ -92,10 +93,10 @@ The YAML decoder produces a generic list, which Inputs converts to the registere
 
 | Entry | Result | Use when |
 |---|---|---|
-| `Load(data, reg, opts)` | `(*pulse.Graph, *SeedPlan, error)` | YAML bytes and a host Registry are available, ready for execution |
+| `Load(data, reg, opts)` | `(*flow.Graph, *SeedPlan, error)` | YAML bytes and a host Registry are available, ready for execution |
 | `LoadFile(path, reg, opts)` | Same as Load | Read a YAML file, then assemble under Load's rules |
-| `Analyze(data, opts)` | `(*pulse.Topology, error)` | Inspect the document and static structure without a host Registry |
-| `plan.Inputs(resolve)` | `(pulse.Inputs, error)` | Obtain this run's inputs before each execution |
+| `Analyze(data, opts)` | `(*flow.Topology, error)` | Inspect the document and static structure without a host Registry |
+| `plan.Inputs(resolve)` | `(flow.Inputs, error)` | Obtain this run's inputs before each execution |
 
 Load requires a non-nil Registry. GraphID is required by both Load and Analyze. Load creates no Execution, runs no factories or aspects, and resolves no root-level external seeds. On failure it returns `nil, nil, err`; check the error before using either result. A root seed conflicting with a node's output is rejected in the check tree, before the real tree constructs ObserverFor instances.
 
@@ -116,9 +117,9 @@ Each SeedPlan.Inputs call creates an independent input table, allowing execution
 | Field | Purpose | Rules |
 |---|---|---|
 | `GraphID` | Root definition identity | Required; the engine separately creates an execution identity for each run |
-| `Graph` | Root `[]pulse.Option` | For WithObserver, WithAspects and similar options; children inherit the effective execution environment rather than redeclaring them at each layer |
+| `Graph` | Root `[]flow.Option` | For options such as `flow.WithObserver` and `pulse.WithAspects`. Children inherit the effective execution environment |
 | `MaxRunning` | Shared running-node quota for the declaration tree | Prefer configuring the quota here; defaults to unlimited, and mount nodes consume no quota themselves |
-| `ObserverFor` | `func(path string) pulse.Observer` | Selects separate observers at child mount sites; omit when destinations need not differ |
+| `ObserverFor` | `func(path string) flow.Observer` | Selects separate observers at child mount sites; omit when destinations need not differ |
 
 A positive MaxRunning overrides WithMaxRunning in Graph. MaxRunning <= 0 does not override it. An int zero cannot distinguish an unspecified option from an explicit 0; for the default unlimited tree, avoid separately setting WithMaxRunning in Graph.
 
@@ -132,12 +133,12 @@ LoadOptions has no context field. A graph definition has no lifecycle. Run / New
 
 | Interface | Contract |
 |---|---|
-| `pulse.NewRegistry()` | Creates an independent assembly-time registry |
-| `pulse.RegisterKey(reg, key)` | Registers a Key name and actual Go type; repeating the same name and type is allowed, a different type is rejected |
+| `flow.NewRegistry()` | Creates an independent assembly-time registry |
+| `flow.RegisterKey(reg, key)` | Registers a Key name and actual Go type; repeating the same name and type is allowed, a different type is rejected |
 | `reg.Register(name, run)` | Registers a named pulse.RunFunc, shaped as func(*pulse.RunCtx) error; duplicate names are rejected |
 | `reg.TypeTagOf(name)` | Returns (string, bool), supplying the type tag to use in the document |
 | `reg.ResolveKey(name, typeTag)` | Reconciles a name and nonempty type tag; unregistered keys or mismatched types are rejected |
-| `pulse.MustRegisterKey` / `reg.MustRegister` | Panic versions of registration, for known-valid static initialization |
+| `flow.MustRegisterKey` / `reg.MustRegister` | Panic versions of registration, for known-valid static initialization |
 
 A "factory" here is a named Run body, not a constructor returning Node. Load finds it and builds a node from the YAML requires / provides declarations. The body uses declared keys through pulse.Get / pulse.Set; missing declarations and type mismatches remain subject to core validation.
 
@@ -225,7 +226,7 @@ Literal and skip entries never call the resolver; nil is sufficient for a plan c
 
 ### Literal shape alignment
 
-Inputs recursively aligns decoded YAML values to registered types using the same rules as pulse.SeedByName. Child literals are aligned by FixByName during Load.
+Inputs recursively aligns decoded YAML values to registered types using the same rules as flow.SeedByName. Child literals are aligned by FixByName during Load.
 
 | YAML value → registered type | Result |
 |---|---|
@@ -258,7 +259,7 @@ func describe(doc []byte) error {
 }
 ```
 
-Analyze shares decoding, assembly, ports, binds and core static checks that do not depend on real key types with Load, and returns *pulse.Topology. It creates no Execution, runs no factories or aspects, resolves no external seeds and invokes neither ObserverFor nor Observer. Graph options are still applied; their preinstalled nodes, ports and Sub binds also become `any` placeholders so they can assemble with same-name YAML keys. Labels propagate across non-fixed host Sub binds; host internal keys are scoped by mount position, and a fixed input does not connect a same-name parent key. Host Go types do not participate in document label checks; Load / Validate / Start must still check actual types and runtime configuration.
+Analyze shares decoding, assembly, ports, binds and core static checks that do not depend on real key types with Load, and returns *flow.Topology. It creates no Execution, runs no factories or aspects, resolves no external seeds and invokes neither ObserverFor nor Observer. Graph options are still applied; their preinstalled nodes, ports and Sub binds also become `any` placeholders so they can assemble with same-name YAML keys. Labels propagate across non-fixed host Sub binds; host internal keys are scoped by mount position, and a fixed input does not connect a same-name parent key. Host Go types do not participate in document label checks; Load / Validate / Start must still check actual types and runtime configuration.
 
 | Check | Analyze | Load / Inputs / Validate / Start |
 |---|---|---|
@@ -281,7 +282,7 @@ nodes:
     provides: [{name: stream, type: "pulse.Stream[int]"}]
 ```
 
-This document has no reader, yet Analyze returns empty Problems and preserves the stream label. Register a real `Key[pulse.Stream[int]]` and Load it: the same root graph's Topology.Problems reports the missing reader, and Validate rejects it, without running the factory. Successful Analyze still needs Load with a Registry, Inputs and Validate / Start to check real types, values and stream constraints.
+This document has no reader, yet Analyze returns empty Problems and preserves the stream label. Register a real `Key[flow.Stream[int]]` and Load it: the same root graph's Topology.Problems reports the missing reader, and Validate rejects it, without running the factory. Successful Analyze still needs Load with a Registry, Inputs and Validate / Start to check real types, values and stream constraints.
 
 Topology preserves every mount's complete input, output and pass-through interface; internal keys do not automatically become outlets. Go ports follow first successful declaration order. YAML in / out maps are sorted by key, root seeds follow document order, and child fixed inputs are declared after in ports in key-name order. For **graphs without streams**, known labels and matching identities, wiring and static options allow Analyze, Load and hand-built Go topologies to be compared field by field. Graphs with streams still support assembly previews, but their Problems need not match. Label checks also happen earlier, so documents with multiple errors are not guaranteed the same first diagnostic.
 

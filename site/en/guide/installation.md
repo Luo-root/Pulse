@@ -74,11 +74,13 @@ Without a local replacement, inspect the public commit selected by Version. With
 
 ## Optional packages
 
-All packages belong to the same Go module. Once it is installed, these import paths are available:
+All packages belong to the same Go module. Use `pulse` for ordinary workflows and import the stream, checkpoint, error, observation, and YAML APIs as needed.
 
 ```go
 import (
 	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )

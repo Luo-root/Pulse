@@ -7,16 +7,17 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
 // Analyze 只看固定输入的结构；null 与不能赋给 int 的字面量都不走 SeedByName 的
 // 真实值转换。Load 仍在挂载点按宿主登记的 Go 类型检查它们。
 func TestAnalyzeDoesNotCheckLiteralAssignability(t *testing.T) {
-	reg := pulse.NewRegistry()
-	pulse.MustRegisterKey(reg, pulse.NewKey[int]("fixed"))
-	pulse.MustRegisterKey(reg, pulse.NewKey[string]("output"))
-	pulse.MustRegisterKey(reg, pulse.NewKey[string]("parent"))
+	reg := flow.NewRegistry()
+	flow.MustRegisterKey(reg, pulse.NewKey[int]("fixed"))
+	flow.MustRegisterKey(reg, pulse.NewKey[string]("output"))
+	flow.MustRegisterKey(reg, pulse.NewKey[string]("parent"))
 	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
 	for _, value := range []string{"null", "wrong", "[1, 2]", "{field: value}"} {
 		t.Run(value, func(t *testing.T) {
@@ -71,7 +72,7 @@ nodes:
 `
 	top, err := pulseyaml.Analyze([]byte(doc), pulseyaml.LoadOptions{
 		GraphID: "seeds",
-		ObserverFor: func(string) pulse.Observer {
+		ObserverFor: func(string) flow.Observer {
 			t.Error("Analyze 不应调用 ObserverFor")
 			return nil
 		},
@@ -83,7 +84,7 @@ nodes:
 		t.Fatalf("seed 是静态入口，不是此次已取得的值：%+v", top)
 	}
 	for _, k := range top.Nodes[0].Requires {
-		if k.From.Kind != pulse.SourceInput {
+		if k.From.Kind != flow.SourceInput {
 			t.Fatalf("seed 声明应成为静态来源 input：%+v", k)
 		}
 	}
@@ -101,9 +102,9 @@ nodes:
     uses: read
     requires: [{name: input, type: string}]
 `
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	key := pulse.NewKey[string]("input")
-	pulse.MustRegisterKey(reg, key)
+	flow.MustRegisterKey(reg, key)
 	var seen []string
 	reg.MustRegister("read", func(rc *pulse.RunCtx) error {
 		v, err := pulse.Get(rc, key)

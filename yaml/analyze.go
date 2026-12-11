@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sort"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // Analyze 不用宿主注册表，把 YAML 的声明装配成静态拓扑。
@@ -25,7 +25,7 @@ import (
 // 宿主 Go 类型不参与标签校验。恢复标签不会重新执行依赖真实类型的检查。因此即使
 // 标签显式写成 pulse.Stream[int] 或 channel，Analyze 也不证明流消费者、共享额度及
 // 生命周期约束。须用有 Registry 的 Load 后的 Topology / Validate / Start 检查这些约束。
-func Analyze(data []byte, opts LoadOptions) (*pulse.Topology, error) {
+func Analyze(data []byte, opts LoadOptions) (*flow.Topology, error) {
 	doc, err := decodeDocument(data, opts)
 	if err != nil {
 		return nil, err
@@ -36,7 +36,7 @@ func Analyze(data []byte, opts LoadOptions) (*pulse.Topology, error) {
 	}
 	// Load 的真图装配仍可复用，但分析不为任何挂载点建观察出口。
 	opts.ObserverFor = nil
-	inspect := func(top *pulse.Topology, spec GraphSpec) error {
+	inspect := func(top *flow.Topology, spec GraphSpec) error {
 		return newAnalysisTypes(types).connect(top, &spec, doc.Graphs)
 	}
 	g, _, err := loadDocument(doc, reg, opts, newAnalysisRoot, inspect)
@@ -55,7 +55,7 @@ func Analyze(data []byte, opts LoadOptions) (*pulse.Topology, error) {
 
 // newAnalysisRoot 先应用宿主选项，再把静态声明也归一为 any，避免预置的 typed key
 // 与 YAML 占位键冲突。不复制执行体、切面或观察者，也不把宿主 Go 类型当作文档标签。
-func newAnalysisRoot(id, description string, opts LoadOptions) (*pulse.Graph, error) {
+func newAnalysisRoot(id, description string, opts LoadOptions) (*flow.Graph, error) {
 	g, err := newRootGraph(id, description, opts)
 	if err != nil {
 		return nil, err
@@ -64,22 +64,22 @@ func newAnalysisRoot(id, description string, opts LoadOptions) (*pulse.Graph, er
 }
 
 // analysisGraph 只复制装配所需的形状；来源、依赖和 Problems 仍由核心重新计算。
-func analysisGraph(top *pulse.Topology) (*pulse.Graph, error) {
-	g, err := pulse.New(top.Graph.ID, top.Graph.Description)
+func analysisGraph(top *flow.Topology) (*flow.Graph, error) {
+	g, err := flow.New(top.Graph.ID, top.Graph.Description)
 	if err != nil {
 		return nil, err
 	}
-	keys := func(shapes []pulse.KeyShape) []pulse.Key[any] {
-		out := make([]pulse.Key[any], len(shapes))
+	keys := func(shapes []flow.KeyShape) []flow.Key[any] {
+		out := make([]flow.Key[any], len(shapes))
 		for i, k := range shapes {
-			out[i] = pulse.NewKey[any](k.Name)
+			out[i] = flow.NewKey[any](k.Name)
 		}
 		return out
 	}
-	ports := func(shapes []pulse.KeyShape) []pulse.Port {
-		out := make([]pulse.Port, len(shapes))
+	ports := func(shapes []flow.KeyShape) []flow.Port {
+		out := make([]flow.Port, len(shapes))
 		for i, k := range keys(shapes) {
-			out[i] = pulse.NewPort(k)
+			out[i] = flow.NewPort(k)
 		}
 		return out
 	}
@@ -91,26 +91,26 @@ func analysisGraph(top *pulse.Topology) (*pulse.Graph, error) {
 	}
 	for _, n := range top.Nodes {
 		if n.Sub == nil {
-			err = g.Add(pulse.NewNode(n.ID, n.Description, pulse.Requires(keys(n.Requires)...), pulse.Provides(keys(n.Provides)...), func(*pulse.RunCtx) error { return nil }))
+			err = g.Add(flow.NewNode(n.ID, n.Description, flow.Requires(keys(n.Requires)...), flow.Provides(keys(n.Provides)...), func(*flow.RunCtx) error { return nil }))
 		} else {
 			child, buildErr := analysisGraph(n.Sub)
 			if buildErr != nil {
 				return nil, buildErr
 			}
-			binds := make([]pulse.SubBind, 0, len(n.Binds))
+			binds := make([]flow.SubBind, 0, len(n.Binds))
 			for _, b := range n.Binds {
-				parent, port := pulse.NewKey[any](b.Parent), pulse.NewKey[any](b.Child)
+				parent, port := flow.NewKey[any](b.Parent), flow.NewKey[any](b.Child)
 				switch {
 				case b.Fixed:
 					// 固定值不在 Topology 中；与 YAML seed 一样只保留固定入口的形状。
-					binds = append(binds, pulse.Fix(port, any(struct{}{})))
+					binds = append(binds, flow.Fix(port, any(struct{}{})))
 				case b.In:
-					binds = append(binds, pulse.In(parent, port))
+					binds = append(binds, flow.In(parent, port))
 				default:
-					binds = append(binds, pulse.Out(port, parent))
+					binds = append(binds, flow.Out(port, parent))
 				}
 			}
-			err = pulse.Sub(g, n.ID, n.Description, binds, child)
+			err = flow.Sub(g, n.ID, n.Description, binds, child)
 		}
 		if err != nil {
 			return nil, err
@@ -196,7 +196,7 @@ func (t *analysisTypes) tag(key analysisKey) string { return t.tags[t.root(key)]
 
 // prepareAnalysis 用文档标签约束临时键，再归一为 assembler 能接受的占位声明。
 // 所有 seed 值换成非 nil 占位：只保留 Fix / FixSkip 的接线形状，不对原值做 coerce。
-func prepareAnalysis(doc *Document) (*pulse.Registry, *analysisTypes, error) {
+func prepareAnalysis(doc *Document) (*flow.Registry, *analysisTypes, error) {
 	types := newAnalysisTypes(nil)
 	collect := func(spec GraphSpec, where string) error {
 		for _, n := range spec.Nodes {
@@ -251,7 +251,7 @@ func prepareAnalysis(doc *Document) (*pulse.Registry, *analysisTypes, error) {
 		}
 	}
 
-	reg := pulse.NewRegistry()
+	reg := flow.NewRegistry()
 	names := make([]string, 0, len(types.parent))
 	for key := range types.parent {
 		if key.name != "" {
@@ -261,7 +261,7 @@ func prepareAnalysis(doc *Document) (*pulse.Registry, *analysisTypes, error) {
 	sort.Strings(names)
 	placeholderTag := ""
 	for _, name := range names {
-		if err := pulse.RegisterKey(reg, pulse.NewKey[any](name)); err != nil {
+		if err := flow.RegisterKey(reg, flow.NewKey[any](name)); err != nil {
 			return nil, nil, err
 		}
 		placeholderTag, _ = reg.TypeTagOf(name)
@@ -272,7 +272,7 @@ func prepareAnalysis(doc *Document) (*pulse.Registry, *analysisTypes, error) {
 			n := &spec.Nodes[i]
 			if n.Uses != "" && !factories[n.Uses] {
 				// 占位执行体只满足 NewNode 的形状要求；分析从不启动这张图。
-				if err := reg.Register(n.Uses, func(*pulse.RunCtx) error { return nil }); err != nil {
+				if err := reg.Register(n.Uses, func(*flow.RunCtx) error { return nil }); err != nil {
 					return GraphSpec{}, err
 				}
 				factories[n.Uses] = true
@@ -307,7 +307,7 @@ func prepareAnalysis(doc *Document) (*pulse.Registry, *analysisTypes, error) {
 
 // connect 把文档声明接到实际所在层，再让整树的非固定绑定共用同一套标签等式。
 // spec 为 nil 的层来自宿主，只经显式绑定取得标签，不能按同名键套用文档标签。
-func (t *analysisTypes) connect(top *pulse.Topology, spec *GraphSpec, graphs map[string]GraphSpec) error {
+func (t *analysisTypes) connect(top *flow.Topology, spec *GraphSpec, graphs map[string]GraphSpec) error {
 	yamlChildren := make(map[string]string)
 	if spec != nil {
 		link := func(name string) error {
@@ -319,7 +319,7 @@ func (t *analysisTypes) connect(top *pulse.Topology, spec *GraphSpec, graphs map
 		// YAML 子图的接口由挂载点声明，包含只出现在 in/out 的透传键。
 		// 根图接口还可能来自宿主；它们只能由本层文档实际提到的键接入。
 		if top.Graph.Path != "" {
-			for _, ports := range [][]pulse.KeyShape{top.Graph.InPorts, top.Graph.OutPorts} {
+			for _, ports := range [][]flow.KeyShape{top.Graph.InPorts, top.Graph.OutPorts} {
 				for _, k := range ports {
 					if err := link(k.Name); err != nil {
 						return err
@@ -379,8 +379,8 @@ func (t *analysisTypes) connect(top *pulse.Topology, spec *GraphSpec, graphs map
 }
 
 // restore 只改类型标签，静态来源、接线、端口声明序和 Problems 都由引擎产出。
-func (t *analysisTypes) restore(top *pulse.Topology) {
-	keys := func(shapes []pulse.KeyShape) {
+func (t *analysisTypes) restore(top *flow.Topology) {
+	keys := func(shapes []flow.KeyShape) {
 		for i := range shapes {
 			shapes[i].Type = t.tag(analysisKey{name: shapes[i].Name, path: top.Graph.Path})
 		}

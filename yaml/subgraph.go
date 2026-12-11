@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Luo-root/pulse"
 	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 声明式装配里的「一步 = 一张子图」（#295、#313 阶段 1）。
@@ -147,12 +147,11 @@ func declaredKeys(spec GraphSpec) (required, provided map[string]bool) {
 	return required, provided
 }
 
-// subBinds 把一条 `graph:` 节点的 `in` / `out` 翻成引擎的绑定（`pulse.InRef` /
-// `pulse.OutRef`）。
+// subBinds 把 `graph:` 节点的 `in` / `out` 映射到 [flow.InRef] 和 [flow.OutRef]。
 //
 // 顺序**确定**（键名排序）：父侧节点的 Requires / Provides 顺序跟着它走，
 // 报错也才稳定。
-func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *pulse.Registry) ([]pulse.SubBind, error) {
+func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *flow.Registry) ([]flow.SubBind, error) {
 	if len(n.In)+len(n.Out) == 0 {
 		return nil, fmt.Errorf("node %q: a graph node needs in/out to say what this step eats and produces", n.ID)
 	}
@@ -173,28 +172,28 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *pulse.Registry
 	// 另写一条比对逻辑；键没登记、type 写错也都在这两次查表里出结果。
 	//
 	// 闭包复用本次挂载的节点 ID、子图名和 Registry。把登记表返回的键引用直接
-	// 交给根包的 InRef 或 OutRef，引用持有的名称和类型由引擎管理。
-	bind := func(childKey, parentKey string, in bool) (pulse.SubBind, error) {
+	// 交给 flow.InRef 或 flow.OutRef，引用持有的名称和类型由引擎管理。
+	bind := func(childKey, parentKey string, in bool) (flow.SubBind, error) {
 		tag, ok := reg.TypeTagOf(childKey)
 		if !ok {
-			return pulse.SubBind{}, fmt.Errorf("node %q: graph %q binds key %q, which is not registered",
+			return flow.SubBind{}, fmt.Errorf("node %q: graph %q binds key %q, which is not registered",
 				n.ID, graphName, childKey)
 		}
 		childRef, err := reg.ResolveKey(childKey, tag)
 		if err != nil {
-			return pulse.SubBind{}, fmt.Errorf("node %q: %w", n.ID, err)
+			return flow.SubBind{}, fmt.Errorf("node %q: %w", n.ID, err)
 		}
 		parentRef, err := reg.ResolveKey(parentKey, tag)
 		if err != nil {
-			return pulse.SubBind{}, fmt.Errorf("node %q binds %q: %w", n.ID, parentKey, err)
+			return flow.SubBind{}, fmt.Errorf("node %q binds %q: %w", n.ID, parentKey, err)
 		}
 		if in {
-			return pulse.InRef(parentRef, childRef), nil
+			return flow.InRef(parentRef, childRef), nil
 		}
-		return pulse.OutRef(childRef, parentRef), nil
+		return flow.OutRef(childRef, parentRef), nil
 	}
 
-	binds := make([]pulse.SubBind, 0, len(n.In)+len(n.Out))
+	binds := make([]flow.SubBind, 0, len(n.In)+len(n.Out))
 	// **透传**：同一条子侧键既挂在 `in:` 又挂在 `out:`。它是一条声明——父侧喂进去的值
 	// 就是这条出口的值（引擎的出口判据同样认它：同名入口 + 出口是透传，见
 	// problemsOutputsLocked）。所以下面两条「内部得有人读 / 有人产出」对透传不适用：
@@ -247,17 +246,17 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *pulse.Registry
 }
 
 // seedBinds 供实际挂载与未引用模板共用：一次构造同时对账类型/值并保留固定 skip 事实。
-func seedBinds(reg *pulse.Registry, graphName string, seeds []SeedSpec) ([]pulse.SubBind, error) {
-	binds := make([]pulse.SubBind, 0, len(seeds))
+func seedBinds(reg *flow.Registry, graphName string, seeds []SeedSpec) ([]flow.SubBind, error) {
+	binds := make([]flow.SubBind, 0, len(seeds))
 	for _, s := range sortedSeeds(seeds) {
 		var (
-			b   pulse.SubBind
+			b   flow.SubBind
 			err error
 		)
 		if s.Skip {
-			b, err = pulse.FixSkipByName(reg, s.Key.Name, s.Key.Type)
+			b, err = flow.FixSkipByName(reg, s.Key.Name, s.Key.Type)
 		} else {
-			b, err = pulse.FixByName(reg, s.Key.Name, s.Key.Type, s.From.Value)
+			b, err = flow.FixByName(reg, s.Key.Name, s.Key.Type, s.From.Value)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("graph %q seed %q: %w", graphName, s.Key.Name, err)
@@ -324,7 +323,7 @@ func mountedAt(path string) string {
 // 「真图装到一半报的那句」逐字相同。
 type assembler struct {
 	doc   Document
-	reg   *pulse.Registry
+	reg   *flow.Registry
 	opts  LoadOptions
 	check bool
 }
@@ -337,7 +336,7 @@ type assembler struct {
 // 引用环已经在 `checkGraphRefs` 拦掉了，这里不会转圈。
 //
 // `m` 说这批声明装在哪一层（根层传 `{id: GraphID}`），报错与观测都按它定位。
-func (a *assembler) addNodes(g *pulse.Graph, specs []NodeSpec, m mount) error {
+func (a *assembler) addNodes(g *flow.Graph, specs []NodeSpec, m mount) error {
 	for i, n := range specs {
 		if n.ID == "" {
 			return fmt.Errorf("pulse/yaml: %snodes[%d] missing id", at(m.where), i)
@@ -372,7 +371,7 @@ func (a *assembler) addNodes(g *pulse.Graph, specs []NodeSpec, m mount) error {
 			if err != nil {
 				return fmt.Errorf("pulse/yaml: %snode %q provides: %w", at(m.where), n.ID, err)
 			}
-			if err := g.Add(pulse.NewNode(n.ID, n.Description, requires, provides, run, aspects...)); err != nil {
+			if err := g.Add(flow.NewNode(n.ID, n.Description, requires, provides, run, aspects...)); err != nil {
 				return fmt.Errorf("pulse/yaml: %snode %q: %w", at(m.where), n.ID, err)
 			}
 
@@ -385,7 +384,7 @@ func (a *assembler) addNodes(g *pulse.Graph, specs []NodeSpec, m mount) error {
 
 // addSubNode 装一格 `graph:` 节点：边界先由 `in` / `out` 翻成绑定，再把这一处的
 // 子图（或它的工厂）挂上去。
-func (a *assembler) addSubNode(g *pulse.Graph, n NodeSpec, m mount, aspects []pulse.Aspect) error {
+func (a *assembler) addSubNode(g *flow.Graph, n NodeSpec, m mount, aspects []flow.Aspect) error {
 	spec, ok := a.doc.Graphs[n.Graph]
 	if !ok {
 		return fmt.Errorf("pulse/yaml: %snode %q references unknown graph %q", at(m.where), n.ID, n.Graph)
@@ -415,7 +414,7 @@ func (a *assembler) addSubNode(g *pulse.Graph, n NodeSpec, m mount, aspects []pu
 	}
 	// 接线形状当场核对；静态判据等整棵校验树装完，由 checkSubgraphs 从根视图检查。
 	// 此处单独 child.Validate 会丢掉挂载点的 FixSkip、父侧别名与继承环境。
-	if err := pulse.Sub(g, n.ID, n.Description, binds, child, aspects...); err != nil {
+	if err := flow.Sub(g, n.ID, n.Description, binds, child, aspects...); err != nil {
 		return fmt.Errorf("pulse/yaml: %s%w", at(m.where), err)
 	}
 	return nil
@@ -424,9 +423,9 @@ func (a *assembler) addSubNode(g *pulse.Graph, n NodeSpec, m mount, aspects []pu
 // checkSubgraphs 只读整树视图中的已挂载子图，复用核心同一次检查的挂载事实。
 // 根层的问题仍由宿主补装后判断；声明入口不要求装配期已提供本轮输入。
 // 深层先报，保留 YAML 的 spec 名与绝对挂载路径，不重复包装祖先层。
-func (a *assembler) checkSubgraphs(top *pulse.Topology, specs []NodeSpec) error {
+func (a *assembler) checkSubgraphs(top *flow.Topology, specs []NodeSpec) error {
 	// 宿主 Option 可预置节点，完整图的下标不一定等于 spec 的下标；每层只建一次索引。
-	children := make(map[string]*pulse.Topology, len(top.Nodes))
+	children := make(map[string]*flow.Topology, len(top.Nodes))
 	for _, n := range top.Nodes {
 		children[n.ID] = n.Sub
 	}
@@ -463,18 +462,18 @@ func (a *assembler) checkSubgraphs(top *pulse.Topology, specs []NodeSpec) error 
 //     图级切面）都靠**继承**往下走（见各自的 godoc），逐层再声明一遍就成了「每层各一份」
 //     ——切面更糟，会一层叠一遍（两层两份、三层三份）。`Option` 是不透明闭包、没法挑着
 //     传，所以这里只传「该按层不同」的那一条：出口。
-func (a *assembler) buildChild(n NodeSpec, cm mount) (*pulse.Graph, error) {
+func (a *assembler) buildChild(n NodeSpec, cm mount) (*flow.Graph, error) {
 	spec := a.doc.Graphs[n.Graph]
 
-	var opts []pulse.Option
+	var opts []flow.Option
 	if !a.check && a.opts.ObserverFor != nil {
 		if o := a.opts.ObserverFor(cm.path); o != nil {
-			opts = append(opts, pulse.WithObserver(o))
+			opts = append(opts, flow.WithObserver(o))
 		}
 	}
 	// 两遍的子图都继承根选项：逐层重声明会把共享额度池拆开，也会重复叠加图级切面。
 	// 校验树只省去 ObserverFor，额度和切面由完整树按真实挂载关系推导。
-	child, err := pulse.New(cm.id, spec.Description, opts...)
+	child, err := flow.New(cm.id, spec.Description, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +496,7 @@ func (a *assembler) buildChild(n NodeSpec, cm mount) (*pulse.Graph, error) {
 //
 // 为什么必须有：子图里那些节点读 `in:` 喂进来的键，而值要等运行期才送得进去——静态校验
 // 子图时，这条键就是「没人提供、也不是入口」。端口把「这本来就是外部输入」说清楚
-// （静态来源是 `pulse.SourceInput`），于是「忘了接线」与「本来就是这张图的接口」分得开；
+// （静态来源是 [flow.SourceInput]），于是「忘了接线」与「本来就是这张图的接口」分得开；
 // 端口同时也是**父侧唯一能接的接线面**（`Sub` 只认声明过的端口，接到子图内部的中间 Key
 // 是静态错）。
 //
@@ -505,7 +504,7 @@ func (a *assembler) buildChild(n NodeSpec, cm mount) (*pulse.Graph, error) {
 //
 // 按**引用点**各声明各的：同一张 spec 挂两处、两边的 `in:` 不一样时，两张实例的接口面
 // 本来就不同——这正是「按引用点校验」（#298）在静态装配里的落点。
-func (a *assembler) declarePorts(child *pulse.Graph, n NodeSpec, spec GraphSpec) error {
+func (a *assembler) declarePorts(child *flow.Graph, n NodeSpec, spec GraphSpec) error {
 	in, err := a.ports(n.ID, n.In, "in")
 	if err != nil {
 		return err
@@ -528,8 +527,8 @@ func (a *assembler) declarePorts(child *pulse.Graph, n NodeSpec, spec GraphSpec)
 }
 
 // seedPorts 把子图 `seeds:` 里那几条键翻成端口声明（顺序按键名排序，与 Fix 绑定同序）。
-func (a *assembler) seedPorts(nodeID string, spec GraphSpec) ([]pulse.Port, error) {
-	out := make([]pulse.Port, 0, len(spec.Seeds))
+func (a *assembler) seedPorts(nodeID string, spec GraphSpec) ([]flow.Port, error) {
+	out := make([]flow.Port, 0, len(spec.Seeds))
 	for _, s := range sortedSeeds(spec.Seeds) {
 		tag, ok := a.reg.TypeTagOf(s.Key.Name)
 		if !ok {
@@ -539,7 +538,7 @@ func (a *assembler) seedPorts(nodeID string, spec GraphSpec) ([]pulse.Port, erro
 		if err != nil {
 			return nil, fmt.Errorf("pulse/yaml: node %q seed: %w", nodeID, err)
 		}
-		out = append(out, pulse.PortRef(ref))
+		out = append(out, flow.PortRef(ref))
 	}
 	return out, nil
 }
@@ -548,8 +547,8 @@ func (a *assembler) seedPorts(nodeID string, spec GraphSpec) ([]pulse.Port, erro
 // 校验与报文才稳定）。
 //
 // 空集返回空切片：`DeclareInput()` 本身把零个端口当无事发生，所以两侧都可以无条件调。
-func (a *assembler) ports(nodeID string, keys map[string]string, side string) ([]pulse.Port, error) {
-	out := make([]pulse.Port, 0, len(keys))
+func (a *assembler) ports(nodeID string, keys map[string]string, side string) ([]flow.Port, error) {
+	out := make([]flow.Port, 0, len(keys))
 	for _, name := range sortedMapKeys(keys) {
 		tag, ok := a.reg.TypeTagOf(name)
 		if !ok {
@@ -559,7 +558,7 @@ func (a *assembler) ports(nodeID string, keys map[string]string, side string) ([
 		if err != nil {
 			return nil, fmt.Errorf("pulse/yaml: node %q %s: %w", nodeID, side, err)
 		}
-		out = append(out, pulse.PortRef(ref))
+		out = append(out, flow.PortRef(ref))
 	}
 	return out, nil
 }
@@ -575,13 +574,13 @@ func (a *assembler) ports(nodeID string, keys map[string]string, side string) ([
 //
 // 收集顺序是确定的（节点声明序 × Requires 顺序 × 首次出现），所以端口表与报文顺序都稳定。
 // 同时返回校验宿主的入口与普通 In 绑定，仍不为未知入口编造值或 skip。
-func (a *assembler) declareSpecInputs(g *pulse.Graph, name string) ([]pulse.Port, []pulse.SubBind, error) {
-	var ports []pulse.Port
-	var binds []pulse.SubBind
+func (a *assembler) declareSpecInputs(g *flow.Graph, name string) ([]flow.Port, []flow.SubBind, error) {
+	var ports []flow.Port
+	var binds []flow.SubBind
 	seen := make(map[string]struct{})
 	for _, ns := range g.Topology().Nodes {
 		for _, ks := range ns.Requires {
-			if ks.From.Kind != pulse.SourceNone {
+			if ks.From.Kind != flow.SourceNone {
 				continue
 			}
 			if _, dup := seen[ks.Name]; dup {
@@ -592,9 +591,9 @@ func (a *assembler) declareSpecInputs(g *pulse.Graph, name string) ([]pulse.Port
 			if err != nil {
 				return nil, nil, fmt.Errorf("%s%w", at(name), err)
 			}
-			ports = append(ports, pulse.PortRef(ref))
+			ports = append(ports, flow.PortRef(ref))
 			// 校验宿主用普通 In 接入口，不制造值或 skip；未来输入仍是未知。
-			binds = append(binds, pulse.InRef(ref, ref))
+			binds = append(binds, flow.InRef(ref, ref))
 		}
 	}
 	if err := g.DeclareInput(ports...); err != nil {
@@ -605,19 +604,19 @@ func (a *assembler) declareSpecInputs(g *pulse.Graph, name string) ([]pulse.Port
 
 // templateTopology 只在有固定 seed 时加一层校验宿主，让事实走现有 Fix/FixSkip
 // 管道。未知入口仍用 In；不建执行、不调用 Validate，也不把宿主结构带进模板。
-func templateTopology(g *pulse.Graph, seeded []pulse.SubBind, ports []pulse.Port, unknown []pulse.SubBind) (*pulse.Topology, error) {
+func templateTopology(g *flow.Graph, seeded []flow.SubBind, ports []flow.Port, unknown []flow.SubBind) (*flow.Topology, error) {
 	if len(seeded) == 0 {
 		return g.Topology(), nil
 	}
 	// 默认声明已在 g 上，空宿主不重放也不重复声明它们。
-	host, err := pulse.New(g.ID(), "")
+	host, err := flow.New(g.ID(), "")
 	if err != nil {
 		return nil, err
 	}
 	if err := host.DeclareInput(ports...); err != nil {
 		return nil, err
 	}
-	if err := pulse.Sub(host, "template", "", append(seeded, unknown...), g); err != nil {
+	if err := flow.Sub(host, "template", "", append(seeded, unknown...), g); err != nil {
 		return nil, err
 	}
 	// inspect 与嵌套定位只看 spec；未知流别名的分流等诊断可能归到宿主，

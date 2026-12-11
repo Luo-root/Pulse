@@ -74,11 +74,13 @@ go list -m -json github.com/Luo-root/pulse
 
 ## 可选包
 
-各包都属于同一 Go 模块，安装根模块后即可导入：
+各包都属于同一 Go 模块。普通工作流使用 `pulse`，按需导入流与检查点、错误、观测和 YAML 入口。
 
 ```go
 import (
 	"github.com/Luo-root/pulse"
+	pulseerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )

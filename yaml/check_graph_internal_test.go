@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 // 完整树检查仍拒绝已挂载子树的额度问题；校验子图自身不重复声明根选项。
@@ -13,7 +14,7 @@ import (
 func TestCheckMountedSubgraphsKeepsInheritedQuota(t *testing.T) {
 	for _, max := range []int{1, 2} {
 		t.Run(fmt.Sprintf("max=%d", max), func(t *testing.T) {
-			reg := pulse.NewRegistry()
+			reg := flow.NewRegistry()
 			reg.MustRegister("noop", func(*pulse.RunCtx) error { t.Error("check must not run"); return nil })
 			spec := GraphSpec{Nodes: []NodeSpec{{ID: "noop", Uses: "noop"}}}
 			a := &assembler{
@@ -26,10 +27,10 @@ func TestCheckMountedSubgraphsKeepsInheritedQuota(t *testing.T) {
 				t.Fatal(err)
 			}
 			stream := pulse.NewKey[<-chan int]("quota-stream")
-			if err := pulse.Produce(child, "writer", "", stream, func(*pulse.RunCtx, func(int) error) error { return nil }); err != nil {
+			if err := flow.Produce(child, "writer", "", stream, func(*pulse.RunCtx, func(int) error) error { return nil }); err != nil {
 				t.Fatalf("unmounted child inherits quota only at its mount, rather than redeclaring root options: %v", err)
 			}
-			if err := pulse.Consume(child, "reader", "", stream, func(*pulse.RunCtx, int) error { return nil }); err != nil {
+			if err := flow.Consume(child, "reader", "", stream, func(*pulse.RunCtx, int) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
 			spec.Nodes = append(spec.Nodes, NodeSpec{ID: "writer"}, NodeSpec{ID: "reader"})
@@ -72,11 +73,11 @@ func TestCheckGraphCarriesCapacity(t *testing.T) {
 			return nil, err
 		}
 		out := pulse.NewKey[<-chan int]("chk.out")
-		if err := pulse.Produce(g, "prod", "", out,
+		if err := flow.Produce(g, "prod", "", out,
 			func(rc *pulse.RunCtx, send func(int) error) error { return nil }); err != nil {
 			return nil, err
 		}
-		if err := pulse.Consume(g, "cons", "", out,
+		if err := flow.Consume(g, "cons", "", out,
 			func(rc *pulse.RunCtx, v int) error { return nil }); err != nil {
 			return nil, err
 		}

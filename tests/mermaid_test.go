@@ -10,6 +10,8 @@ import (
 	"time"
 
 	p "github.com/Luo-root/pulse"
+	coreerrors "github.com/Luo-root/pulse/core/errors"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func mermaidOK(t *testing.T, err error) {
@@ -70,17 +72,17 @@ func TestMermaidStaticGolden(t *testing.T) {
 	if err := g.Run(context.Background(), inputs); err != nil {
 		t.Fatal(err)
 	}
-	if got := g.Topology().Mermaid(nil, p.WithMermaidSnapshot(nil)); got != want {
+	if got := g.Topology().Mermaid(nil, flow.WithMermaidSnapshot(nil)); got != want {
 		t.Fatalf("纯静态输出不应受运行或 nil 选项影响：\n%s", got)
 	}
 }
 
 func TestMermaidEmpty(t *testing.T) {
-	var absent *p.Topology
-	if got := absent.Mermaid(p.WithMermaidSnapshot(&p.Snapshot{})); got != "flowchart TD\n" {
+	var absent *flow.Topology
+	if got := absent.Mermaid(flow.WithMermaidSnapshot(&flow.Snapshot{})); got != "flowchart TD\n" {
 		t.Fatalf("nil Topology = %q", got)
 	}
-	if got := (&p.Topology{}).Mermaid(); got != "flowchart TD\n  subgraph m0[\"graph\"]\n  end\n" {
+	if got := (&flow.Topology{}).Mermaid(); got != "flowchart TD\n  subgraph m0[\"graph\"]\n  end\n" {
 		t.Fatalf("零视图 = %q", got)
 	}
 }
@@ -260,18 +262,18 @@ func TestMermaidIDsDoNotCollideAcrossDomains(t *testing.T) {
 
 func TestMermaidUntrustedLabels(t *testing.T) {
 	payload := "end\"\r\n%%{init: {'securityLevel':'loose'}}%%\n<script>alert(1)</script>&#34;[#quot;](x)|\\n\x00\t"
-	key := p.KeyShape{Name: payload, Type: payload, From: p.Source{Kind: p.SourceInput}}
-	child := &p.Topology{Graph: p.GraphShape{ID: payload, Description: payload, Path: payload, InPorts: []p.KeyShape{key}}}
-	top := &p.Topology{
-		Graph: p.GraphShape{ID: payload, Description: payload, Path: payload,
-			InPorts: []p.KeyShape{key}, OutPorts: []p.KeyShape{{Name: "out" + payload, Type: payload}}},
-		Nodes: []p.NodeShape{
-			{ID: payload, Description: payload, Requires: []p.KeyShape{key}, Provides: []p.KeyShape{{Name: "out" + payload}}},
+	key := flow.KeyShape{Name: payload, Type: payload, From: flow.Source{Kind: flow.SourceInput}}
+	child := &flow.Topology{Graph: flow.GraphShape{ID: payload, Description: payload, Path: payload, InPorts: []flow.KeyShape{key}}}
+	top := &flow.Topology{
+		Graph: flow.GraphShape{ID: payload, Description: payload, Path: payload,
+			InPorts: []flow.KeyShape{key}, OutPorts: []flow.KeyShape{{Name: "out" + payload, Type: payload}}},
+		Nodes: []flow.NodeShape{
+			{ID: payload, Description: payload, Requires: []flow.KeyShape{key}, Provides: []flow.KeyShape{{Name: "out" + payload}}},
 			{ID: "sink", Description: payload},
-			{ID: "sub" + payload, Description: payload, Requires: []p.KeyShape{key}, Sub: child,
-				Binds: []p.BindShape{{Parent: payload, Child: payload, In: true}}},
+			{ID: "sub" + payload, Description: payload, Requires: []flow.KeyShape{key}, Sub: child,
+				Binds: []flow.BindShape{{Parent: payload, Child: payload, In: true}}},
 		},
-		Edges: []p.EdgeShape{{From: payload, To: "sink", Keys: []string{"out" + payload}}},
+		Edges: []flow.EdgeShape{{From: payload, To: "sink", Keys: []string{"out" + payload}}},
 	}
 	got := top.Mermaid()
 	doc := parseMermaid(t, got)
@@ -302,18 +304,18 @@ func TestMermaidUntrustedLabels(t *testing.T) {
 }
 
 func TestMermaidSnapshotMatching(t *testing.T) {
-	statuses := []p.NodeStatus{p.NodeStatusPending, p.NodeStatusWaiting, p.NodeStatusRunning, p.NodeStatusCompleted,
-		p.NodeStatusSkipped, p.NodeStatusFailed, p.NodeStatusCanceled, p.NodeStatus("future")}
-	top := &p.Topology{Graph: p.GraphShape{ID: "shape", Path: "mount"}}
-	s := &p.Snapshot{Graph: p.GraphState{ID: "shape", Path: "mount", Description: "SNAPSHOT_MUST_NOT_APPEAR", Err: errors.New("ERR_MUST_NOT_APPEAR")}}
+	statuses := []flow.NodeStatus{flow.NodeStatusPending, flow.NodeStatusWaiting, flow.NodeStatusRunning, flow.NodeStatusCompleted,
+		flow.NodeStatusSkipped, flow.NodeStatusFailed, flow.NodeStatusCanceled, flow.NodeStatus("future")}
+	top := &flow.Topology{Graph: flow.GraphShape{ID: "shape", Path: "mount"}}
+	s := &flow.Snapshot{Graph: flow.GraphState{ID: "shape", Path: "mount", Description: "SNAPSHOT_MUST_NOT_APPEAR", Err: errors.New("ERR_MUST_NOT_APPEAR")}}
 	for _, status := range statuses {
-		top.Nodes = append(top.Nodes, p.NodeShape{ID: string(status), Description: "declared"})
-		s.Nodes = append(s.Nodes, p.NodeState{ID: string(status), Status: status, Description: "SNAPSHOT_MUST_NOT_APPEAR",
-			Inputs: []p.KeyState{{Name: "INPUT_MUST_NOT_APPEAR"}}, Outputs: []p.KeyState{{Name: "OUTPUT_MUST_NOT_APPEAR"}},
+		top.Nodes = append(top.Nodes, flow.NodeShape{ID: string(status), Description: "declared"})
+		s.Nodes = append(s.Nodes, flow.NodeState{ID: string(status), Status: status, Description: "SNAPSHOT_MUST_NOT_APPEAR",
+			Inputs: []flow.KeyState{{Name: "INPUT_MUST_NOT_APPEAR"}}, Outputs: []flow.KeyState{{Name: "OUTPUT_MUST_NOT_APPEAR"}},
 			Err: errors.New("ERR_MUST_NOT_APPEAR")})
 	}
-	s.Nodes = append(s.Nodes, p.NodeState{ID: "GHOST_MUST_NOT_APPEAR", Status: p.NodeStatusCompleted})
-	got := top.Mermaid(p.WithMermaidSnapshot(s))
+	s.Nodes = append(s.Nodes, flow.NodeState{ID: "GHOST_MUST_NOT_APPEAR", Status: flow.NodeStatusCompleted})
+	got := top.Mermaid(flow.WithMermaidSnapshot(s))
 	doc := parseMermaid(t, got)
 	if len(doc.classes) != 7 || strings.Count(got, "classDef ") != 7 || strings.Contains(got, "MUST_NOT_APPEAR") {
 		t.Fatalf("只允许实际匹配的已知状态，got\n%s", got)
@@ -329,15 +331,15 @@ func TestMermaidSnapshotMatching(t *testing.T) {
 		t.Fatal("未知状态不应着色")
 	}
 	static := top.Mermaid()
-	for _, graph := range []p.GraphState{{ID: "other", Path: "mount"}, {ID: "shape", Path: "other"}} {
+	for _, graph := range []flow.GraphState{{ID: "other", Path: "mount"}, {ID: "shape", Path: "other"}} {
 		wrong := *s
 		wrong.Graph = graph
-		if got := top.Mermaid(p.WithMermaidSnapshot(&wrong)); got != static {
+		if got := top.Mermaid(flow.WithMermaidSnapshot(&wrong)); got != static {
 			t.Fatal("图 ID 或挂载路径不符时不应误染")
 		}
 	}
-	unknown := &p.Snapshot{Graph: s.Graph, Nodes: []p.NodeState{{ID: "future", Status: p.NodeStatus("future")}, {ID: "ghost", Status: p.NodeStatusFailed}}}
-	if got := top.Mermaid(p.WithMermaidSnapshot(unknown)); got != static {
+	unknown := &flow.Snapshot{Graph: s.Graph, Nodes: []flow.NodeState{{ID: "future", Status: flow.NodeStatus("future")}, {ID: "ghost", Status: flow.NodeStatusFailed}}}
+	if got := top.Mermaid(flow.WithMermaidSnapshot(unknown)); got != static {
 		t.Fatal("只有未知状态或不存在的节点时，不应生成任何样式")
 	}
 }
@@ -355,7 +357,7 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 			return err
 		}
 		if v == "skip" {
-			return p.NoValue()
+			return coreerrors.NoValue()
 		}
 		return p.Set(rc, out, "OUTPUT_SECRET_MUST_NOT_APPEAR")
 	})))
@@ -379,7 +381,7 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 	}
 	e := mermaidRun(t, root, inputs)
 	s := e.Snapshot()
-	doc := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(s)))
+	doc := parseMermaid(t, top.Mermaid(flow.WithMermaidSnapshot(s)))
 	for _, side := range []string{"left", "right"} {
 		status := "completed"
 		if side == "right" {
@@ -397,9 +399,9 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 	}
 	// 换错两处 Child 活句柄：节点同名、图 ID 相同，仍必须按 Path 拒绝。
 	wrong := *s
-	wrong.Nodes = append([]p.NodeState(nil), s.Nodes...)
+	wrong.Nodes = append([]flow.NodeState(nil), s.Nodes...)
 	wrong.Nodes[0].Child, wrong.Nodes[1].Child = wrong.Nodes[1].Child, wrong.Nodes[0].Child
-	misplaced := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(&wrong)))
+	misplaced := parseMermaid(t, top.Mermaid(flow.WithMermaidSnapshot(&wrong)))
 	if len(misplaced.classes) != 2 {
 		t.Fatalf("错挂的子执行不应给内部 work 着色：%v", misplaced.classes)
 	}
@@ -415,7 +417,7 @@ func TestMermaidRealExecutionChildStates(t *testing.T) {
 	if s2.Nodes[1].Child == nil {
 		t.Fatal("跳过入口不应阻止创建子执行")
 	}
-	doc2 := parseMermaid(t, top.Mermaid(p.WithMermaidSnapshot(s2)))
+	doc2 := parseMermaid(t, top.Mermaid(flow.WithMermaidSnapshot(s2)))
 	work := doc2.vertex(t, "leaf @ right", "work · skipped")
 	if doc2.classes[work] != "skipped" || len(doc2.graphs) != 3 {
 		t.Fatal("子节点应保留真实跳过状态和完整静态子树")
@@ -445,7 +447,7 @@ func TestMermaidRealFailedChild(t *testing.T) {
 	if err := e.Wait(); !errors.Is(err, failure) {
 		t.Fatalf("Wait = %v", err)
 	}
-	got := root.Topology().Mermaid(p.WithMermaidSnapshot(e.Snapshot()))
+	got := root.Topology().Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))
 	doc := parseMermaid(t, got)
 	if len(doc.classes) != 2 || strings.Contains(got, "MUST_NOT_APPEAR") {
 		t.Fatalf("失败父节点和失败子节点都应可见而不泄露载荷：\n%s", got)
@@ -470,7 +472,7 @@ func TestMermaidRealFailedChild(t *testing.T) {
 	other := mermaidRun(t, otherRoot, p.Inputs{}).Snapshot()
 	s := e.Snapshot()
 	s.Nodes[0].Child = other.Nodes[0].Child
-	wrong := parseMermaid(t, root.Topology().Mermaid(p.WithMermaidSnapshot(s)))
+	wrong := parseMermaid(t, root.Topology().Mermaid(flow.WithMermaidSnapshot(s)))
 	if len(wrong.classes) != 1 {
 		t.Fatalf("同路径的其他定义误染了 work：%v", wrong.classes)
 	}
@@ -515,7 +517,7 @@ func TestMermaidRunningChildSnapshot(t *testing.T) {
 	}
 	top := root.Topology()
 	for i := 0; i < 8; i++ {
-		got := top.Mermaid(p.WithMermaidSnapshot(e.Snapshot()))
+		got := top.Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))
 		doc := parseMermaid(t, got)
 		if len(doc.classes) != 2 || strings.Contains(got, "MUST_NOT_APPEAR") {
 			t.Fatalf("运行中的挂载和子节点应各有状态：\n%s", got)

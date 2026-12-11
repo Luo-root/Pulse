@@ -6,13 +6,13 @@ Pulse 提供图执行核心，以及可按需引入的观测和 YAML 装配包�
 
 | 导入路径 | 职责 | 依赖 | 参考入口 |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | 工作流、键、节点的常用入口与兼容转发 | 标准库、同模块的 `core/flow` 和 `core/errors` | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse` | 普通工作流的定义、装配、运行与结果读取入口 | 标准库、同模块的 `core/flow` | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
 | `github.com/Luo-root/pulse/core/flow` | 图定义、执行、节点与端口、子图、切面、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` | [core/flow 包参考](/packages/core/flow/) |
 | `github.com/Luo-root/pulse/core/errors` | 公开哨兵、结构化错误及错误链判据 | 标准库 | [core/errors 包参考](/packages/core/errors/) · [错误与排查](/reference/errors) |
-| `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化 Record，输出文本、slog、内存或异步记录 | `pulse` + 标准库 | [observe 包参考](/packages/observe/) |
-| `github.com/Luo-root/pulse/yaml` | 按登记的 Run 执行体装配 YAML 图，生成输入计划或静态拓扑 | `pulse` + `core/errors` + `gopkg.in/yaml.v3` + 标准库 | [yaml 包参考](/packages/yaml/) |
+| `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化 Record，输出文本、slog、内存或异步记录 | `core/flow`、标准库 | [observe 包参考](/packages/observe/) |
+| `github.com/Luo-root/pulse/yaml` | 按登记的 Run 执行体装配 YAML 图，生成输入计划或静态拓扑 | `core/flow`、`core/errors`、`gopkg.in/yaml.v3`、标准库 | [yaml 包参考](/packages/yaml/) |
 
-`observe` 和 `yaml` 依赖根包 `pulse`，两者可独立选用。只导入根包即可使用图引擎，无需第三方依赖。
+只导入根包即可完成普通工作流。使用流、检查点、Registry、事件接入或显式引用状态视图类型时，导入 `core/flow`。`observe` 和 `yaml` 直接依赖 `core/flow`，两者可独立使用。
 
 ## 按问题查阅
 

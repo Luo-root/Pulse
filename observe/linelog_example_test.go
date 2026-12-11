@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -32,7 +32,7 @@ func Example_hostRenderer() {
 		// 域事实取自 attrs：Get[T] 拿类型化值（不经 any），**看 ok 位**——
 		// 缺属性很正常（不是每条记录都带节点），缺了按自己的版式渲染
 		// 占位符，别把零值当有值
-		node, ok := observe.Get[string](r.Attrs, pulse.AttrNode)
+		node, ok := observe.Get[string](r.Attrs, flow.AttrNode)
 		if !ok {
 			node = "-" // 占位是版式选择；内置版式缺列同样用 `-`
 		}
@@ -66,7 +66,7 @@ func Example_hostRenderer() {
 
 	rec := observe.Record{Event: observe.EventNodeRunFinished, Duration: 7620 * time.Microsecond}
 	rec.Time = time.Date(2026, 9, 14, 12, 42, 3, 0, time.UTC)
-	observe.Set(&rec.Attrs, pulse.AttrNode, "summarize")
+	observe.Set(&rec.Attrs, flow.AttrNode, "summarize")
 	observe.Set(&rec.Attrs, "host.steps", int64(3))
 	sink.Write(rec)
 
@@ -88,7 +88,7 @@ func TestHostRendererNoAlloc(t *testing.T) {
 		Duration: 7620 * time.Microsecond,
 	}
 	rec.Time = time.Date(2026, 9, 14, 12, 42, 3, 0, time.UTC)
-	observe.Set(&rec.Attrs, pulse.AttrNode, "summarize")
+	observe.Set(&rec.Attrs, flow.AttrNode, "summarize")
 	observe.Set(&rec.Attrs, "host.steps", int64(3))
 
 	s := observe.NewLineSink(io.Discard, observe.WithRenderer(

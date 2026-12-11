@@ -63,6 +63,6 @@ only skip causes false
 
 受管流用 `err == io.EOF` 识别正常读取结束。若生产者以 `io.EOF` 失败，可用 `errors.Is(err, io.EOF)` 追溯原因。`ConsumeStream` 在回调直接返回 `ErrStreamStopped` 时，成功确认当前消息后停止读取组。 [流式处理指南](../../site/guide/streams.md)
 
-## 根包兼容入口
+## 从根包迁移
 
-根包 `pulse` 保留同名错误类型别名、哨兵变量和 `NoValue` 转发。引擎使用本包定义的哨兵常量，给根包变量重新赋值只会改变该变量。升级时如涉及反射类型、YAML 类型标签或直接序列化错误，请查阅迁移说明。 [迁移说明](../../site/reference/migration.md#迁移至共享错误包) · [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse/core/errors)
+旧代码从根包引用的错误类型、哨兵与 `NoValue` 统一改用本包。下面的迁移说明列明哨兵常量、反射类型、YAML 标签及直接序列化的变化。 [迁移说明](../../site/reference/migration.md#迁移至共享错误包) · [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse/core/errors)

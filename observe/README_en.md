@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` converts the Pulse engine's `Observer` callbacks into structured `Record`s and sends them to a host-selected `Sink`. This page is a package reference for configuration, events and sinks. For a step-by-step integration, see the [graph observation guide](https://luo-root.github.io/pulse/en/guide/observability).
 
-The dependency direction is `pulse` ← `observe`. This package depends only on the root `pulse` package and the standard library; importing the root package does not require observation.
+This package depends directly on `core/flow` event types and the Go standard library. The example builds the workflow with `pulse` and sets its observer with `flow`.
 
 ## Installation
 
@@ -25,6 +25,7 @@ import (
 	"os"
 
 	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -60,7 +61,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
-	if err := g.Run(context.Background(), pulse.Inputs{}, pulse.WithExecObserver(obs)); err != nil {
+	if err := g.Run(context.Background(), pulse.Inputs{}, flow.WithExecObserver(obs)); err != nil {
 		return err
 	}
 	return nil
@@ -73,7 +74,7 @@ A successful run emits `pulse.graph_started`, `pulse.node_wait_finished`, `pulse
 
 ## Configuration and identity
 
-`NewRecordObserver(cfg)` returns `(pulse.Observer, error)`. A nil `cfg.Sink` returns `ErrNilSink`.
+`NewRecordObserver(cfg)` returns `(flow.Observer, error)`. A nil `cfg.Sink` returns `ErrNilSink`.
 
 | `ObserveConfig` field | Purpose | Usage |
 |---|---|---|
@@ -94,7 +95,7 @@ These identities serve different purposes from the engine's execution identity:
 
 Node records also carry `pulse.node`; run-level records do not carry a node attribute. The root Site.Path is empty, so ordinary configuration omits `pulse.path` there. Every engine-run record carries `pulse.execution`; graph + path alone cannot distinguish concurrent runs.
 
-The observer accounts by execution identity and can safely serve multiple graphs and concurrent executions. Reusing a configuration with one fixed TraceID, however, correlates independent requests. For a reusable graph, create configuration and an observer for each run and inject it with `pulse.WithExecObserver(obs)`, as in the example. The Sink may be shared. Use `pulse.WithObserver(obs)` for a definition-level default. Both options replace a single observer; use `pulse.MultiObserver` to compose it with a host observer.
+The observer accounts by execution identity and can safely serve multiple graphs and concurrent executions. Reusing a configuration with one fixed TraceID, however, correlates independent requests. For a reusable graph, create configuration and an observer for each run and inject it with `flow.WithExecObserver(obs)`, as in the example. The Sink may be shared. Use `flow.WithObserver(obs)` for a definition-level default. Both options replace a single observer; use `flow.MultiObserver` to compose it with a host observer.
 
 A child without its own observer inherits the parent's effective observer. Each callback carries the mount position, so one Sink can receive records for the entire execution tree. Read the structural tree and live executions through Topology and execution snapshots; Record remains a flat envelope.
 
@@ -146,7 +147,7 @@ The five Observer callback types do not map one-to-one onto these five Record ev
 
 ### Automatic aspect records
 
-`NewRecordObserver` also implements Core's optional `pulse.AspectObserver`. Installation is unchanged: existing `pulse.Retry(3, delay)` and `pulse.Timeout(d)` usage automatically produces `EventAspect` (`pulse.aspect`), without business-body logging or repeated node Waiting/Running callbacks. Existing Observer implementations still need only five methods. `MultiObserver` fans out the optional interface with panic isolation per member.
+`NewRecordObserver` also implements Core's optional `flow.AspectObserver`. Installation is unchanged: existing `pulse.Retry(3, delay)` and `pulse.Timeout(d)` usage automatically produces `EventAspect` (`pulse.aspect`), without business-body logging or repeated node Waiting/Running callbacks. Existing Observer implementations still need only five methods. `MultiObserver` fans out the optional interface with panic isolation per member.
 
 | `pulse.aspect.phase` | Actual fact | `Status` / `Duration` |
 |---|---|---|
@@ -173,7 +174,7 @@ The wrapper reports only this invocation's started/finished. Business facts such
 | Node path | Node records |
 |---|---|
 | All inputs skip; the body never runs | One waiting-finished record with status `skipped` |
-| The body enters Run and returns `pulse.NoValue()` | Waiting-finished record + execution-finished record with status `skipped` |
+| The body enters Run and returns `NoValue()` from `core/errors` | Waiting-finished record + execution-finished record with status `skipped` |
 | An Aspect fails or cancels before next | One untimed node_finished, with graph, execution, path and node attribution |
 | An Aspect succeeds or normally skips before next | No invented waiting or execution records |
 | A checkpoint-restored completed / skipped node | No invented business timing records; Durable events describe restoration |
@@ -198,7 +199,7 @@ Execution state changes before callbacks, so a callback can read `e.Snapshot()`.
 
 Snapshot samples the definition, node state and slots separately; it is not an atomic view of one instant. Child is the live child Execution from the latest created attempt, retained after failure or cancellation. Calling Child.Snapshot samples another instant. The graph becomes terminal during Wait finalization; Start alone leaves it running.
 
-Use `g.Topology().Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))` to overlay current state on static structure. Without a snapshot it draws structure only. Fixed values and error text do not enter the Mermaid diagram.
+Use `g.Topology().Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))` to overlay current state on static structure. Without a snapshot it draws structure only. Fixed values and error text do not enter the Mermaid diagram.
 
 ## Choosing and implementing a Sink
 
