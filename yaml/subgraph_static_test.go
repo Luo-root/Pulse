@@ -46,7 +46,7 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 			for _, entry := range []string{"Load", "Analyze"} {
 				t.Run(fmt.Sprintf("hostSub=%t/%s/%s", hostSub, tc.name, entry), func(t *testing.T) {
 					var hostCalls, factoryCalls atomic.Int32
-					prefix := pulse.Option(func(g *pulse.Graph) {
+					prefix := flow.Option(func(g *pulse.Graph) {
 						must := func(err error) {
 							if err != nil {
 								panic(err)
@@ -60,9 +60,9 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 						child, err := pulse.New("host-child", "")
 						must(err)
 						input := pulse.NewKey[int]("host.input")
-						must(child.DeclareInput(pulse.NewPort(input)))
-						must(child.Add(pulse.NewNode("host-leaf", "", pulse.Requires(input), nil, run)))
-						must(pulse.Sub(g, "host-prefix", "host mount", []pulse.SubBind{pulse.Fix(input, 1)}, child))
+						must(child.DeclareInput(flow.NewPort(input)))
+						must(child.Add(pulse.NewNode("host-leaf", "", flow.Requires(input), nil, run)))
+						must(flow.Sub(g, "host-prefix", "host mount", []flow.SubBind{flow.Fix(input, 1)}, child))
 					})
 					reg := flow.NewRegistry()
 					out, result := pulse.NewKey[int]("child.out"), pulse.NewKey[int]("result")
@@ -71,7 +71,7 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 					flow.MustRegisterKey(reg, pulse.NewKey[int]("missing"))
 					reg.MustRegister("emit", func(rc *pulse.RunCtx) error { factoryCalls.Add(1); return pulse.Set(rc, out, 9) })
 					observerCalls := 0
-					opts := pulseyaml.LoadOptions{GraphID: "prefix", Graph: []pulse.Option{prefix}, ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}
+					opts := pulseyaml.LoadOptions{GraphID: "prefix", Graph: []flow.Option{prefix}, ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}
 					var g *pulse.Graph
 					var plan *pulseyaml.SeedPlan
 					var top *flow.Topology
@@ -120,12 +120,12 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 					if entry == "Analyze" {
 						return
 					}
-					if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+					if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 						t.Fatal(err)
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 					defer cancel()
-					e, err := g.NewExecution(ctx, pulse.Inputs{})
+					e, err := g.NewExecution(ctx, flow.Inputs{})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -135,7 +135,7 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 					if err := e.Wait(); err != nil {
 						t.Fatal(err)
 					}
-					if value, state, err := pulse.ReadOutput(e, result); err != nil || value != 9 || state != pulse.SlotStateReady || hostCalls.Load() != 1 || factoryCalls.Load() != 1 {
+					if value, state, err := flow.ReadOutput(e, result); err != nil || value != 9 || state != flow.SlotStateReady || hostCalls.Load() != 1 || factoryCalls.Load() != 1 {
 						t.Fatalf("host and YAML bodies must run once with result 9: value=%d state=%s host=%d factory=%d err=%v", value, state, hostCalls.Load(), factoryCalls.Load(), err)
 					}
 				})
@@ -155,7 +155,7 @@ func TestLoadTemplateKeepsHostNodesAtRoot(t *testing.T) {
 				}
 				run := func(*pulse.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
 				reg.MustRegister("f", run)
-				opts := pulseyaml.LoadOptions{GraphID: "isolated-template", Graph: []pulse.Option{func(g *pulse.Graph) {
+				opts := pulseyaml.LoadOptions{GraphID: "isolated-template", Graph: []flow.Option{func(g *pulse.Graph) {
 					if err := g.Add(pulse.NewNode("host", "", nil, nil, run)); err != nil {
 						t.Fatal(err)
 					}
@@ -199,13 +199,13 @@ func TestLoadTemplateDoesNotReplayHostOptions(t *testing.T) {
 					run := func(*pulse.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
 					reg.MustRegister("f", run)
 					calls := 0
-					opts := pulseyaml.LoadOptions{GraphID: "option-count", Graph: []pulse.Option{func(g *pulse.Graph) {
+					opts := pulseyaml.LoadOptions{GraphID: "option-count", Graph: []flow.Option{func(g *pulse.Graph) {
 						calls++
 						var requires []pulse.Key[int]
 						if hostOnlyKey {
 							requires = append(requires, pulse.NewKey[int]("host.only"))
 						}
-						if err := g.Add(pulse.NewNode("host", "", pulse.Requires(requires...), nil, run)); err != nil {
+						if err := g.Add(pulse.NewNode("host", "", flow.Requires(requires...), nil, run)); err != nil {
 							t.Fatal(err)
 						}
 					}}}
@@ -250,16 +250,16 @@ func TestLoadTemplateDoesNotSealHostChild(t *testing.T) {
 					t.Fatal(err)
 				}
 				input := pulse.NewKey[int]("host.input")
-				if err := child.DeclareInput(pulse.NewPort(input)); err != nil {
+				if err := child.DeclareInput(flow.NewPort(input)); err != nil {
 					t.Fatal(err)
 				}
-				if err := child.Add(pulse.NewNode("leaf", "", pulse.Requires(input), nil, run)); err != nil {
+				if err := child.Add(pulse.NewNode("leaf", "", flow.Requires(input), nil, run)); err != nil {
 					t.Fatal(err)
 				}
 				reg := flow.NewRegistry()
 				reg.MustRegister("f", run)
-				opts := pulseyaml.LoadOptions{GraphID: "shared-child", Graph: []pulse.Option{func(g *pulse.Graph) {
-					if err := pulse.Sub(g, "host", "", []pulse.SubBind{pulse.Fix(input, 1)}, child); err != nil {
+				opts := pulseyaml.LoadOptions{GraphID: "shared-child", Graph: []flow.Option{func(g *pulse.Graph) {
+					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.Fix(input, 1)}, child); err != nil {
 						t.Fatal(err)
 					}
 				}}}
@@ -329,7 +329,7 @@ nodes: [{id: root, uses: writer}]
 					return nil
 				}}
 				if withAspect {
-					opts.Graph = []pulse.Option{pulse.WithAspects(func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
+					opts.Graph = []flow.Option{flow.WithAspects(func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
 						t.Error("static checks must not invoke aspects")
 						return nil
 					})}
@@ -381,28 +381,28 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(pulse.NewPort(flag)); err != nil {
+	if err := child.DeclareInput(flow.NewPort(flag)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(pulse.NewPort(out)); err != nil {
+	if err := child.DeclareOutput(flow.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.Add(pulse.NewNode("writer", "", pulse.Requires(flag), append(pulse.Provides(stream), pulse.Provides(out)...), run)); err != nil {
+	if err := child.Add(pulse.NewNode("writer", "", flow.Requires(flag), append(flow.Provides(stream), flow.Provides(out)...), run)); err != nil {
 		t.Fatal(err)
 	}
 	for _, skip := range []bool{true, false} {
 		t.Run(fmt.Sprintf("skip=%t", skip), func(t *testing.T) {
-			bind := pulse.FixSkip(flag)
+			bind := flow.FixSkip(flag)
 			doc := fixedSkipMountDoc
 			if !skip {
-				bind = pulse.Fix(flag, 1)
+				bind = flow.Fix(flag, 1)
 				doc = strings.Replace(doc, "skip: true", "from: {value: 1}", 1)
 			}
 			root, err := pulse.New("equivalent", "")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := pulse.Sub(root, "mount", "", []pulse.SubBind{bind, pulse.Out(out, result)}, child); err != nil {
+			if err := flow.Sub(root, "mount", "", []flow.SubBind{bind, flow.Out(out, result)}, child); err != nil {
 				t.Fatal(err)
 			}
 			opts := pulseyaml.LoadOptions{GraphID: "equivalent"}
@@ -432,7 +432,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 				t.Fatal("Load/Analyze should share the same mounted shape without static problems")
 			}
 			// 真图保持开放：宿主可在 Load 之后声明出口、继续装普通节点。
-			if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+			if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 				t.Fatal(err)
 			}
 			if err := g.Add(pulse.NewNode("extra", "", nil, nil, func(*pulse.RunCtx) error { return nil })); err != nil {
@@ -443,7 +443,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			e, err := g.NewExecution(ctx, pulse.Inputs{})
+			e, err := g.NewExecution(ctx, flow.Inputs{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -453,7 +453,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 			if err := e.Wait(); err != nil {
 				t.Fatal(err)
 			}
-			if _, state, err := pulse.ReadOutput(e, result); err != nil || state != pulse.SlotStateSkipped || calls.Load() != 0 {
+			if _, state, err := flow.ReadOutput(e, result); err != nil || state != flow.SlotStateSkipped || calls.Load() != 0 {
 				t.Fatalf("normal skip must succeed without entering body: state=%s calls=%d err=%v", state, calls.Load(), err)
 			}
 		})
@@ -522,12 +522,12 @@ nodes:
 					t.Fatalf("same mounted declarations without observer duplication: top=%v err=%v calls=%d", top, err, observerCalls)
 				}
 				leftKey, rightKey := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
-				if err := g.DeclareOutput(pulse.NewPort(leftKey), pulse.NewPort(rightKey)); err != nil {
+				if err := g.DeclareOutput(flow.NewPort(leftKey), flow.NewPort(rightKey)); err != nil {
 					t.Fatal(err)
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 				defer cancel()
-				e, err := g.NewExecution(ctx, pulse.Inputs{})
+				e, err := g.NewExecution(ctx, flow.Inputs{})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -538,7 +538,7 @@ nodes:
 					t.Fatal(err)
 				}
 				for _, key := range []pulse.Key[int]{leftKey, rightKey} {
-					if _, state, err := pulse.ReadOutput(e, key); err != nil || state != pulse.SlotStateSkipped || calls.Load() != 0 {
+					if _, state, err := flow.ReadOutput(e, key); err != nil || state != flow.SlotStateSkipped || calls.Load() != 0 {
 						t.Fatalf("both mounts must normally skip: state=%s calls=%d err=%v", state, calls.Load(), err)
 					}
 				}

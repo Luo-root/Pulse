@@ -20,9 +20,9 @@ func TestPathWrittenOnEveryRecord(t *testing.T) {
 	}
 	in := pulse.NewKey[string]("path.in")
 	g := mustGraph(t, "P", flow.WithObserver(obs))
-	var inputs pulse.Inputs
+	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), nil, func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *pulse.RunCtx) error {
 		_, err := pulse.Get(rc, in)
 		return err
 	})); err != nil {
@@ -54,9 +54,9 @@ func TestPathEmptyIsNotWritten(t *testing.T) {
 	}
 	in := pulse.NewKey[string]("path0.in")
 	g := mustGraph(t, "P", flow.WithObserver(obs))
-	var inputs pulse.Inputs
+	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", pulse.Requires(in), nil, func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *pulse.RunCtx) error {
 		_, err := pulse.Get(rc, in)
 		return err
 	})); err != nil {
@@ -87,7 +87,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 	outB := pulse.NewKey[string]("np.outB")
 
 	g := mustGraph(t, "P", flow.WithObserver(parent))
-	var inputs pulse.Inputs
+	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
 
 	// 同一个模板，两个实例：子图在装配期各建一张，出口按**挂载路径**各建一个
@@ -101,13 +101,13 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 			t.Fatal(err)
 		}
 		child := mustGraph(t, graphID, flow.WithObserver(childObs))
-		if err := child.DeclareInput(pulse.NewPort(cin)); err != nil {
+		if err := child.DeclareInput(flow.NewPort(cin)); err != nil {
 			t.Fatalf("DeclareInput = %v", err)
 		}
-		if err := child.DeclareOutput(pulse.NewPort(cout)); err != nil {
+		if err := child.DeclareOutput(flow.NewPort(cout)); err != nil {
 			t.Fatalf("DeclareOutput = %v", err)
 		}
-		if err := child.Add(pulse.NewNode("inner", "", pulse.Requires(cin), pulse.Provides(cout),
+		if err := child.Add(pulse.NewNode("inner", "", flow.Requires(cin), flow.Provides(cout),
 			func(rc *pulse.RunCtx) error {
 				v, err := pulse.Get(rc, cin)
 				if err != nil {
@@ -119,11 +119,11 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 		}
 		return child
 	}
-	if err := pulse.Sub(g, "a", "", []pulse.SubBind{pulse.In(in, cin), pulse.Out(cout, outA)},
+	if err := flow.Sub(g, "a", "", []flow.SubBind{flow.In(in, cin), flow.Out(cout, outA)},
 		build("a", "P/a")); err != nil {
 		t.Fatal(err)
 	}
-	if err := pulse.Sub(g, "b", "", []pulse.SubBind{pulse.In(in, cin), pulse.Out(cout, outB)},
+	if err := flow.Sub(g, "b", "", []flow.SubBind{flow.In(in, cin), flow.Out(cout, outB)},
 		build("b", "P/b")); err != nil {
 		t.Fatal(err)
 	}

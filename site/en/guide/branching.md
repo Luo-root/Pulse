@@ -17,40 +17,40 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func run() error {
-	request := pulse.NewKey[string]("request")
-	left := pulse.NewKey[string]("left")
-	right := pulse.NewKey[string]("right")
-	report := pulse.NewKey[string]("report")
-	g, err := pulse.New("branch-demo", "Select and collect a route")
+	request := flow.NewKey[string]("request")
+	left := flow.NewKey[string]("left")
+	right := flow.NewKey[string]("right")
+	report := flow.NewKey[string]("report")
+	g, err := flow.New("branch-demo", "Select and collect a route")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+	if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(report)); err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("route", "Select a processing route",
-		pulse.Requires(request), pulse.Provides(left, right),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, request)
+	if err := g.Add(flow.NewNode("route", "Select a processing route",
+		flow.Requires(request), flow.Provides(left, right),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, request)
 			if err != nil {
 				return err
 			}
 			if strings.HasPrefix(value, "urgent:") {
-				return pulse.Only(rc, left, strings.TrimPrefix(value, "urgent:"))
+				return flow.Only(rc, left, strings.TrimPrefix(value, "urgent:"))
 			}
-			return pulse.Only(rc, right, value)
+			return flow.Only(rc, right, value)
 		})); err != nil {
 		return err
 	}
-	if err := pulse.Join(g, "collect", "Collect branch results", pulse.Keys(left, right), report,
-		func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+	if err := flow.Join(g, "collect", "Collect branch results", flow.Keys(left, right), report,
+		func(rc *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 			return strings.Join(batch.Values(), ", "), nil
 		}); err != nil {
 		return err
@@ -58,8 +58,8 @@ func run() error {
 	if err := g.Validate().Err(); err != nil {
 		return err
 	}
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, request, "urgent:review"); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, request, "urgent:review"); err != nil {
 		return err
 	}
 	e, err := g.NewExecution(context.Background(), in)
@@ -73,7 +73,7 @@ func run() error {
 	if err := e.Wait(); err != nil {
 		return err
 	}
-	value, state, err := pulse.ReadOutput(e, report)
+	value, state, err := flow.ReadOutput(e, report)
 	if err != nil {
 		return err
 	}
@@ -107,7 +107,7 @@ report=review state=ready
 
 `Only` writes the selected key and skips every other output of this node. `collect` sees `left=ready` and `right=skipped`, entering its callback after both arrive. `Values` returns only present values, so the report contains `review`.
 
-Replace the input with `pulse.SkipSeed(&in, request)` and neither `route` nor `collect` enters its body. The report is `skipped` and the run still succeeds. An input of `""` remains a present value; zero values do not automatically skip.
+Replace the input with `flow.SkipSeed(&in, request)` and neither `route` nor `collect` enters its body. The report is `skipped` and the run still succeeds. An input of `""` remains a present value; zero values do not automatically skip.
 
 ## The two join decisions
 
@@ -122,7 +122,7 @@ Replace the input with `pulse.SkipSeed(&in, request)` and neither `route` nor `c
 For a strict join, explicitly require every input to have a value before processing. This callback can replace the `Join` callback in the complete example:
 
 ```go
-func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
+func(rc *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 	if err := batch.WaitAll(); err != nil {
 		return "", err
 	}
@@ -130,7 +130,7 @@ func(rc *pulse.RunCtx, batch pulse.Batch[string]) (string, error) {
 }
 ```
 
-The example uses an exclusive branch, so one input is always absent. With this strict callback, the report skips normally. That is the policy the caller declared. A plain `NewNode` can use `pulse.WaitAll(rc, pulse.Deps(pulse.Requires(a), pulse.Requires(b))...)` for the same check; `a` and `b` must be declared inputs of that node.
+The example uses an exclusive branch, so one input is always absent. With this strict callback, the report skips normally. That is the policy the caller declared. A plain `NewNode` can use `flow.WaitAll(rc, flow.Deps(flow.Requires(a), flow.Requires(b))...)` for the same check; `a` and `b` must be declared inputs of that node.
 
 ## Read a Batch and choose a branch operation
 
@@ -157,8 +157,8 @@ Use `Only` in place of `Set` for that branch; do not write other outputs first. 
 Import `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. Place this fragment in an assembly function returning `error`, with existing `g`, `docs` (`Key[[]string]`), and `r1`, `r2` (`Key[string]`).
 
 ```go
-if err := pulse.FanOut(g, "worker", "Process document shards", docs, pulse.Keys(r1, r2),
-	func(rc *pulse.RunCtx, shard int, values []string) (string, error) {
+if err := flow.FanOut(g, "worker", "Process document shards", docs, flow.Keys(r1, r2),
+	func(rc *flow.RunCtx, shard int, values []string) (string, error) {
 		if shard > len(values) {
 			return "", pulseerrors.NoValue()
 		}

@@ -30,7 +30,7 @@ Performance, SQLite, and recovery data are available in the [unified production 
 | `flow.Observer` | Lifecycle callbacks | `flow.WithObserver` or `flow.WithExecObserver` |
 | `flow.CheckpointHooks` | Synchronous reliable confirmation and recovery bridge | `flow.WithExecCheckpoint`, usually integrated by Durable |
 
-Ordinary hosts need only the root package. The examples refer to `github.com/Luo-root/pulse/core/flow` as `flow`. Record adaptation and YAML assembly live in `pulse/observe` and `pulse/yaml`, which import `core/flow` directly. The independent Durable layer owns storage, codecs, persistent RunIDs, and run ownership.
+Complete workflow examples import `github.com/Luo-root/pulse/core/flow` as `flow`. The root package keeps only basic constructors and convenience node-slot reads and writes. Record adaptation and YAML assembly live in `pulse/observe` and `pulse/yaml`, which import `core/flow` directly. The independent Durable layer owns storage, codecs, persistent RunIDs, and run ownership.
 
 ## Inspection and troubleshooting order
 

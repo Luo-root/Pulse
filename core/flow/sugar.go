@@ -94,7 +94,7 @@ func (b Batch[T]) Get(k Key[T]) (T, error) {
 
 // WaitAll 是**显式的严格 fan-in 声明**：有缺项就返回 *SkipError
 // （errors.Is(err, ErrSkipped) 成立）。直接把它 return 出去，本节点就以跳过
-// 收尾（尚未发布的输出被跳过，已发布的槽位不回滚）——与 pulse.WaitAll 同口径，
+// 收尾（尚未发布的输出被跳过，已发布的槽位不回滚）——与 [WaitAll] 同口径，
 // 只是这里的「谁没值」已经攒好了。
 //
 // 判据只看缺项：「还没到达」不会出现在 Batch 里——引擎的门没等到全部输入到达

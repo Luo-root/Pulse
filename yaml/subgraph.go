@@ -16,10 +16,10 @@ import (
 //
 // 四条判据，与引擎侧同一套口径：
 //
-//   - **边界写在接线处**：`in` / `out` 就是 `pulse.In` / `pulse.Out`，一律
+//   - **边界写在接线处**：`in` / `out` 就是 `flow.In` / `flow.Out`，一律
 //     「**子键: 父键**」——读 YAML 一眼看清这一步吃什么、吐什么；
 //   - **子图在 Load 期装一次**：一格 `graph:` 节点 = 一张**装配期就建好**的子图
-//     （`pulse.Sub`），所以父图在运行之前就能递归看完整个子树
+//     （`flow.Sub`），所以父图在运行之前就能递归看完整个子树
 //     （`Topology().Nodes[i].Sub`），子图的静态毛病也在 `Load` 那一刻报出来，而不是
 //     等跑到那一层才炸；
 //   - **按引用点**：同一张 spec 挂几处就是几张**独立实例**，每处的 `in` / `out` 各写各的
@@ -34,7 +34,7 @@ import (
 // `retry:` / `timeout:` 落在子图节点上照装（见 `nodeAspects` 与 addSubNode）：先列的
 // 更靠外，所以 `timeout: 30s` 是「整张子图限时」，而 `retry:` 让这一步**整段**（含子图
 // 那一次运行）按尝试重来——每次尝试各建一份新的子执行，失败那一次的桥回随它那条写暂存
-// 一起作废（引擎的 attempt 写集，见 `pulse.Retry`）。Go 侧同一个形状同一条语义。
+// 一起作废（引擎的 attempt 写集，见 `flow.Retry`）。Go 侧同一个形状同一条语义。
 
 // GraphSpec 是一张可复用子图的声明：形状与顶层文档一样（`seeds` + `nodes`），
 // 但**没有**自己的 `graphs`——子图引用的是文档顶层那一张**扁平**的表（名字在
@@ -236,7 +236,7 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *flow.Registry)
 		binds = append(binds, b)
 	}
 	// 子图自己声明的 `seeds:` **不再写进子图定义**（值属于一次运行）：它翻成这个挂载点上
-	// 的一组 `pulse.Fix` 绑定——「这一步给子图那条进口一个常量」。声明那一半（端口）由
+	// 的一组 `flow.Fix` 绑定——「这一步给子图那条进口一个常量」。声明那一半（端口）由
 	// `declarePorts` 在子图那侧补上（见那里）。顺序按键名排序，报文才稳定。
 	seededBinds, err := seedBinds(reg, graphName, child.Seeds)
 	if err != nil {
@@ -314,7 +314,7 @@ func mountedAt(path string) string {
 //
 // 两遍的差别只有两处，都是「校验树只装不跑」的直接后果：
 //
-//   - 子图**在 `Load` 期装一次**（`pulse.Sub`）：父图在运行之前就递归看得见整棵子树，
+//   - 子图**在 `Load` 期装一次**（`flow.Sub`）：父图在运行之前就递归看得见整棵子树，
 //     子图的静态毛病也在这一刻报出来——校验树要的就是这个形状；
 //   - **不建出口**：`ObserverFor` 不调——校验树一个记录也不会产生，宿主的回调次数不会
 //     因为「多校验一遍」而变。
@@ -329,7 +329,7 @@ type assembler struct {
 }
 
 // addNodes 把一批节点声明装进 g。工厂节点与子图节点在这里分流：子图节点被翻成一个
-// **静态挂载**（`pulse.Sub`）。`retry` / `timeout` 都由 nodeAspects 交给引擎；Retry
+// **静态挂载**（`flow.Sub`）。`retry` / `timeout` 都由 nodeAspects 交给引擎；Retry
 // 每次尝试的子执行与桥回写集彼此隔离（见 addSubNode）。
 //
 // 子图里的子图走的是同一个函数（`buildChild` 递归调它），所以嵌套不设深度上限；
@@ -403,7 +403,7 @@ func (a *assembler) addSubNode(g *flow.Graph, n NodeSpec, m mount, aspects []flo
 		return fmt.Errorf("pulse/yaml: %s%w", at(m.where), err)
 	}
 
-	// 装配期就有一张现成的子图（`pulse.Sub`）：父图在运行之前递归看得见整个子树，
+	// 装配期就有一张现成的子图（`flow.Sub`）：父图在运行之前递归看得见整个子树，
 	// 子图的静态毛病也在 `Load` 那一刻报出来。
 	cm := m.child(n)
 	// 子图是定义，不创建 ctx；Sub 在每次运行 / 尝试时建子执行，ctx 从挂载点的
@@ -481,7 +481,7 @@ func (a *assembler) buildChild(n NodeSpec, cm mount) (*flow.Graph, error) {
 		return nil, err
 	}
 	// 子图自己声明的 `seeds:` 不在这里落：值属于一次运行，所以它们变成了**挂载点上**的
-	// `pulse.Fix` 绑定（见 subBinds）。这一层只按它们补上端口声明（见 declarePorts）。
+	// `flow.Fix` 绑定（见 subBinds）。这一层只按它们补上端口声明（见 declarePorts）。
 	//
 	// 值本身仍然在这里对账（键有没有登记、类型记不记得上、容器要不要 coerce）——
 	// 由 `subBinds` 那两次查表 + `FixByName` 完成，报错点在节点那一行。

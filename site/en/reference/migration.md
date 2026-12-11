@@ -39,16 +39,16 @@ Durable applications that persist business values of these types need a separate
 
 ## Migrate to core/flow
 
-The next minor release narrows the root package's package-level API. You can still define, wire, validate, run, and read results from ordinary workflows by importing `github.com/Luo-root/pulse` alone. The method sets are unchanged, including `Graph.Add`, `Graph.Validate`, `Graph.NewExecution`, `Execution.Start`, and `Execution.Wait`. The retained types are aliases of `core/flow` types, so functions and methods in either package accept the same values.
+The next minor release narrows the root package's package-level API. `github.com/Luo-root/pulse` handles basic construction and node-slot reads and writes. Use `github.com/Luo-root/pulse/core/flow` for complete workflows, including dependency declarations, ports, inputs, execution, and output reads.
 
-| Capability | Names retained in the root package |
+| Exported declarations | Names retained in the root package |
 | --- | --- |
-| Graph and execution | `Graph`, `Execution`, `Option`, `ExecOption`, `ValidationReport`, `New`, `WithMaxRunning`, `WithExecMaxRunning` |
-| Nodes and aspects | `Node`, `RunCtx`, `RunFunc`, `Aspect`, `NewNode`, `Requires`, `Provides`, `Deps`, `Get`, `TryGet`, `Set`, `Skip`, `WaitAll`, `Only`, `Retry`, `Timeout`, `NamedAspect`, `WithAspects`, `WithExecAspects`, `WithoutAspects` |
-| Keys, ports, and results | `Key`, `Port`, `Inputs`, `SlotState`, `NewKey`, `NewPort`, `Keys`, `Seed`, `SkipSeed`, `ReadOutput`, `SlotStatePending`, `SlotStateReady`, `SlotStateSkipped` |
-| Assembly and batching | `SubBind`, `Batch`, `BatchItem`, `Sub`, `In`, `Out`, `Fix`, `FixSkip`, `Join`, `FanOut` |
+| 5 functions | `New`, `NewNode`, `NewKey`, `Get`, `Set` |
+| 4 type aliases | `Graph`, `Node`, `Key[T]`, `RunCtx` |
 
-Use `core/errors` for the names listed in the previous section. All other former root package-level names are available from `github.com/Luo-root/pulse/core/flow` under the same names and signatures. For example, use `flow.OpenStream`, `flow.WithExecCheckpoint`, `flow.NewRegistry`, and `flow.WithExecObserver`. Import `core/flow` as `flow` when the same file uses the root package. To name a key reference explicitly, use `flow.KeyRef` with a reference from `ResolveKey`, `Requires`, or `Provides`. Continue to import `observe` and `yaml` from their own packages. [core/flow reference](../packages/core/flow/)
+Import `core/flow` as `flow`. Use `flow` for the other former root workflow names, such as `flow.Requires`, `flow.Provides`, `flow.NewPort`, `flow.Inputs`, `flow.Seed`, `flow.Execution`, `flow.ReadOutput`, and `flow.SlotStateReady`. Subgraphs, aspects, concurrency options, streams, checkpoints, the Registry, events, and views also come from `flow`. For complete workflows, replace the root import with `flow "github.com/Luo-root/pulse/core/flow"` and change the workflow qualifiers to `flow`. Use `core/errors` for the names in the previous section. Use `observe` for observation records and `yaml` for YAML assembly. [core/flow reference](../packages/core/flow/)
+
+The root aliases refer to the same core types. Existing code can keep calling `pulse.New` or `pulse.NewNode` with values of `flow.Option`, `flow.KeyRef`, or `flow.Aspect`. Use `flow.Requires`, `flow.Provides`, or `Registry.ResolveKey` to obtain valid key references. `Add`, `Validate`, and `NewExecution` are methods of `Graph`. `Start` and `Wait` are methods of `Execution`.
 
 From the Pulse repository root, use commands such as `go doc ./core/flow Graph.Add` to read method documentation for aliased types.
 
@@ -62,7 +62,7 @@ Before upgrading a Durable application, verify `Resume` on a copy of the old rec
 
 ## Migrate to the validation report
 
-`(*Graph).Validate()` returns a `pulse.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.
+`(*Graph).Validate()` returns a `flow.ValidationReport`. `Errors` lists issues that prevent the definition from passing validation, and `Warnings` lists risks that depend on runtime conditions. With warnings alone, validation succeeds and seals the entire definition tree. `Err()` returns the first error, or `nil` when `Errors` is empty. Callers that use `Validate` as a `func() error` can wrap `g.Validate().Err()` in a function.
 
 ```go
 report := g.Validate()
@@ -131,39 +131,39 @@ Do not add Reset to a definition or cache the last Execution as its state. Cross
 
 ## Current construction entries
 
-Place this fragment in an assembly function returning `error`, with `pulse` imported. Description fields may be empty but their argument positions must remain:
+Place this fragment in an assembly function returning `error`, with `github.com/Luo-root/pulse/core/flow` imported as `flow`. Pass an empty string for any description you want to omit.
 
 ```go
-request := pulse.NewKey[string]("request")
-result := pulse.NewKey[string]("result")
-g, err := pulse.New("migration-demo", "Reusable processing flow")
+request := flow.NewKey[string]("request")
+result := flow.NewKey[string]("result")
+g, err := flow.New("migration-demo", "Reusable processing flow")
 if err != nil {
 	return err
 }
-if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(pulse.NewNode("copy", "Forward the request",
-	pulse.Requires(request), pulse.Provides(result),
-	func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, request)
+if err := g.Add(flow.NewNode("copy", "Forward the request",
+	flow.Requires(request), flow.Provides(result),
+	func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, request)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, value)
+		return flow.Set(rc, result, value)
 	})); err != nil {
 	return err
 }
-var in pulse.Inputs
-if err := pulse.Seed(&in, request, "hello"); err != nil {
+var in flow.Inputs
+if err := flow.Seed(&in, request, "hello"); err != nil {
 	return err
 }
 ```
 
-Use `g.Run(ctx, in)` and handle its error when no result handle is needed. For results or progress, create an Execution, Start successfully, Wait, then call `pulse.ReadOutput(e, result)`. The complete host sequence is in [inputs and outputs](../guide/inputs-outputs.md).
+Use `g.Run(ctx, in)` and handle its error when no result handle is needed. For results or progress, create an Execution, Start successfully, Wait, then call `flow.ReadOutput(e, result)`. The complete host sequence is in [inputs and outputs](../guide/inputs-outputs.md).
 
 The first argument to Seed, SkipSeed, and both name-based input entries is now the address of Inputs. Ports belong to definitions; values belong to this run. Missing required inputs fail at NewExecution/Start rather than waiting for timeout. Zero keys, duplicate input writes, and nil interface inputs are rejected explicitly.
 

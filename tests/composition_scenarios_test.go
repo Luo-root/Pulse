@@ -31,7 +31,7 @@ func TestApprovalAspectLeavesQuotaAvailableBeforeNext(t *testing.T) {
 			return rc.Context().Err()
 		}
 	}
-	g, err := pulse.New("approval-aspect", "审批只控制是否推进业务体", pulse.WithMaxRunning(1))
+	g, err := pulse.New("approval-aspect", "审批只控制是否推进业务体", flow.WithMaxRunning(1))
 	compositionOK(t, err)
 	compositionOK(t, g.Add(pulse.NewNode("gated", "批准前不进入", nil, nil, func(*pulse.RunCtx) error {
 		calls.Add(1)
@@ -46,7 +46,7 @@ func TestApprovalAspectLeavesQuotaAvailableBeforeNext(t *testing.T) {
 			return rc.Context().Err()
 		}
 	})))
-	e, err := g.NewExecution(ctx, pulse.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	compositionOK(t, err)
 	defer e.Cancel()
 	compositionOK(t, e.Start())
@@ -71,10 +71,10 @@ func TestLoopNodeCallsReusableGraphTool(t *testing.T) {
 	input, output := pulse.NewKey[int]("tool.input"), pulse.NewKey[int]("tool.output")
 	tool, err := pulse.New("increment-tool", "可重复调用的工具定义")
 	compositionOK(t, err)
-	compositionOK(t, tool.DeclareInput(pulse.NewPort(input)))
-	compositionOK(t, tool.DeclareOutput(pulse.NewPort(output)))
+	compositionOK(t, tool.DeclareInput(flow.NewPort(input)))
+	compositionOK(t, tool.DeclareOutput(flow.NewPort(output)))
 	var calls atomic.Int32
-	compositionOK(t, tool.Add(pulse.NewNode("increment", "每次执行增加一", pulse.Requires(input), pulse.Provides(output), func(rc *pulse.RunCtx) error {
+	compositionOK(t, tool.Add(pulse.NewNode("increment", "每次执行增加一", flow.Requires(input), flow.Provides(output), func(rc *pulse.RunCtx) error {
 		value, err := pulse.Get(rc, input)
 		if err != nil {
 			return err
@@ -83,8 +83,8 @@ func TestLoopNodeCallsReusableGraphTool(t *testing.T) {
 		return pulse.Set(rc, output, value+1)
 	})))
 	invoke := func(ctx context.Context, value int) (int, error) {
-		var in pulse.Inputs
-		if err := pulse.Seed(&in, input, value); err != nil {
+		var in flow.Inputs
+		if err := flow.Seed(&in, input, value); err != nil {
 			return 0, err
 		}
 		e, err := tool.NewExecution(ctx, in)
@@ -98,14 +98,14 @@ func TestLoopNodeCallsReusableGraphTool(t *testing.T) {
 		if err := e.Wait(); err != nil {
 			return 0, err
 		}
-		result, _, err := pulse.ReadOutput(e, output)
+		result, _, err := flow.ReadOutput(e, output)
 		return result, err
 	}
 	answer := pulse.NewKey[int]("answer")
-	g, err := pulse.New("agent", "循环与选工具由业务节点负责", pulse.WithMaxRunning(1))
+	g, err := pulse.New("agent", "循环与选工具由业务节点负责", flow.WithMaxRunning(1))
 	compositionOK(t, err)
-	compositionOK(t, g.DeclareOutput(pulse.NewPort(answer)))
-	compositionOK(t, g.Add(pulse.NewNode("react", "两轮确定性决策替身", nil, pulse.Provides(answer), func(rc *pulse.RunCtx) error {
+	compositionOK(t, g.DeclareOutput(flow.NewPort(answer)))
+	compositionOK(t, g.Add(pulse.NewNode("react", "两轮确定性决策替身", nil, flow.Provides(answer), func(rc *pulse.RunCtx) error {
 		value := 0
 		// 替身确定性地调用两次工具；不依赖远端模型，也不修改 Graph 定义。
 		for round := 0; round < 2; round++ {
@@ -117,14 +117,14 @@ func TestLoopNodeCallsReusableGraphTool(t *testing.T) {
 		}
 		return pulse.Set(rc, answer, value)
 	})))
-	e, err := g.NewExecution(ctx, pulse.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	compositionOK(t, err)
 	defer e.Cancel()
 	compositionOK(t, e.Start())
 	compositionOK(t, e.Wait())
-	value, state, err := pulse.ReadOutput(e, answer)
+	value, state, err := flow.ReadOutput(e, answer)
 	compositionOK(t, err)
-	if value != 2 || state != pulse.SlotStateReady || calls.Load() != 2 {
+	if value != 2 || state != flow.SlotStateReady || calls.Load() != 2 {
 		t.Fatalf("answer=%d state=%s tool calls=%d", value, state, calls.Load())
 	}
 }

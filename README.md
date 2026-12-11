@@ -47,36 +47,36 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
-	input := pulse.NewKey[int]("input")
-	output := pulse.NewKey[int]("output")
-	g, err := pulse.New("double", "将输入加倍")
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	g, err := flow.New("double", "将输入加倍")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("double", "计算两倍值",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := g.Add(flow.NewNode("double", "计算两倍值",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, value*2)
+			return flow.Set(rc, output, value*2)
 		})); err != nil {
 		log.Fatal(err)
 	}
 
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, input, 21); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, input, 21); err != nil {
 		log.Fatal(err)
 	}
 	e, err := g.NewExecution(context.Background(), in)
@@ -89,7 +89,7 @@ func main() {
 	if err := e.Wait(); err != nil {
 		log.Fatal(err)
 	}
-	value, state, err := pulse.ReadOutput(e, output)
+	value, state, err := flow.ReadOutput(e, output)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func main() {
 
 只复用默认策略而不复用结构时，可把 `g.Defaults()` 返回的 Option 传给另一张图的 New。它在调用时快照已应用的图级切面、观察者与额度声明，不重放原 Option、不复制节点/端口/身份/封口状态，也不封源图；这不是父执行继承或 ExecOption 覆盖后的有效环境。它替换目标整组默认声明，其后的 WithMaxRunning / WithObserver 仍可覆盖，WithAspects 仍追加；切片独立，闭包与观察者引用的对象仍由宿主管理。
 
-普通工作流只需导入 `github.com/Luo-root/pulse`。处理连续数据时，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，使用 `pulse.Key[flow.Stream[T]]` 和 `flow.ProduceStream` / `flow.ConsumeStream` / `flow.TeeStream`。[完整流示例](site/guide/streams.md)用一个额度广播到两个消费端，各得到总和 6。宿主可在 `NewExecution` 后、`Start` 前用 `flow.SubscribeStream` 实时接收，逐条确认或主动停止。`Wait` 也等待已登记读取组完成。Sub 的实时流出口提前接通，普通值仍等子执行成功后桥回。`flow.Produce`、`flow.Consume` 和 `flow.Tee` 继续支持原生 channel。
+处理连续数据时，用同一个 `flow` 包的 `flow.Key[flow.Stream[T]]` 和 `flow.ProduceStream` / `flow.ConsumeStream` / `flow.TeeStream`。[完整流示例](site/guide/streams.md)用一个额度广播到两个消费端，各得到总和 6。宿主可在 `NewExecution` 后、`Start` 前用 `flow.SubscribeStream` 实时接收，逐条确认或主动停止。`Wait` 也等待已登记读取组完成。Sub 的实时流出口提前接通，普通值仍等子执行成功后桥回。`flow.Produce`、`flow.Consume` 和 `flow.Tee` 继续支持原生 channel。
 
 ## 阅读文档
 
@@ -130,15 +130,17 @@ func main() {
 
 | 包 | 职责 | 依赖 |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | 普通工作流的定义、装配、运行与结果读取入口 | Go 标准库、同模块的 `core/flow` |
+| `github.com/Luo-root/pulse` | 图、节点、键的基础构造器，以及节点槽位读写的便捷入口 | Go 标准库、同模块的 `core/flow` |
 | [github.com/Luo-root/pulse/core/flow](core/flow/README.md) | 定义、执行、数据流、子图、检查点桥与状态视图 | Go 标准库、同模块的 `core/errors` |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README.md) | 错误哨兵、结构化错误与错误链判据 | Go 标准库 |
 | [`pulse/observe`](observe/README.md) | 将引擎事件转换为结构化记录，接入日志与自定义出口 | Go 标准库、`core/flow` |
 | [`pulse/yaml`](yaml/README.md) | 从 YAML 装配流程，或在不运行代码时分析结构 | Go 标准库、`core/flow`、`core/errors`、`yaml.v3` |
 
+使用 `pulse` 中的基础构造函数时，仍需通过 `core/flow` 声明节点依赖、准备输入、控制执行和读取结果。两个包的类型可直接互通。
+
 正常跳过表示没有这项结果，整次执行仍可成功。节点的真实错误会取消本次执行，并保留错误原因。`Retry` 隔离失败尝试对 Pulse 输出的写入；数据库、HTTP 请求、文件等外部副作用由业务负责。
 
-切面可用 `rc.Site()` 取得本次执行的只读位置。接入 `observe.NewRecordObserver` 后，现有 `Retry` / `Timeout` 自动产生尝试、真实重试、退避和本层到期记录，五种 Observer 生命周期回调次数不变。自定义切面用 `pulse.NamedAspect("approval", aspect)` 显式登记进出；未配置观察者时不输出日志。身份、阶段与恢复边界见[观测指南](site/guide/observability.md)。
+切面可用 `rc.Site()` 取得本次执行的只读位置。接入 `observe.NewRecordObserver` 后，现有 `Retry` / `Timeout` 自动产生尝试、真实重试、退避和本层到期记录，五种 Observer 生命周期回调次数不变。自定义切面用 `flow.NamedAspect("approval", aspect)` 显式登记进出；未配置观察者时不输出日志。身份、阶段与恢复边界见[观测指南](site/guide/observability.md)。
 
 Pulse 负责单进程执行，不依赖数据库或调度服务；Durable 单向依赖 Pulse，提供检查点存储、恢复与实验性整工作流协调。宿主可通过切面、业务等待记录与 Cancel/Resume 组合审批等待，也可在节点中循环调用 Graph 工具；具体接线与保证边界见[业务组合](site/guide/composition.md)。持久等待、内置唤醒服务与工作流内节点的跨机器派发仍是后续方向。设计依据与演进计划保留在 [设计文档](docs/design/pulse.md)、[设计理念](docs/design/philosophy.md) 和 [两仓职责说明](docs/design/workflow-foundation.md) 中。
 

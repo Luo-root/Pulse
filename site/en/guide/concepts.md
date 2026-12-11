@@ -21,9 +21,9 @@ Execution isolation does not copy business objects. Captured counters and client
 
 ## Keys: named, typed data
 
-`pulse.NewKey[string]("summary")` identifies a string named `summary`. Keys with the same name and type are equivalent. A graph cannot mix different types for one key name. An uninitialized zero Key cannot serve as an input or port.
+Import `github.com/Luo-root/pulse/core/flow` as `flow`. `flow.NewKey[string]("summary")` identifies a string named `summary`. Keys with the same name and type are equivalent. A graph cannot mix different types for one key name. An uninitialized zero Key cannot serve as an input or port.
 
-A node declares read permissions with `Requires` and write permissions with `Provides`. Reading an undeclared input or writing an undeclared output returns `ErrUndeclared`. Use `pulse.Deps` to combine declarations of different types.
+A node declares read permissions with `Requires` and write permissions with `Provides`. Reading an undeclared input or writing an undeclared output returns `ErrUndeclared`. Use `flow.Deps` to combine declarations of different types.
 
 Each key has one source: a declared host inlet or one producing node. Duplicate sources are rejected at assembly. Several downstream nodes can read the same ordinary value; channel readers compete for stream elements, so streams need additional rules. See [streams](streams.md).
 

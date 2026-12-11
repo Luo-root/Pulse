@@ -250,7 +250,7 @@ func (rc *RunCtx) beginAdvance() error {
 		"boundary: a node is advanced once per execution, and a second advance would run its body "+
 		"again (for a graph step that is the whole child subtree) while every output the first "+
 		"advance had already written would be silently ignored — slots are idempotent first write, "+
-		"so the node could end up with outputs from both advances. Use pulse.Retry, which opens a "+
+		"so the node could end up with outputs from both advances. Use Retry from core/flow, which opens a "+
 		"fresh per-attempt write set on every try; a second Run is a fresh execution and is "+
 		"unaffected%s (%w)", rc.NodeID(), cause, coreerrors.ErrNextCalledTwice)
 }

@@ -153,9 +153,9 @@ type LoadOptions struct {
 	// 所以「挂在这里的观察者会到每一层」这件事仍然成立，只是走的是继承而不是逐层声明。
 	//
 	// 之所以不再逐层传：`Option` 是不透明闭包，没法挑着传；而逐层再声明一遍会把
-	// **图级切面**叠成每层一份（两层两份、三层三份，见 pulse.WithAspects）。
+	// **图级切面**叠成每层一份（两层两份、三层三份，见 flow.WithAspects）。
 	//
-	// **别在这里放 pulse.WithMaxRunning**：额度只走下面的 MaxRunning 字段——两个都
+	// **别在这里放 flow.WithMaxRunning**：额度只走下面的 MaxRunning 字段——两个都
 	// 写时按 MaxRunning 那段写的规则合（`>0` 才压过这一份，`<=0` 不动它）。
 	Graph []flow.Option
 	// MaxRunning 是**整棵声明树**的并发额度（<=0 = 无限，默认）：根图拿它建名额，

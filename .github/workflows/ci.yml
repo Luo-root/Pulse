@@ -222,7 +222,7 @@ jobs:
     timeout-minutes: 15
     env:
       GOWORK: "off"
-      DURABLE_SHA: 157f7ef2928cd4e7dbcf2e96af7887a1a4e1cc22 # Durable 迁至 core/flow 和 core/errors 的配对提交
+      DURABLE_SHA: 0661635687f473b178ddc323991edab95e3c46ab # Durable 迁移根包调用后的配对提交
     defaults:
       run:
         shell: pwsh

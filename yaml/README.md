@@ -2,11 +2,11 @@
 
 # yaml
 
-`github.com/Luo-root/pulse/yaml` 将 YAML 文档装配为可重复运行的 `pulse.Graph` 和一次运行的输入计划 `SeedPlan`，也提供不依赖宿主注册表的静态分析。本页是 API、字段和装配契约参考；逐步教程见[声明式装图指南](https://luo-root.github.io/pulse/guide/assembly)。
+`github.com/Luo-root/pulse/yaml` 将 YAML 文档装配为可重复运行的 `flow.Graph` 和一次运行的输入计划 `SeedPlan`，也提供不依赖宿主注册表的静态分析。本页是 API、字段和装配契约参考；逐步教程见[声明式装图指南](https://luo-root.github.io/pulse/guide/assembly)。
 
-拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `pulse.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
+拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `flow.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
 
-本包通过 `core/flow` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。示例用 `pulse` 声明键和节点运行函数，用 `flow` 管理注册表。
+本包通过 `core/flow` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。示例将 `core/flow` 导入为 `flow`，用于声明键、登记节点运行函数和管理注册表。
 
 ## 安装
 
@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
@@ -52,13 +51,13 @@ func main() {
 }
 
 func run() error {
-	items := pulse.NewKey[[]string]("items")
+	items := flow.NewKey[[]string]("items")
 	reg := flow.NewRegistry()
 	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
-	if err := reg.Register("demo.count", func(rc *pulse.RunCtx) error {
-		values, err := pulse.Get(rc, items)
+	if err := reg.Register("demo.count", func(rc *flow.RunCtx) error {
+		values, err := flow.Get(rc, items)
 		if err != nil {
 			return err
 		}
@@ -117,7 +116,7 @@ Load 不提前判定根层的全部静态问题，例如根层缺来源和依赖
 | 字段 | 用途 | 规则 |
 |---|---|---|
 | `GraphID` | 根图定义身份 | 必填；每轮的执行身份另由引擎生成 |
-| `Graph` | 根图的 `[]flow.Option` | 用于 `flow.WithObserver`、`pulse.WithAspects` 等，子图通过有效执行环境继承 |
+| `Graph` | 根图的 `[]flow.Option` | 用于 `flow.WithObserver`、`flow.WithAspects` 等，子图通过有效执行环境继承 |
 | `MaxRunning` | 整棵声明树共享的运行节点额度 | 建议只在这里配置；默认不限，挂载节点自身不占额度 |
 | `ObserverFor` | `func(path string) flow.Observer` | 为子图挂载点选择独立观察者；不需要不同出口时可省略 |
 
@@ -135,12 +134,12 @@ LoadOptions 没有 context 字段。图定义不持有生命周期；执行的 c
 |---|---|
 | `flow.NewRegistry()` | 创建独立的装配期注册表 |
 | `flow.RegisterKey(reg, key)` | 登记 Key 的名字与真实 Go 类型；同名同类型重复登记允许，同名异类型报错 |
-| `reg.Register(name, run)` | 登记具名 `pulse.RunFunc`，即 `func(*pulse.RunCtx) error`；同名重复报错 |
+| `reg.Register(name, run)` | 登记具名 `flow.RunFunc`，即 `func(*flow.RunCtx) error`；同名重复报错 |
 | `reg.TypeTagOf(name)` | 返回 `(string, bool)`，用于获取文档应使用的类型记号 |
 | `reg.ResolveKey(name, typeTag)` | 按名字与非空类型记号对账；未登记或类型不符报错 |
 | `flow.MustRegisterKey` / `reg.MustRegister` | 相应登记接口的 panic 版本，适合已知无误的静态初始化 |
 
-“工厂”在此是具名 Run 执行体，不是返回 Node 的构造函数。Load 查找它并按 YAML 的 requires / provides 建立节点。执行体通过 `pulse.Get` / `pulse.Set` 使用声明过的键；漏声明或类型不符仍由核心契约拒绝。
+“工厂”在此是具名 Run 执行体，不是返回 Node 的构造函数。Load 查找它并按 YAML 的 requires / provides 建立节点。执行体通过 `flow.Get` / `flow.Set` 使用声明过的键；漏声明或类型不符仍由核心契约拒绝。
 
 ### type 记号
 

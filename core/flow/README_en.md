@@ -2,7 +2,7 @@
 
 # core/flow
 
-`github.com/Luo-root/pulse/core/flow` implements Pulse graph definition, assembly, and execution. It provides streams, the checkpoint bridge, the Registry, events, and state views. It declares `package pulse`. The example imports it as `flow` so code can also import the root package `github.com/Luo-root/pulse`. The root's ordinary workflow APIs use the same types and functions, so both paths work with the same graph.
+`github.com/Luo-root/pulse/core/flow` is Pulse's core package for graph definition, assembly, and execution. It also provides streams, the checkpoint bridge, the Registry, events, and state views. The package declares `package pulse`, and examples import it as `flow`. The root package `github.com/Luo-root/pulse` keeps basic graph, node, and key constructors plus convenience `Get` / `Set` functions. Its type aliases refer to the same types, so both packages can be used with the same graph.
 
 `core/flow` depends on the Go standard library and `core/errors` in the same module. The root, `observe`, and `yaml` packages import `core/flow` directly. The error package defines error matching and cause checks. [core/errors package reference](../errors/README_en.md)
 

@@ -13,16 +13,16 @@ import (
 	flow "github.com/Luo-root/pulse/core/flow"
 )
 
-func hostStreamGraph(t *testing.T, opts ...p.Option) (*p.Graph, p.Key[flow.Stream[int]], context.Context) {
+func hostStreamGraph(t *testing.T, opts ...flow.Option) (*p.Graph, p.Key[flow.Stream[int]], context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	t.Cleanup(cancel)
-	g, err := p.New("host-stream", "", append([]p.Option{p.WithMaxRunning(1)}, opts...)...)
+	g, err := p.New("host-stream", "", append([]flow.Option{flow.WithMaxRunning(1)}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := p.NewKey[flow.Stream[int]]("tokens")
-	if err := g.DeclareOutput(p.NewPort(key)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
 	return g, key, ctx
@@ -32,7 +32,7 @@ func TestHostStreamReceivesBeforeWriterReturns(t *testing.T) {
 	g, key, ctx := hostStreamGraph(t)
 	release := make(chan struct{})
 	returned := make(chan struct{})
-	if err := g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
+	if err := g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
 		defer close(returned)
 		writer, err := flow.OpenStream(rc, key)
 		if err != nil {
@@ -50,7 +50,7 @@ func TestHostStreamReceivesBeforeWriterReturns(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestHostStreamReceivesBeforeWriterReturns(t *testing.T) {
 		t.Fatal("first message was delayed until source returned")
 	default:
 	}
-	if _, _, err := p.ReadOutput(e, key); err == nil {
+	if _, _, err := flow.ReadOutput(e, key); err == nil {
 		t.Fatal("ReadOutput was allowed before Wait")
 	}
 	if err := message.Ack(); err != nil {
@@ -98,7 +98,7 @@ func TestHostStreamWaitRequiresCompletedTailConfirmation(t *testing.T) {
 			}
 		},
 	}))
-	if err := g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
+	if err := g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key, flow.WithBuffer(2))
 		if err != nil {
 			return err
@@ -112,7 +112,7 @@ func TestHostStreamWaitRequiresCompletedTailConfirmation(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,10 +161,10 @@ func TestHostStreamWaitRequiresCompletedTailConfirmation(t *testing.T) {
 
 func TestHostStreamRegistrationAndSkip(t *testing.T) {
 	g, key, ctx := hostStreamGraph(t)
-	if err := g.Add(p.NewNode("source", "", nil, p.Provides(key), func(*p.RunCtx) error { return nil })); err != nil {
+	if err := g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(*p.RunCtx) error { return nil })); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,10 +204,10 @@ func TestHostStreamRegistrationAndSkip(t *testing.T) {
 
 func TestHostStreamSubscriptionMakesPassThroughInputRequired(t *testing.T) {
 	g, key, ctx := hostStreamGraph(t)
-	if err := g.DeclareInput(p.NewPort(key)); err != nil {
+	if err := g.DeclareInput(flow.NewPort(key)); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,8 +218,8 @@ func TestHostStreamSubscriptionMakesPassThroughInputRequired(t *testing.T) {
 		e.Cancel()
 		t.Fatal("required host pass-through was allowed to wait forever for an unfed inlet")
 	}
-	var inputs p.Inputs
-	if err := p.SkipSeed(&inputs, key); err != nil {
+	var inputs flow.Inputs
+	if err := flow.SkipSeed(&inputs, key); err != nil {
 		t.Fatal(err)
 	}
 	e, err = g.NewExecution(ctx, inputs)
@@ -239,13 +239,13 @@ func TestHostStreamSubscriptionMakesPassThroughInputRequired(t *testing.T) {
 
 func TestHostStreamCannotSplitAnInternalReader(t *testing.T) {
 	g, key, ctx := hostStreamGraph(t)
-	if err := g.Add(p.NewNode("source", "", nil, p.Provides(key), nil)); err != nil {
+	if err := g.Add(p.NewNode("source", "", nil, flow.Provides(key), nil)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(p.NewNode("sink", "", p.Requires(key), nil, nil)); err != nil {
+	if err := g.Add(p.NewNode("sink", "", flow.Requires(key), nil, nil)); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +262,7 @@ func TestHostStreamRejectsRuntimeAliasReadingGroups(t *testing.T) {
 		t.Run(readers, func(t *testing.T) {
 			g, original, ctx := hostStreamGraph(t)
 			alias := p.NewKey[flow.Stream[int]]("alias")
-			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(original, alias), func(rc *p.RunCtx) error {
+			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(original, alias), func(rc *p.RunCtx) error {
 				if _, err := flow.OpenStream(rc, original); err != nil {
 					return err
 				}
@@ -274,12 +274,12 @@ func TestHostStreamRejectsRuntimeAliasReadingGroups(t *testing.T) {
 			})))
 			other := `host output "alias"`
 			if readers == "two-subscriptions" {
-				managedPublicOK(t, g.DeclareOutput(p.NewPort(alias)))
+				managedPublicOK(t, g.DeclareOutput(flow.NewPort(alias)))
 			} else {
 				other = `node "<host>"`
 				managedPublicOK(t, flow.ConsumeStream(g, "<host>", "", alias, func(*p.RunCtx, int) error { return nil }))
 			}
-			exec, err := g.NewExecution(ctx, p.Inputs{})
+			exec, err := g.NewExecution(ctx, flow.Inputs{})
 			managedPublicOK(t, err)
 			defer exec.Cancel()
 			_, err = flow.SubscribeStream(exec, original)

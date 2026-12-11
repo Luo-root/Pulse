@@ -108,7 +108,7 @@ func TestAnalyzeMatchesLoadAndGoTopology(t *testing.T) {
 	}
 	opts := pulseyaml.LoadOptions{
 		GraphID: "analysis", MaxRunning: 3,
-		Graph: []pulse.Option{pulse.WithMaxRunning(1), flow.WithObserver(obs), pulse.WithAspects(aspect)},
+		Graph: []flow.Option{flow.WithMaxRunning(1), flow.WithObserver(obs), flow.WithAspects(aspect)},
 		ObserverFor: func(string) flow.Observer {
 			outletCalls.Add(1)
 			return obs
@@ -209,36 +209,36 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 				}
 				return err
 			}
-			host := pulse.Option(func(g *pulse.Graph) {
+			host := flow.Option(func(g *pulse.Graph) {
 				switch tc.name {
 				case "provider", "mount-input", "unrelated":
 					key := value
 					if tc.name == "unrelated" {
 						key = pulse.NewKey[int]("host.only")
 					}
-					must(g.Add(pulse.NewNode("host", "host provider", nil, pulse.Provides(key), func(rc *pulse.RunCtx) error {
+					must(g.Add(pulse.NewNode("host", "host provider", nil, flow.Provides(key), func(rc *pulse.RunCtx) error {
 						hostCalls.Add(1)
 						return pulse.Set(rc, key, 7)
 					})))
 				case "inlet", "duplicate-root-seed":
-					must(g.DeclareInput(pulse.NewPort(value)))
+					must(g.DeclareInput(flow.NewPort(value)))
 				case "consumer":
-					must(g.Add(pulse.NewNode("host", "host consumer", pulse.Requires(value), nil, func(rc *pulse.RunCtx) error {
+					must(g.Add(pulse.NewNode("host", "host consumer", flow.Requires(value), nil, func(rc *pulse.RunCtx) error {
 						hostCalls.Add(1)
 						return check(rc, value)
 					})))
 				case "outlet":
-					must(g.DeclareOutput(pulse.NewPort(value)))
+					must(g.DeclareOutput(flow.NewPort(value)))
 				case "host-sub":
 					child, err := pulse.New("host-child", "host definition")
 					must(err)
 					in, out := pulse.NewKey[int]("host.in"), pulse.NewKey[int]("host.out")
 					fixed, pass := pulse.NewKey[int]("host.fixed"), pulse.NewKey[int]("host.pass")
 					parent, echo := pulse.NewKey[int]("host.parent"), pulse.NewKey[int]("host.echo")
-					must(g.DeclareInput(pulse.NewPort(parent)))
-					must(child.DeclareInput(pulse.NewPort(in), pulse.NewPort(fixed), pulse.NewPort(pass)))
-					must(child.DeclareOutput(pulse.NewPort(out), pulse.NewPort(pass)))
-					must(child.Add(pulse.NewNode("host-leaf", "host work", pulse.Requires(in, fixed), pulse.Provides(out), func(rc *pulse.RunCtx) error {
+					must(g.DeclareInput(flow.NewPort(parent)))
+					must(child.DeclareInput(flow.NewPort(in), flow.NewPort(fixed), flow.NewPort(pass)))
+					must(child.DeclareOutput(flow.NewPort(out), flow.NewPort(pass)))
+					must(child.Add(pulse.NewNode("host-leaf", "host work", flow.Requires(in, fixed), flow.Provides(out), func(rc *pulse.RunCtx) error {
 						hostCalls.Add(1)
 						for _, key := range []pulse.Key[int]{in, fixed} {
 							if err := check(rc, key); err != nil {
@@ -247,8 +247,8 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 						}
 						return pulse.Set(rc, out, 7)
 					})))
-					must(pulse.Sub(g, "host", "host mount", []pulse.SubBind{
-						pulse.In(parent, in), pulse.Fix(fixed, 7), pulse.Out(out, value), pulse.In(parent, pass), pulse.Out(pass, echo),
+					must(flow.Sub(g, "host", "host mount", []flow.SubBind{
+						flow.In(parent, in), flow.Fix(fixed, 7), flow.Out(out, value), flow.In(parent, pass), flow.Out(pass, echo),
 					}, child))
 				}
 			})
@@ -256,7 +256,7 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 			outletCalls := 0
 			opts := pulseyaml.LoadOptions{
 				GraphID: "typed-options", MaxRunning: 3,
-				Graph: []pulse.Option{pulse.WithMaxRunning(2), flow.WithObserver(obs), pulse.WithAspects(func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+				Graph: []flow.Option{flow.WithMaxRunning(2), flow.WithObserver(obs), flow.WithAspects(func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
 					aspectCalls.Add(1)
 					return next(rc)
 				}), host},
@@ -338,10 +338,10 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 			}
 			must(err)
 			if tc.name == "inlet" {
-				must(pulse.Seed(&in, value, 7))
+				must(flow.Seed(&in, value, 7))
 			}
 			if tc.name == "host-sub" {
-				must(pulse.Seed(&in, pulse.NewKey[int]("host.parent"), 7))
+				must(flow.Seed(&in, pulse.NewKey[int]("host.parent"), 7))
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 			defer cancel()
@@ -360,8 +360,8 @@ nodes: [{id: mount, graph: child, in: {child.value: value}, out: {result: result
 // 同名宿主 Go 类型不会充当文档标签；真正跨类型的 Load 与文档标签冲突仍拒绝。
 func TestAnalyzeTypedGraphOptionsKeepTypeBoundaries(t *testing.T) {
 	value := pulse.NewKey[int]("value")
-	opts := pulseyaml.LoadOptions{GraphID: "type-boundary", Graph: []pulse.Option{func(g *pulse.Graph) {
-		if err := g.Add(pulse.NewNode("host", "", nil, pulse.Provides(value), func(*pulse.RunCtx) error {
+	opts := pulseyaml.LoadOptions{GraphID: "type-boundary", Graph: []flow.Option{func(g *pulse.Graph) {
+		if err := g.Add(pulse.NewNode("host", "", nil, flow.Provides(value), func(*pulse.RunCtx) error {
 			t.Error("analysis must not run the host body")
 			return nil
 		})); err != nil {
@@ -385,9 +385,9 @@ func TestAnalyzeTypedGraphOptionsKeepTypeBoundaries(t *testing.T) {
 	}
 }
 
-func analyzeGoTree(t *testing.T, run pulse.RunFunc) *pulse.Graph {
+func analyzeGoTree(t *testing.T, run flow.RunFunc) *pulse.Graph {
 	t.Helper()
-	newGraph := func(id, description string, opts ...pulse.Option) *pulse.Graph {
+	newGraph := func(id, description string, opts ...flow.Option) *pulse.Graph {
 		g, err := pulse.New(id, description, opts...)
 		if err != nil {
 			t.Fatal(err)
@@ -415,29 +415,29 @@ func analyzeGoTree(t *testing.T, run pulse.RunFunc) *pulse.Graph {
 	right := pulse.NewKey[string]("root.right")
 	p1 := pulse.NewKey[[]string]("root.pass1")
 	p2 := pulse.NewKey[[]string]("root.pass2")
-	root := newGraph("analysis", "根说明", pulse.WithMaxRunning(3))
+	root := newGraph("analysis", "根说明", flow.WithMaxRunning(3))
 	for i, site := range []string{"left", "right"} {
 		mid := newGraph("analysis/"+site, "中层说明")
 		leaf := newGraph("analysis/"+site+"/toLeaf", "末层说明")
-		must(leaf.Add(pulse.NewNode("work", "叶子工作", pulse.Deps(pulse.Requires(cin), pulse.Requires(fixed), pulse.Requires(skip)), pulse.Deps(pulse.Provides(cout), pulse.Provides(extra)), run)))
-		must(leaf.DeclareInput(pulse.NewPort(cin), pulse.NewPort(pass), pulse.NewPort(fixed), pulse.NewPort(skip)))
-		must(leaf.DeclareOutput(pulse.NewPort(cout), pulse.NewPort(pass)))
-		must(pulse.Sub(mid, "toLeaf", "嵌套挂载", []pulse.SubBind{
-			pulse.In(mi, cin), pulse.In(mp, pass), pulse.Out(cout, mo), pulse.Out(pass, me),
-			pulse.Fix(fixed, 7), pulse.FixSkip(skip),
+		must(leaf.Add(pulse.NewNode("work", "叶子工作", flow.Deps(flow.Requires(cin), flow.Requires(fixed), flow.Requires(skip)), flow.Deps(flow.Provides(cout), flow.Provides(extra)), run)))
+		must(leaf.DeclareInput(flow.NewPort(cin), flow.NewPort(pass), flow.NewPort(fixed), flow.NewPort(skip)))
+		must(leaf.DeclareOutput(flow.NewPort(cout), flow.NewPort(pass)))
+		must(flow.Sub(mid, "toLeaf", "嵌套挂载", []flow.SubBind{
+			flow.In(mi, cin), flow.In(mp, pass), flow.Out(cout, mo), flow.Out(pass, me),
+			flow.Fix(fixed, 7), flow.FixSkip(skip),
 		}, leaf))
-		must(mid.DeclareInput(pulse.NewPort(mi), pulse.NewPort(mp)))
-		must(mid.DeclareOutput(pulse.NewPort(me), pulse.NewPort(mo)))
+		must(mid.DeclareInput(flow.NewPort(mi), flow.NewPort(mp)))
+		must(mid.DeclareOutput(flow.NewPort(me), flow.NewPort(mo)))
 		out, p, desc := left, p1, "左挂载"
 		if i == 1 {
 			out, p, desc = right, p2, "右挂载"
 		}
-		must(pulse.Sub(root, site, desc, []pulse.SubBind{
-			pulse.In(raw, mi), pulse.In(list, mp), pulse.Out(me, p), pulse.Out(mo, out),
+		must(flow.Sub(root, site, desc, []flow.SubBind{
+			flow.In(raw, mi), flow.In(list, mp), flow.Out(me, p), flow.Out(mo, out),
 		}, mid))
 	}
-	must(root.Add(pulse.NewNode("sink", "汇总", pulse.Deps(pulse.Requires(left, right), pulse.Requires(p1, p2)), nil, run)))
-	must(root.DeclareInput(pulse.NewPort(raw), pulse.NewPort(list)))
+	must(root.Add(pulse.NewNode("sink", "汇总", flow.Deps(flow.Requires(left, right), flow.Requires(p1, p2)), nil, run)))
+	must(root.DeclareInput(flow.NewPort(raw), flow.NewPort(list)))
 	return root
 }
 

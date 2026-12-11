@@ -22,7 +22,7 @@ func skipStreamMust(t *testing.T, err error) {
 	}
 }
 
-func skipStreamGraph(t *testing.T, id string, opts ...p.Option) *p.Graph {
+func skipStreamGraph(t *testing.T, id string, opts ...flow.Option) *p.Graph {
 	t.Helper()
 	g, err := p.New(id, "", opts...)
 	skipStreamMust(t, err)
@@ -31,18 +31,18 @@ func skipStreamGraph(t *testing.T, id string, opts ...p.Option) *p.Graph {
 
 // 输入还未决定的完成等待环：Tee 的 A 出口等待 A 的真实消费节点开始，
 // 该节点自己 Requires B 的 done；B 的 done 桥回又等消费节点看到 Tee 关闭。
-func skipStreamFlow(t *testing.T, opts ...p.Option) (*p.Graph, p.Key[<-chan int], *atomic.Int32) {
+func skipStreamFlow(t *testing.T, opts ...flow.Option) (*p.Graph, p.Key[<-chan int], *atomic.Int32) {
 	t.Helper()
 	g := skipStreamGraph(t, "flow", opts...)
 	src, a, b := p.NewKey[<-chan int]("src"), p.NewKey[<-chan int]("a"), p.NewKey[<-chan int]("b")
 	in, trigger, done := p.NewKey[<-chan int]("in"), p.NewKey[bool]("trigger"), p.NewKey[bool]("done")
 	count := &atomic.Int32{}
 	A, B := skipStreamGraph(t, "A"), skipStreamGraph(t, "B")
-	skipStreamMust(t, g.DeclareInput(p.NewPort(src)))
-	skipStreamMust(t, A.DeclareInput(p.NewPort(in), p.NewPort(trigger)))
-	skipStreamMust(t, B.DeclareInput(p.NewPort(in), p.NewPort(done)))
-	skipStreamMust(t, B.DeclareOutput(p.NewPort(done)))
-	skipStreamMust(t, A.Add(p.NewNode("consume", "", p.Deps(p.Requires(in), p.Requires(trigger)), nil, func(rc *p.RunCtx) error {
+	skipStreamMust(t, g.DeclareInput(flow.NewPort(src)))
+	skipStreamMust(t, A.DeclareInput(flow.NewPort(in), flow.NewPort(trigger)))
+	skipStreamMust(t, B.DeclareInput(flow.NewPort(in), flow.NewPort(done)))
+	skipStreamMust(t, B.DeclareOutput(flow.NewPort(done)))
+	skipStreamMust(t, A.Add(p.NewNode("consume", "", flow.Deps(flow.Requires(in), flow.Requires(trigger)), nil, func(rc *p.RunCtx) error {
 		ch, err := p.Get(rc, in)
 		if err != nil {
 			return err
@@ -61,13 +61,13 @@ func skipStreamFlow(t *testing.T, opts ...p.Option) (*p.Graph, p.Key[<-chan int]
 	})))
 	skipStreamMust(t, flow.Consume(B, "consume", "", in, func(*p.RunCtx, int) error { count.Add(1); return nil }))
 	// 固定普通出口仍等 B 的整体完成才桥回；不额外声明第二个流读取者。
-	skipStreamMust(t, flow.Tee(g, "tee", "", src, p.Keys(a, b)))
-	skipStreamMust(t, p.Sub(g, "B", "", []p.SubBind{p.In(b, in), p.Fix(done, true), p.Out(done, done)}, B))
-	skipStreamMust(t, p.Sub(g, "A", "", []p.SubBind{p.In(a, in), p.In(done, trigger)}, A))
+	skipStreamMust(t, flow.Tee(g, "tee", "", src, flow.Keys(a, b)))
+	skipStreamMust(t, flow.Sub(g, "B", "", []flow.SubBind{flow.In(b, in), flow.Fix(done, true), flow.Out(done, done)}, B))
+	skipStreamMust(t, flow.Sub(g, "A", "", []flow.SubBind{flow.In(a, in), flow.In(done, trigger)}, A))
 	return g, src, count
 }
 
-func skipStreamExecution(t *testing.T, g *p.Graph, in p.Inputs, opts ...p.ExecOption) *p.Execution {
+func skipStreamExecution(t *testing.T, g *p.Graph, in flow.Inputs, opts ...flow.ExecOption) *flow.Execution {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	t.Cleanup(cancel)
@@ -78,7 +78,7 @@ func skipStreamExecution(t *testing.T, g *p.Graph, in p.Inputs, opts ...p.ExecOp
 	return e
 }
 
-func skipStreamChild(t *testing.T, e *p.Execution, id string) *p.Execution {
+func skipStreamChild(t *testing.T, e *flow.Execution, id string) *flow.Execution {
 	t.Helper()
 	for _, n := range e.Snapshot().Nodes {
 		if n.ID == id && n.Child != nil {
@@ -89,7 +89,7 @@ func skipStreamChild(t *testing.T, e *p.Execution, id string) *p.Execution {
 	return nil
 }
 
-func skipStreamAssertFlow(t *testing.T, e *p.Execution, count *atomic.Int32) {
+func skipStreamAssertFlow(t *testing.T, e *flow.Execution, count *atomic.Int32) {
 	t.Helper()
 	if count.Load() != 0 {
 		t.Fatalf("skipped flow executed business callbacks: %d", count.Load())
@@ -116,22 +116,22 @@ func skipStreamAssertTopology(t *testing.T, top *flow.Topology) {
 func TestStreamSkipFixedLifecycle(t *testing.T) {
 	for _, nested := range []bool{false, true} {
 		t.Run(map[bool]string{false: "direct", true: "nested"}[nested], func(t *testing.T) {
-			flow, src, count := skipStreamFlow(t)
-			root := skipStreamGraph(t, "root", p.WithMaxRunning(1))
+			pipeline, src, count := skipStreamFlow(t)
+			root := skipStreamGraph(t, "root", flow.WithMaxRunning(1))
 			if nested {
 				middle := skipStreamGraph(t, "middle")
-				skipStreamMust(t, p.Sub(middle, "flow", "", []p.SubBind{p.FixSkip(src)}, flow))
+				skipStreamMust(t, flow.Sub(middle, "flow", "", []flow.SubBind{flow.FixSkip(src)}, pipeline))
 				// 让 middle 有一个无运行依赖的出口，root 的挂载仍实际启动子执行。
 				done := p.NewKey[bool]("middle.done")
-				skipStreamMust(t, middle.DeclareOutput(p.NewPort(done)))
-				skipStreamMust(t, middle.Add(p.NewNode("done", "", nil, p.Provides(done), func(rc *p.RunCtx) error { return p.Set(rc, done, true) })))
-				skipStreamMust(t, p.Sub(root, "middle", "", []p.SubBind{p.Out(done, p.NewKey[bool]("root.done"))}, middle))
+				skipStreamMust(t, middle.DeclareOutput(flow.NewPort(done)))
+				skipStreamMust(t, middle.Add(p.NewNode("done", "", nil, flow.Provides(done), func(rc *p.RunCtx) error { return p.Set(rc, done, true) })))
+				skipStreamMust(t, flow.Sub(root, "middle", "", []flow.SubBind{flow.Out(done, p.NewKey[bool]("root.done"))}, middle))
 			} else {
-				skipStreamMust(t, p.Sub(root, "flow", "", []p.SubBind{p.FixSkip(src)}, flow))
+				skipStreamMust(t, flow.Sub(root, "flow", "", []flow.SubBind{flow.FixSkip(src)}, pipeline))
 			}
 			skipStreamAssertTopology(t, root.Topology())
 			skipStreamMust(t, root.Validate().Err())
-			e := skipStreamExecution(t, root, p.Inputs{})
+			e := skipStreamExecution(t, root, flow.Inputs{})
 			if nested {
 				e = skipStreamChild(t, e, "middle")
 			}
@@ -141,30 +141,30 @@ func TestStreamSkipFixedLifecycle(t *testing.T) {
 }
 
 func TestStreamSkipSeededRootStart(t *testing.T) {
-	flow, src, count := skipStreamFlow(t)
+	pipeline, src, count := skipStreamFlow(t)
 	// 定义没有决定输入值，仍应报原来的 P1 环；本次明确 skip 才能运行。
-	if err := flow.Validate().Err(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
+	if err := pipeline.Validate().Err(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
 		t.Fatalf("unknown input must retain the lifecycle rejection: %v", err)
 	}
-	var in p.Inputs
-	skipStreamMust(t, p.SkipSeed(&in, src))
-	e := skipStreamExecution(t, flow, in)
+	var in flow.Inputs
+	skipStreamMust(t, flow.SkipSeed(&in, src))
+	e := skipStreamExecution(t, pipeline, in)
 	skipStreamAssertFlow(t, e, count)
 }
 
 func TestStreamSkipSeededChildStart(t *testing.T) {
-	flow, src, count := skipStreamFlow(t)
+	pipeline, src, count := skipStreamFlow(t)
 	warm := p.NewKey[bool]("warm")
-	skipStreamMust(t, flow.DeclareInput(p.NewPort(warm)))
+	skipStreamMust(t, pipeline.DeclareInput(flow.NewPort(warm)))
 	var warmed atomic.Int32
-	skipStreamMust(t, flow.Add(p.NewNode("warm", "", p.Requires(warm), nil, func(*p.RunCtx) error { warmed.Add(1); return nil })))
+	skipStreamMust(t, pipeline.Add(p.NewNode("warm", "", flow.Requires(warm), nil, func(*p.RunCtx) error { warmed.Add(1); return nil })))
 	root := skipStreamGraph(t, "root")
-	skipStreamMust(t, root.DeclareInput(p.NewPort(src), p.NewPort(warm)))
+	skipStreamMust(t, root.DeclareInput(flow.NewPort(src), flow.NewPort(warm)))
 	// 一个 ready 输入使 Sub 真正进入 body，不能靠整步自动 skip 绕开 child.Start。
-	skipStreamMust(t, p.Sub(root, "flow", "", []p.SubBind{p.In(src, src), p.In(warm, warm)}, flow))
-	var in p.Inputs
-	skipStreamMust(t, p.SkipSeed(&in, src))
-	skipStreamMust(t, p.Seed(&in, warm, true))
+	skipStreamMust(t, flow.Sub(root, "flow", "", []flow.SubBind{flow.In(src, src), flow.In(warm, warm)}, pipeline))
+	var in flow.Inputs
+	skipStreamMust(t, flow.SkipSeed(&in, src))
+	skipStreamMust(t, flow.Seed(&in, warm, true))
 	e := skipStreamExecution(t, root, in)
 	skipStreamAssertFlow(t, skipStreamChild(t, e, "flow"), count)
 	if warmed.Load() != 1 {
@@ -173,17 +173,17 @@ func TestStreamSkipSeededChildStart(t *testing.T) {
 }
 
 func TestStreamSkipUnknownAndReadyInputsRemainRejected(t *testing.T) {
-	flow, src, _ := skipStreamFlow(t)
-	if problems := flow.Topology().Problems; len(problems) != 1 || !strings.Contains(problems[0].Error(), "stream lifecycle cycle") {
+	pipeline, src, _ := skipStreamFlow(t)
+	if problems := pipeline.Topology().Problems; len(problems) != 1 || !strings.Contains(problems[0].Error(), "stream lifecycle cycle") {
 		t.Fatalf("an ordinary unknown inlet was treated as skip: %v", problems)
 	}
 	ch := make(chan int)
 	close(ch) // 即使空流能碰巧跑完，也不把具体业务数据当结构安全证明。
-	var in p.Inputs
-	skipStreamMust(t, p.Seed(&in, src, (<-chan int)(ch)))
+	var in flow.Inputs
+	skipStreamMust(t, flow.Seed(&in, src, (<-chan int)(ch)))
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	e, err := flow.NewExecution(ctx, in)
+	e, err := pipeline.NewExecution(ctx, in)
 	skipStreamMust(t, err)
 	defer e.Cancel()
 	if err := e.Start(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
@@ -194,11 +194,11 @@ func TestStreamSkipUnknownAndReadyInputsRemainRejected(t *testing.T) {
 // 普通节点全输入 skip 时 body 不进入，但节点/图级/执行级切面仍可以
 // 在 gate 前写出 ready channel。没有切面时才能推导其输出为 skip。
 func TestStreamSkipSubAspectOutputStaysUnknown(t *testing.T) {
-	flow, src, _ := skipStreamFlow(t)
+	pipeline, src, _ := skipStreamFlow(t)
 	root, pass := skipStreamGraph(t, "root"), skipStreamGraph(t, "pass")
 	port := p.NewKey[<-chan int]("port")
-	skipStreamMust(t, pass.DeclareInput(p.NewPort(port)))
-	skipStreamMust(t, pass.DeclareOutput(p.NewPort(port)))
+	skipStreamMust(t, pass.DeclareInput(flow.NewPort(port)))
+	skipStreamMust(t, pass.DeclareOutput(flow.NewPort(port)))
 	var called atomic.Int32
 	publish := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 		called.Add(1)
@@ -206,14 +206,14 @@ func TestStreamSkipSubAspectOutputStaysUnknown(t *testing.T) {
 		close(ch)
 		return p.Set(rc, src, (<-chan int)(ch)) // 不推进 Sub body，父侧输出仍可 ready
 	}
-	skipStreamMust(t, p.Sub(root, "source", "", []p.SubBind{p.FixSkip(port), p.Out(port, src)}, pass, publish))
-	skipStreamMust(t, p.Sub(root, "flow", "", []p.SubBind{p.In(src, src)}, flow))
+	skipStreamMust(t, flow.Sub(root, "source", "", []flow.SubBind{flow.FixSkip(port), flow.Out(port, src)}, pass, publish))
+	skipStreamMust(t, flow.Sub(root, "flow", "", []flow.SubBind{flow.In(src, src)}, pipeline))
 	if problems := root.Topology().Problems; len(problems) != 1 || !strings.Contains(problems[0].Error(), "stream lifecycle cycle") {
 		t.Fatalf("Sub aspect-written output was inferred skipped: %v", problems)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
-	e, err := root.NewExecution(ctx, p.Inputs{})
+	e, err := root.NewExecution(ctx, flow.Inputs{})
 	skipStreamMust(t, err)
 	defer e.Cancel()
 	if err := e.Start(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
@@ -227,10 +227,10 @@ func TestStreamSkipSubAspectOutputStaysUnknown(t *testing.T) {
 func TestStreamSkipAspectOutputStaysUnknown(t *testing.T) {
 	for _, where := range []string{"none", "node", "graph", "execution", "cut-inherited"} {
 		t.Run(where, func(t *testing.T) {
-			flow, src, count := skipStreamFlow(t)
+			pipeline, src, count := skipStreamFlow(t)
 			root := skipStreamGraph(t, "root")
 			trigger := p.NewKey[bool]("source.trigger")
-			// 独立组装一层，保留 flow 内的未知 channel 接口。
+			// 独立组装一层，保留子图内的未知 channel 接口。
 			var bodies, aspects atomic.Int32
 			publish := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 				if rc.NodeID() == "generic-source" {
@@ -243,33 +243,33 @@ func TestStreamSkipAspectOutputStaysUnknown(t *testing.T) {
 				}
 				return next(rc)
 			}
-			var options []p.Option
+			var options []flow.Option
 			if where == "graph" {
-				options = append(options, p.WithAspects(publish))
+				options = append(options, flow.WithAspects(publish))
 			}
 			if where == "cut-inherited" {
-				options = append(options, p.WithoutAspects())
+				options = append(options, flow.WithoutAspects())
 			}
 			wrapper := skipStreamGraph(t, "wrapper", options...)
-			skipStreamMust(t, wrapper.DeclareInput(p.NewPort(trigger)))
-			var nodeAspects []p.Aspect
+			skipStreamMust(t, wrapper.DeclareInput(flow.NewPort(trigger)))
+			var nodeAspects []flow.Aspect
 			if where == "node" {
-				nodeAspects = []p.Aspect{publish}
+				nodeAspects = []flow.Aspect{publish}
 			}
-			skipStreamMust(t, wrapper.Add(p.NewNode("generic-source", "", p.Requires(trigger), p.Provides(src), func(*p.RunCtx) error { bodies.Add(1); return nil }, nodeAspects...)))
-			// warm ready 使 flow 的 mount body 真正执行，保留 child.Start 的覆盖。
+			skipStreamMust(t, wrapper.Add(p.NewNode("generic-source", "", flow.Requires(trigger), flow.Provides(src), func(*p.RunCtx) error { bodies.Add(1); return nil }, nodeAspects...)))
+			// warm ready 使子图的挂载节点真正执行，保留 child.Start 的覆盖。
 			warm := p.NewKey[bool]("warm")
-			skipStreamMust(t, flow.DeclareInput(p.NewPort(warm)))
-			skipStreamMust(t, flow.Add(p.NewNode("warm", "", p.Requires(warm), nil, func(*p.RunCtx) error { return nil })))
-			skipStreamMust(t, wrapper.Add(p.NewNode("warm", "", nil, p.Provides(warm), func(rc *p.RunCtx) error { return p.Set(rc, warm, true) })))
-			skipStreamMust(t, p.Sub(wrapper, "flow", "", []p.SubBind{p.In(src, src), p.In(warm, warm)}, flow))
-			skipStreamMust(t, p.Sub(root, "wrapper", "", []p.SubBind{p.FixSkip(trigger)}, wrapper))
-			var execOptions []p.ExecOption
+			skipStreamMust(t, pipeline.DeclareInput(flow.NewPort(warm)))
+			skipStreamMust(t, pipeline.Add(p.NewNode("warm", "", flow.Requires(warm), nil, func(*p.RunCtx) error { return nil })))
+			skipStreamMust(t, wrapper.Add(p.NewNode("warm", "", nil, flow.Provides(warm), func(rc *p.RunCtx) error { return p.Set(rc, warm, true) })))
+			skipStreamMust(t, flow.Sub(wrapper, "flow", "", []flow.SubBind{flow.In(src, src), flow.In(warm, warm)}, pipeline))
+			skipStreamMust(t, flow.Sub(root, "wrapper", "", []flow.SubBind{flow.FixSkip(trigger)}, wrapper))
+			var execOptions []flow.ExecOption
 			if where == "execution" || where == "cut-inherited" {
-				execOptions = []p.ExecOption{p.WithExecAspects(publish)}
+				execOptions = []flow.ExecOption{flow.WithExecAspects(publish)}
 			}
 			if where == "none" || where == "cut-inherited" {
-				e := skipStreamExecution(t, root, p.Inputs{}, execOptions...)
+				e := skipStreamExecution(t, root, flow.Inputs{}, execOptions...)
 				child := skipStreamChild(t, skipStreamChild(t, e, "wrapper"), "flow")
 				skipStreamAssertFlow(t, child, count)
 				if bodies.Load() != 0 || aspects.Load() != 0 {
@@ -278,7 +278,7 @@ func TestStreamSkipAspectOutputStaysUnknown(t *testing.T) {
 			} else {
 				ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 				defer cancel()
-				e, err := root.NewExecution(ctx, p.Inputs{}, execOptions...)
+				e, err := root.NewExecution(ctx, flow.Inputs{}, execOptions...)
 				skipStreamMust(t, err)
 				defer e.Cancel()
 				if err := e.Start(); err == nil || !strings.Contains(err.Error(), "stream lifecycle cycle") {
@@ -321,40 +321,40 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 						}
 						return next(rc)
 					}
-					var childOptions, rootOptions []p.Option
+					var childOptions, rootOptions []flow.Option
 					if strings.HasPrefix(where, "cut-") {
-						childOptions = append(childOptions, p.WithoutAspects())
+						childOptions = append(childOptions, flow.WithoutAspects())
 					}
 					if where == "graph" || where == "cut-local" {
-						childOptions = append(childOptions, p.WithAspects(publish))
+						childOptions = append(childOptions, flow.WithAspects(publish))
 					}
 					if where == "inherited" || where == "cut-inherited" {
-						rootOptions = append(rootOptions, p.WithAspects(publish))
+						rootOptions = append(rootOptions, flow.WithAspects(publish))
 					}
 					child, root := skipStreamGraph(t, "child", childOptions...), skipStreamGraph(t, "root", rootOptions...)
-					skipStreamMust(t, child.DeclareInput(p.NewPort(trigger)))
-					var aspects []p.Aspect
+					skipStreamMust(t, child.DeclareInput(flow.NewPort(trigger)))
+					var aspects []flow.Aspect
 					if where == "node" || where == "cut-node" {
-						aspects = []p.Aspect{publish}
+						aspects = []flow.Aspect{publish}
 					}
-					skipStreamMust(t, child.Add(p.NewNode("writer", "", p.Requires(trigger), p.Provides(key), func(*p.RunCtx) error { bodies.Add(1); return nil }, aspects...)))
+					skipStreamMust(t, child.Add(p.NewNode("writer", "", flow.Requires(trigger), flow.Provides(key), func(*p.RunCtx) error { bodies.Add(1); return nil }, aspects...)))
 					if reader == "node" {
 						skipStreamMust(t, flow.ConsumeStream(child, "reader", "", key, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
 					}
-					binds := []p.SubBind{p.FixSkip(trigger)}
-					var in p.Inputs
+					binds := []flow.SubBind{flow.FixSkip(trigger)}
+					var in flow.Inputs
 					if seed == "root-seed" {
-						skipStreamMust(t, root.DeclareInput(p.NewPort(trigger)))
-						skipStreamMust(t, p.SkipSeed(&in, trigger))
-						binds = []p.SubBind{p.In(trigger, trigger)}
+						skipStreamMust(t, root.DeclareInput(flow.NewPort(trigger)))
+						skipStreamMust(t, flow.SkipSeed(&in, trigger))
+						binds = []flow.SubBind{flow.In(trigger, trigger)}
 					}
 					outlet := reader == "outlet" || reader == "host"
 					if outlet {
-						skipStreamMust(t, child.DeclareOutput(p.NewPort(key)))
-						skipStreamMust(t, root.DeclareOutput(p.NewPort(key)))
-						binds = append(binds, p.Out(key, key))
+						skipStreamMust(t, child.DeclareOutput(flow.NewPort(key)))
+						skipStreamMust(t, root.DeclareOutput(flow.NewPort(key)))
+						binds = append(binds, flow.Out(key, key))
 					}
-					skipStreamMust(t, p.Sub(root, "mount", "", binds, child))
+					skipStreamMust(t, flow.Sub(root, "mount", "", binds, child))
 					effective := where != "none" && where != "cut-inherited"
 					hasReader := reader == "node" || reader == "host"
 					// 未给本轮输入的定义不能假定 root SkipSeed；仅执行级切面不在定义里。
@@ -368,9 +368,9 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 					} else if len(problems) != 0 || validation != nil {
 						t.Fatalf("definition rejected normal skip/reader/managed outlet: Topology=%v Validate=%v", problems, validation)
 					}
-					var options []p.ExecOption
+					var options []flow.ExecOption
 					if where == "execution" || where == "cut-inherited" {
-						options = append(options, p.WithExecAspects(publish))
+						options = append(options, flow.WithExecAspects(publish))
 					}
 					ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 					defer cancel()
@@ -419,9 +419,9 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 						t.Fatalf("reader failed to complete both sends: open=%d sent=%d sum=%d", opened.Load(), sent.Load(), sum.Load())
 					}
 					if outlet && !effective {
-						_, state, err := p.ReadOutput(e, key)
+						_, state, err := flow.ReadOutput(e, key)
 						skipStreamMust(t, err)
-						if state != p.SlotStateSkipped {
+						if state != flow.SlotStateSkipped {
 							t.Fatalf("normal skip output=%s", state)
 						}
 					}
@@ -433,7 +433,7 @@ func TestStreamSkipReaderChecksOutputFacts(t *testing.T) {
 
 func TestStreamSkipReaderWithoutAspectsKeepsExplicitExecAspects(t *testing.T) {
 	trigger, key := p.NewKey[bool]("trigger"), p.NewKey[flow.Stream[int]]("stream")
-	g := skipStreamGraph(t, "root", p.WithoutAspects())
+	g := skipStreamGraph(t, "root", flow.WithoutAspects())
 	var called atomic.Int32
 	publish := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 		called.Add(1)
@@ -442,13 +442,13 @@ func TestStreamSkipReaderWithoutAspectsKeepsExplicitExecAspects(t *testing.T) {
 		}
 		return next(rc)
 	}
-	skipStreamMust(t, g.DeclareInput(p.NewPort(trigger)))
-	skipStreamMust(t, g.Add(p.NewNode("writer", "", p.Requires(trigger), p.Provides(key), func(*p.RunCtx) error { called.Add(1); return nil })))
-	var in p.Inputs
-	skipStreamMust(t, p.SkipSeed(&in, trigger))
+	skipStreamMust(t, g.DeclareInput(flow.NewPort(trigger)))
+	skipStreamMust(t, g.Add(p.NewNode("writer", "", flow.Requires(trigger), flow.Provides(key), func(*p.RunCtx) error { called.Add(1); return nil })))
+	var in flow.Inputs
+	skipStreamMust(t, flow.SkipSeed(&in, trigger))
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	e, err := g.NewExecution(ctx, in, p.WithExecAspects(publish))
+	e, err := g.NewExecution(ctx, in, flow.WithExecAspects(publish))
 	skipStreamMust(t, err)
 	defer e.Cancel()
 	if err := e.Start(); err == nil || !strings.Contains(err.Error(), "nothing consumes it") {
@@ -466,7 +466,7 @@ func TestStreamSkipReaderNativeOutputFacts(t *testing.T) {
 			t.Run(fmt.Sprintf("aspect=%t/%s", aspect, reader), func(t *testing.T) {
 				input, output := p.NewKey[<-chan int]("input"), p.NewKey[<-chan int]("output")
 				child, root := skipStreamGraph(t, "child"), skipStreamGraph(t, "root")
-				skipStreamMust(t, child.DeclareInput(p.NewPort(input)))
+				skipStreamMust(t, child.DeclareInput(flow.NewPort(input)))
 				var called, sum atomic.Int32
 				var options []flow.StreamOption
 				if aspect {
@@ -487,21 +487,21 @@ func TestStreamSkipReaderNativeOutputFacts(t *testing.T) {
 						return next(rc)
 					})}
 				}
-				skipStreamMust(t, flow.Tee(child, "writer", "", input, p.Keys(output), options...))
+				skipStreamMust(t, flow.Tee(child, "writer", "", input, flow.Keys(output), options...))
 				if reader == "node" {
 					skipStreamMust(t, flow.Consume(child, "reader", "", output, func(_ *p.RunCtx, value int) error { sum.Add(int32(value)); return nil }))
 				}
-				binds := []p.SubBind{p.FixSkip(input)}
+				binds := []flow.SubBind{flow.FixSkip(input)}
 				if reader == "outlet" {
-					skipStreamMust(t, child.DeclareOutput(p.NewPort(output)))
-					skipStreamMust(t, root.DeclareOutput(p.NewPort(output)))
-					binds = append(binds, p.Out(output, output))
+					skipStreamMust(t, child.DeclareOutput(flow.NewPort(output)))
+					skipStreamMust(t, root.DeclareOutput(flow.NewPort(output)))
+					binds = append(binds, flow.Out(output, output))
 				}
-				skipStreamMust(t, p.Sub(root, "mount", "", binds, child))
+				skipStreamMust(t, flow.Sub(root, "mount", "", binds, child))
 				problems, validation := root.Topology().Problems, root.Validate().Err()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 				defer cancel()
-				e, err := root.NewExecution(ctx, p.Inputs{})
+				e, err := root.NewExecution(ctx, flow.Inputs{})
 				skipStreamMust(t, err)
 				defer e.Cancel()
 				start := e.Start()

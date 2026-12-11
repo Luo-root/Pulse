@@ -51,7 +51,7 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 				defer cancel()
-				root := managedPublicGraph(t, "root", p.WithMaxRunning(1))
+				root := managedPublicGraph(t, "root", flow.WithMaxRunning(1))
 				g := root
 				if tc.fixed || tc.nested {
 					g = managedPublicGraph(t, "pipeline")
@@ -59,8 +59,8 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 				child := managedPublicGraph(t, "child")
 				in, left, right := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("left"), p.NewKey[flow.Stream[int]]("right")
 				summary := p.NewKey[int]("summary")
-				managedPublicOK(t, child.DeclareInput(p.NewPort(left)))
-				managedPublicOK(t, child.DeclareOutput(p.NewPort(summary)))
+				managedPublicOK(t, child.DeclareInput(flow.NewPort(left)))
+				managedPublicOK(t, child.DeclareOutput(flow.NewPort(summary)))
 				var leftCount, rightCount int
 				managedPublicOK(t, flow.ConsumeStream(child, "drain", "", left, func(*p.RunCtx, int) error {
 					leftCount++
@@ -69,17 +69,17 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 					}
 					return nil
 				}))
-				managedPublicOK(t, child.Add(p.NewNode("summary", "", nil, p.Provides(summary), func(rc *p.RunCtx) error { return p.Set(rc, summary, 1) })))
+				managedPublicOK(t, child.Add(p.NewNode("summary", "", nil, flow.Provides(summary), func(rc *p.RunCtx) error { return p.Set(rc, summary, 1) })))
 				if tc.fixed || tc.nested {
-					managedPublicOK(t, g.DeclareInput(p.NewPort(in)))
+					managedPublicOK(t, g.DeclareInput(flow.NewPort(in)))
 				} else {
 					sugarSource(t, g, in, tc.values...)
 				}
-				managedPublicOK(t, flow.TeeStream(g, "tee", "", in, p.Keys(left, right), flow.WithBuffer(1)))
-				managedPublicOK(t, p.Sub(g, "child", "", []p.SubBind{p.In(left, left), p.Out(summary, summary)}, child))
-				requires := p.Requires(right)
+				managedPublicOK(t, flow.TeeStream(g, "tee", "", in, flow.Keys(left, right), flow.WithBuffer(1)))
+				managedPublicOK(t, flow.Sub(g, "child", "", []flow.SubBind{flow.In(left, left), flow.Out(summary, summary)}, child))
+				requires := flow.Requires(right)
 				if tc.gate {
-					requires = p.Deps(requires, p.Requires(summary))
+					requires = flow.Deps(requires, flow.Requires(summary))
 				}
 				managedPublicOK(t, g.Add(p.NewNode("right-reader", "", requires, nil, func(rc *p.RunCtx) error {
 					stream, err := p.Get(rc, right)
@@ -101,10 +101,10 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 					}
 				})))
 				if tc.fixed {
-					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.FixSkip(in)}, g))
+					managedPublicOK(t, flow.Sub(root, "pipeline", "", []flow.SubBind{flow.FixSkip(in)}, g))
 				} else if tc.nested {
 					sugarSource(t, root, in, tc.values...)
-					managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.In(in, in)}, g))
+					managedPublicOK(t, flow.Sub(root, "pipeline", "", []flow.SubBind{flow.In(in, in)}, g))
 				}
 				report := root.Validate()
 				managedPublicOK(t, report.Err())
@@ -127,7 +127,7 @@ func TestManagedStreamCompletionWarning(t *testing.T) {
 				if problems := root.Topology().Problems; len(problems) != 0 {
 					t.Fatalf("unexpected topology problems: %v", problems)
 				}
-				err := root.Run(ctx, p.Inputs{})
+				err := root.Run(ctx, flow.Inputs{})
 				frozen := root.Validate()
 				managedPublicOK(t, frozen.Err())
 				if fmt.Sprint(frozen.Warnings) != fmt.Sprint(warnings) {
@@ -177,19 +177,19 @@ func TestManagedTeeChildBackpressureWarning(t *testing.T) {
 				input, left, right := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("left"), p.NewKey[flow.Stream[int]]("right")
 				gate := p.NewKey[int]("gate")
 				sugarSource(t, root, input, tc.values...)
-				managedPublicOK(t, child.DeclareInput(p.NewPort(input)))
-				managedPublicOK(t, child.DeclareOutput(p.NewPort(right), p.NewPort(gate)))
-				managedPublicOK(t, flow.TeeStream(child, "tee", "", input, p.Keys(left, right), flow.WithBuffer(1)))
+				managedPublicOK(t, child.DeclareInput(flow.NewPort(input)))
+				managedPublicOK(t, child.DeclareOutput(flow.NewPort(right), flow.NewPort(gate)))
+				managedPublicOK(t, flow.TeeStream(child, "tee", "", input, flow.Keys(left, right), flow.WithBuffer(1)))
 				var leftValues, rightValues []int
 				managedPublicOK(t, flow.ConsumeStream(child, "left-reader", "", left, func(_ *p.RunCtx, value int) error {
 					leftValues = append(leftValues, value)
 					return nil
 				}))
-				managedPublicOK(t, child.Add(p.NewNode("gate", "", nil, p.Provides(gate), func(rc *p.RunCtx) error {
+				managedPublicOK(t, child.Add(p.NewNode("gate", "", nil, flow.Provides(gate), func(rc *p.RunCtx) error {
 					return p.Set(rc, gate, 1)
 				})))
-				managedPublicOK(t, p.Sub(root, "pipeline", "", []p.SubBind{p.In(input, input), p.Out(right, right), p.Out(gate, gate)}, child))
-				managedPublicOK(t, root.Add(p.NewNode("right-reader", "", p.Deps(p.Requires(right), p.Requires(gate)), nil, func(rc *p.RunCtx) error {
+				managedPublicOK(t, flow.Sub(root, "pipeline", "", []flow.SubBind{flow.In(input, input), flow.Out(right, right), flow.Out(gate, gate)}, child))
+				managedPublicOK(t, root.Add(p.NewNode("right-reader", "", flow.Deps(flow.Requires(right), flow.Requires(gate)), nil, func(rc *p.RunCtx) error {
 					stream, err := p.Get(rc, right)
 					if err != nil {
 						return err
@@ -220,7 +220,7 @@ func TestManagedTeeChildBackpressureWarning(t *testing.T) {
 				if problems := root.Topology().Problems; len(problems) != 0 {
 					t.Fatalf("unexpected topology problems: %v", problems)
 				}
-				err := root.Run(ctx, p.Inputs{})
+				err := root.Run(ctx, flow.Inputs{})
 				if tc.wantDeadline {
 					if !errors.Is(err, context.DeadlineExceeded) || len(rightValues) != 0 {
 						t.Fatalf("Run = %v, right delivered %v, want blocked parent reader", err, rightValues)
@@ -243,9 +243,9 @@ func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {
 		Running:  func(_ flow.Site, id string) { trace.add(id, "running") },
 		Finished: func(_ flow.Site, id string, _ flow.NodeFinishReason, _ error) { trace.add(id, "finished") },
 	}
-	g := managedPublicGraph(t, "sugar-pipeline", p.WithMaxRunning(1), flow.WithObserver(observer), p.WithAspects(trace.aspect("graph")))
+	g := managedPublicGraph(t, "sugar-pipeline", flow.WithMaxRunning(1), flow.WithObserver(observer), flow.WithAspects(trace.aspect("graph")))
 	input, a, b := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("a"), p.NewKey[flow.Stream[int]]("b")
-	caller := []p.Aspect{trace.aspect("local-1"), trace.aspect("local-2")}
+	caller := []flow.Aspect{trace.aspect("local-1"), trace.aspect("local-2")}
 	local := flow.WithStreamAspects(caller...)
 	caller[0] = trace.aspect("changed")
 	opts := []flow.StreamOption{nil, local, flow.WithStreamAspects(trace.aspect("local-3"))}
@@ -270,11 +270,11 @@ func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {
 		}
 		return nil
 	}, append(opts, flow.WithBuffer(1))...))
-	outs := p.Keys(a, b)
+	outs := flow.Keys(a, b)
 	managedPublicOK(t, flow.TeeStream(g, "tee", "广播说明", input, outs, append(opts, flow.WithBuffer(1))...))
 	outs[0] = p.NewKey[flow.Stream[int]]("changed-output")
 	var got [2][]int
-	for i, key := range p.Keys(a, b) {
+	for i, key := range flow.Keys(a, b) {
 		managedPublicOK(t, flow.ConsumeStream(g, fmt.Sprint("sink", i), "消费说明", key, func(_ *p.RunCtx, value int) error {
 			business()
 			got[i] = append(got[i], value)
@@ -285,7 +285,7 @@ func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {
 		trace.aspect("local-1"), trace.aspect("local-2"), trace.aspect("local-3"))))
 	caller[1] = trace.aspect("changed-after-assembly")
 	opts[1] = flow.WithStreamAspects(trace.aspect("changed-options"))
-	e := streamAspectsStart(t, managedPublicContext(t), g, p.Inputs{}, p.WithExecAspects(trace.aspect("exec")))
+	e := streamAspectsStart(t, managedPublicContext(t), g, flow.Inputs{}, flow.WithExecAspects(trace.aspect("exec")))
 	managedPublicOK(t, e.Wait())
 	if !reflect.DeepEqual(got, [2][]int{want, want}) || peak.Load() != 1 {
 		t.Fatalf("broadcast=%v peak business=%d, want complete ordered copies / 1", got, peak.Load())
@@ -303,7 +303,7 @@ func TestStreamSugarPipelineOneQuotaAndAspects(t *testing.T) {
 
 // 慢支的第一条尚未完成时，输入第一条已确认；但第二批不能突破该支的容量。
 func TestStreamSugarTeeBackpressureWaitsForCapacity(t *testing.T) {
-	g := managedPublicGraph(t, "sugar-backpressure", p.WithMaxRunning(1))
+	g := managedPublicGraph(t, "sugar-backpressure", flow.WithMaxRunning(1))
 	input, slow, fast := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("slow"), p.NewKey[flow.Stream[int]]("fast")
 	sentTwo, sentThree, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	var source flow.Stream[int]
@@ -324,10 +324,10 @@ func TestStreamSugarTeeBackpressureWaitsForCapacity(t *testing.T) {
 		close(sentThree)
 		return nil
 	}, flow.WithBuffer(1)))
-	managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(slow, fast), flow.WithBuffer(1)))
+	managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(slow, fast), flow.WithBuffer(1)))
 	seen := [2]chan flow.Stream[int]{make(chan flow.Stream[int], 1), make(chan flow.Stream[int], 1)}
 	var values [2][]int
-	for i, key := range p.Keys(slow, fast) {
+	for i, key := range flow.Keys(slow, fast) {
 		managedPublicOK(t, flow.ConsumeStream(g, fmt.Sprint("sink", i), "", key, func(rc *p.RunCtx, value int) error {
 			values[i] = append(values[i], value)
 			if value == 1 {
@@ -351,7 +351,7 @@ func TestStreamSugarTeeBackpressureWaitsForCapacity(t *testing.T) {
 		}))
 	}
 	ctx := managedPublicContext(t)
-	e := streamAspectsStart(t, ctx, g, p.Inputs{})
+	e := streamAspectsStart(t, ctx, g, flow.Inputs{})
 	slowEndpoint, fastEndpoint := streamAspectsAwait(t, ctx, seen[0]), streamAspectsAwait(t, ctx, seen[1])
 	streamAspectsAwait(t, ctx, sentTwo)
 	if got := source.Snapshot(); got.LastSequence != 2 || got.AckedThrough != 1 || got.InFlight != 1 {
@@ -375,7 +375,7 @@ func TestStreamSugarTeeBackpressureWaitsForCapacity(t *testing.T) {
 }
 
 func TestStreamSugarConsumeRetriesOnlyCurrentMessage(t *testing.T) {
-	g := managedPublicGraph(t, "sugar-message-retry", p.WithMaxRunning(1))
+	g := managedPublicGraph(t, "sugar-message-retry", flow.WithMaxRunning(1))
 	key := p.NewKey[flow.Stream[int]]("input")
 	sugarSource(t, g, key, 1, 2, 3)
 	var callbacks []int
@@ -397,7 +397,7 @@ func TestStreamSugarConsumeRetriesOnlyCurrentMessage(t *testing.T) {
 		}
 		return nil
 	}, flow.WithMessageHandling(nil, flow.WithMessageRetry(2, 0))))
-	managedPublicOK(t, g.Run(managedPublicContext(t), p.Inputs{}))
+	managedPublicOK(t, g.Run(managedPublicContext(t), flow.Inputs{}))
 	if !reflect.DeepEqual(callbacks, []int{1, 2, 2, 3}) || endpoint.Snapshot().AckedThrough != 3 {
 		t.Fatalf("callbacks=%v stream=%+v", callbacks, endpoint.Snapshot())
 	}
@@ -405,14 +405,14 @@ func TestStreamSugarConsumeRetriesOnlyCurrentMessage(t *testing.T) {
 
 // 第一支已暂存、第二支超预算，整批必须不发布，输入也不能确认。
 func TestStreamSugarTeeFailedAttemptPublishesNothing(t *testing.T) {
-	g := managedPublicGraph(t, "sugar-atomic-tee", p.WithMaxRunning(1))
+	g := managedPublicGraph(t, "sugar-atomic-tee", flow.WithMaxRunning(1))
 	input, a, b := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("a"), p.NewKey[flow.Stream[int]]("b")
 	sugarSource(t, g, input, 7)
 	var endpoints [3]flow.Stream[int]
 	capture := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 		err := next(rc)
-		for i, key := range p.Keys(input, a, b) {
-			endpoint, ok, _, readErr := p.TryGet(rc, key)
+		for i, key := range flow.Keys(input, a, b) {
+			endpoint, ok, _, readErr := flow.TryGet(rc, key)
 			if readErr != nil || !ok {
 				return fmt.Errorf("capture %d: ready=%t err=%v", i, ok, readErr)
 			}
@@ -420,13 +420,13 @@ func TestStreamSugarTeeFailedAttemptPublishesNothing(t *testing.T) {
 		}
 		return err
 	}
-	managedPublicOK(t, flow.TeeStream(g, "tee", "不发布失败尝试", input, p.Keys(a, b), flow.WithBuffer(1),
+	managedPublicOK(t, flow.TeeStream(g, "tee", "不发布失败尝试", input, flow.Keys(a, b), flow.WithBuffer(1),
 		flow.WithMessageHandling(flow.WithMessageRetry(2, 0), flow.WithMessageLimit(1)), flow.WithStreamAspects(capture)))
 	var called atomic.Int32
-	for i, key := range p.Keys(a, b) {
+	for i, key := range flow.Keys(a, b) {
 		managedPublicOK(t, flow.ConsumeStream(g, fmt.Sprint("sink", i), "", key, func(*p.RunCtx, int) error { called.Add(1); return nil }))
 	}
-	if err := g.Run(managedPublicContext(t), p.Inputs{}); err == nil || !strings.Contains(err.Error(), "message output limit 1 exceeded") {
+	if err := g.Run(managedPublicContext(t), flow.Inputs{}); err == nil || !strings.Contains(err.Error(), "message output limit 1 exceeded") {
 		t.Fatalf("limited TeeStream = %v", err)
 	}
 	if called.Load() != 0 || endpoints[0].Snapshot().AckedThrough != 0 {
@@ -440,7 +440,7 @@ func TestStreamSugarTeeFailedAttemptPublishesNothing(t *testing.T) {
 }
 
 func TestStreamSugarProgressiveBeforeProducerReturns(t *testing.T) {
-	g := managedPublicGraph(t, "sugar-progressive", p.WithMaxRunning(1))
+	g := managedPublicGraph(t, "sugar-progressive", flow.WithMaxRunning(1))
 	key := p.NewKey[flow.Stream[int]]("input")
 	seen, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(_ *p.RunCtx, writer *flow.StreamWriter[int]) error {
@@ -467,7 +467,7 @@ func TestStreamSugarProgressiveBeforeProducerReturns(t *testing.T) {
 		return nil
 	}))
 	ctx := managedPublicContext(t)
-	e := streamAspectsStart(t, ctx, g, p.Inputs{})
+	e := streamAspectsStart(t, ctx, g, flow.Inputs{})
 	streamAspectsAwait(t, ctx, seen)
 	select {
 	case <-returned:
@@ -484,17 +484,17 @@ func TestStreamSugarProgressiveBeforeProducerReturns(t *testing.T) {
 func TestStreamSugarEmptyAndUnopened(t *testing.T) {
 	for _, opened := range []bool{false, true} {
 		t.Run(fmt.Sprint(opened), func(t *testing.T) {
-			g := managedPublicGraph(t, "sugar-empty", p.WithMaxRunning(1))
+			g := managedPublicGraph(t, "sugar-empty", flow.WithMaxRunning(1))
 			input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
 			if opened {
 				sugarSource(t, g, input)
 			} else {
-				managedPublicOK(t, g.Add(p.NewNode("source", "未打开", nil, p.Provides(input), func(*p.RunCtx) error { return nil })))
+				managedPublicOK(t, g.Add(p.NewNode("source", "未打开", nil, flow.Provides(input), func(*p.RunCtx) error { return nil })))
 			}
-			managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(output)))
+			managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(output)))
 			var callbacks atomic.Int32
 			managedPublicOK(t, flow.ConsumeStream(g, "sink", "", output, func(*p.RunCtx, int) error { callbacks.Add(1); return nil }))
-			e := streamAspectsStart(t, managedPublicContext(t), g, p.Inputs{})
+			e := streamAspectsStart(t, managedPublicContext(t), g, flow.Inputs{})
 			managedPublicOK(t, e.Wait())
 			status := flow.NodeStatusSkipped
 			if opened {
@@ -522,7 +522,7 @@ func TestStreamSugarConfigurationRejectedAtomically(t *testing.T) {
 			case "produce-message":
 				err = flow.ProduceStream(g, "node", "", out, func(*p.RunCtx, *flow.StreamWriter[int]) error { return nil }, flow.WithMessageHandling(flow.WithMessageRetry(2, 0)))
 			case "tee-duplicate":
-				err = flow.TeeStream(g, "node", "", input, p.Keys(out, out))
+				err = flow.TeeStream(g, "node", "", input, flow.Keys(out, out))
 			case "tee-empty":
 				err = flow.TeeStream(g, "node", "", input, nil)
 			case "produce-nil-fn":
@@ -541,18 +541,18 @@ func TestStreamSugarConfigurationRejectedAtomically(t *testing.T) {
 func TestStreamSugarWholeNodeRetryStillRejected(t *testing.T) {
 	for _, target := range []string{"produce", "tee", "consume"} {
 		t.Run(target, func(t *testing.T) {
-			g := managedPublicGraph(t, "sugar-retry-guard", p.WithMaxRunning(1))
+			g := managedPublicGraph(t, "sugar-retry-guard", flow.WithMaxRunning(1))
 			input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
 			option := func(kind string) flow.StreamOption {
 				if kind == target {
-					return flow.WithStreamAspects(p.Retry(2, 0))
+					return flow.WithStreamAspects(flow.Retry(2, 0))
 				}
 				return nil
 			}
 			managedPublicOK(t, flow.ProduceStream(g, "source", "", input, func(_ *p.RunCtx, writer *flow.StreamWriter[int]) error { return writer.Send(1) }, option("produce")))
-			managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(output), option("tee")))
+			managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(output), option("tee")))
 			managedPublicOK(t, flow.ConsumeStream(g, "sink", "", output, func(*p.RunCtx, int) error { return nil }, option("consume")))
-			if err := g.Run(managedPublicContext(t), p.Inputs{}); err == nil || !strings.Contains(err.Error(), "write set") {
+			if err := g.Run(managedPublicContext(t), flow.Inputs{}); err == nil || !strings.Contains(err.Error(), "write set") {
 				t.Fatalf("ordinary Retry on %s = %v", target, err)
 			}
 		})
@@ -560,7 +560,7 @@ func TestStreamSugarWholeNodeRetryStillRejected(t *testing.T) {
 }
 
 func TestStreamSugarProducerFullChainLateFailure(t *testing.T) {
-	g := managedPublicGraph(t, "sugar-late-failure", p.WithMaxRunning(1))
+	g := managedPublicGraph(t, "sugar-late-failure", flow.WithMaxRunning(1))
 	input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
 	bodyReturned, release := make(chan struct{}), make(chan struct{})
 	late := errors.New("outer producer aspect failed")
@@ -594,10 +594,10 @@ func TestStreamSugarProducerFullChainLateFailure(t *testing.T) {
 		results <- err
 		return err
 	})
-	managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(output), probe))
+	managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(output), probe))
 	managedPublicOK(t, flow.ConsumeStream(g, "sink", "", output, func(*p.RunCtx, int) error { return nil }, probe))
 	ctx := managedPublicContext(t)
-	e := streamAspectsStart(t, ctx, g, p.Inputs{})
+	e := streamAspectsStart(t, ctx, g, flow.Inputs{})
 	streamAspectsAwait(t, ctx, bodyReturned)
 	select {
 	case <-source.Done():
@@ -623,7 +623,7 @@ func TestStreamSugarProducerFullChainLateFailure(t *testing.T) {
 func TestStreamSugarConsumeExplicitStop(t *testing.T) {
 	for _, wrapped := range []bool{false, true} {
 		t.Run(fmt.Sprint(wrapped), func(t *testing.T) {
-			g := managedPublicGraph(t, "sugar-stop", p.WithMaxRunning(1))
+			g := managedPublicGraph(t, "sugar-stop", flow.WithMaxRunning(1))
 			key := p.NewKey[flow.Stream[int]]("input")
 			var endpoint flow.Stream[int]
 			managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(rc *p.RunCtx, writer *flow.StreamWriter[int]) error {
@@ -654,7 +654,7 @@ func TestStreamSugarConsumeExplicitStop(t *testing.T) {
 				}
 				return nil
 			}))
-			err := g.Run(managedPublicContext(t), p.Inputs{})
+			err := g.Run(managedPublicContext(t), flow.Inputs{})
 			got := endpoint.Snapshot()
 			if wrapped {
 				if !errors.Is(err, cause) || got.Stopped || got.AckedThrough != 1 {
@@ -674,7 +674,7 @@ func TestStreamSugarTeeStoppedBranchesAndLateSourceFailure(t *testing.T) {
 	for _, allStopped := range []bool{false, true} {
 		for _, lateFailure := range []bool{false, true} {
 			t.Run(fmt.Sprint(allStopped, lateFailure), func(t *testing.T) {
-				g := managedPublicGraph(t, "sugar-broadcast-stop", p.WithMaxRunning(1))
+				g := managedPublicGraph(t, "sugar-broadcast-stop", flow.WithMaxRunning(1))
 				input, a, b := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("a"), p.NewKey[flow.Stream[int]]("b")
 				sourceReturned, release, fullSeen := make(chan struct{}), make(chan struct{}), make(chan struct{})
 				stopped := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
@@ -711,14 +711,14 @@ func TestStreamSugarTeeStoppedBranchesAndLateSourceFailure(t *testing.T) {
 					}
 					return nil
 				}, flow.WithBuffer(1), flow.WithStreamAspects(sourceAspect)))
-				managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(a, b), flow.WithBuffer(1)))
+				managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(a, b), flow.WithBuffer(1)))
 				var values [2][]int
 				var endpoints [2]flow.Stream[int]
-				for i, key := range p.Keys(a, b) {
+				for i, key := range flow.Keys(a, b) {
 					stop := i == 0 || allStopped
 					probe := flow.WithStreamAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
 						err := next(rc)
-						endpoints[i], _, _, _ = p.TryGet(rc, key)
+						endpoints[i], _, _, _ = flow.TryGet(rc, key)
 						if stop {
 							close(stopped[i])
 						}
@@ -736,7 +736,7 @@ func TestStreamSugarTeeStoppedBranchesAndLateSourceFailure(t *testing.T) {
 					}, probe))
 				}
 				ctx := managedPublicContext(t)
-				e := streamAspectsStart(t, ctx, g, p.Inputs{})
+				e := streamAspectsStart(t, ctx, g, flow.Inputs{})
 				streamAspectsAwait(t, ctx, stopped[0])
 				if allStopped {
 					streamAspectsAwait(t, ctx, stopped[1])
@@ -781,7 +781,7 @@ func TestStreamSugarTeeStoppedBranchesAndLateSourceFailure(t *testing.T) {
 func TestStreamSugarProducerStopNormalizationRequiresExactError(t *testing.T) {
 	for _, mode := range []string{"not-stopped", "wrapped", "canceled"} {
 		t.Run(mode, func(t *testing.T) {
-			g := managedPublicGraph(t, "sugar-stop-normalization", p.WithMaxRunning(1))
+			g := managedPublicGraph(t, "sugar-stop-normalization", flow.WithMaxRunning(1))
 			key := p.NewKey[flow.Stream[int]]("input")
 			cause := errors.New("wrapped source failure")
 			want := cause
@@ -801,7 +801,7 @@ func TestStreamSugarProducerStopNormalizationRequiresExactError(t *testing.T) {
 				}
 			}))
 			managedPublicOK(t, flow.ConsumeStream(g, "sink", "", key, func(*p.RunCtx, int) error { return coreerrors.ErrStreamStopped }))
-			if err := g.Run(managedPublicContext(t), p.Inputs{}); !errors.Is(err, want) {
+			if err := g.Run(managedPublicContext(t), flow.Inputs{}); !errors.Is(err, want) {
 				t.Fatalf("source failure was normalized: mode=%s err=%v want=%v", mode, err, want)
 			}
 		})
@@ -812,7 +812,7 @@ func TestStreamSugarSourceAndBranchCheckpointConfiguration(t *testing.T) {
 	for _, buffer := range []int{1, 3} {
 		for _, explicit := range []bool{false, true} {
 			t.Run(fmt.Sprint(buffer, explicit), func(t *testing.T) {
-				g := managedPublicGraph(t, "sugar-checkpoint", p.WithMaxRunning(1))
+				g := managedPublicGraph(t, "sugar-checkpoint", flow.WithMaxRunning(1))
 				input, a, b := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("a"), p.NewKey[flow.Stream[int]]("b")
 				managedPublicOK(t, flow.ProduceStream(g, "source", "", input, func(_ *p.RunCtx, writer *flow.StreamWriter[int]) error {
 					if got := writer.Position(); got.Sequence != 0 || got.Cursor != nil {
@@ -824,9 +824,9 @@ func TestStreamSugarSourceAndBranchCheckpointConfiguration(t *testing.T) {
 				if explicit {
 					opts = append(opts, flow.WithStreamSource("explicit-transform", false))
 				}
-				managedPublicOK(t, flow.TeeStream(g, "tee", "", input, p.Keys(a, b), opts...))
+				managedPublicOK(t, flow.TeeStream(g, "tee", "", input, flow.Keys(a, b), opts...))
 				var values [2][]int
-				for i, key := range p.Keys(a, b) {
+				for i, key := range flow.Keys(a, b) {
 					managedPublicOK(t, flow.ConsumeStream(g, fmt.Sprint("sink", i), "", key, func(_ *p.RunCtx, value int) error { values[i] = append(values[i], value); return nil }))
 				}
 				hooks := publicCheckpointStreamHooks()
@@ -849,7 +849,7 @@ func TestStreamSugarSourceAndBranchCheckpointConfiguration(t *testing.T) {
 					appends = append(appends, record)
 					return nil
 				}
-				managedPublicOK(t, g.Run(managedPublicContext(t), p.Inputs{}, flow.WithExecCheckpoint("stable-root", hooks)))
+				managedPublicOK(t, g.Run(managedPublicContext(t), flow.Inputs{}, flow.WithExecCheckpoint("stable-root", hooks)))
 				if sources["input"] != (flow.CheckpointStreamSource{ID: "external-log", Resumable: true}) || len(appends) != 1 || appends[0].Cursor != "cursor-9" {
 					t.Fatalf("producer source=%v appends=%+v", sources, appends)
 				}
@@ -876,7 +876,7 @@ func TestStreamSugarProducerDoesNotInventResumableSource(t *testing.T) {
 	var called atomic.Int32
 	managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(*p.RunCtx, *flow.StreamWriter[int]) error { called.Add(1); return nil }))
 	managedPublicOK(t, flow.ConsumeStream(g, "sink", "", key, func(*p.RunCtx, int) error { return nil }))
-	err := g.Run(managedPublicContext(t), p.Inputs{}, flow.WithExecCheckpoint("stable-root", publicCheckpointStreamHooks()))
+	err := g.Run(managedPublicContext(t), flow.Inputs{}, flow.WithExecCheckpoint("stable-root", publicCheckpointStreamHooks()))
 	if err == nil || !strings.Contains(err.Error(), "WithStreamSource") || called.Load() != 0 {
 		t.Fatalf("unspecified source was treated as resumable: err=%v called=%d", err, called.Load())
 	}

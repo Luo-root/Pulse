@@ -123,7 +123,7 @@ nodes:
 		t.Fatal(err)
 	}
 	calls := 0
-	get := func(value string) pulse.Inputs {
+	get := func(value string) flow.Inputs {
 		t.Helper()
 		in, err := plan.Inputs(func(from pulseyaml.SeedFrom) (any, error) {
 			calls++
@@ -141,7 +141,7 @@ nodes:
 	if calls != 2 {
 		t.Fatalf("每次 Inputs 应独立取值：resolve 调用数=%d", calls)
 	}
-	for _, in := range []pulse.Inputs{first, second, first} {
+	for _, in := range []flow.Inputs{first, second, first} {
 		if err := g.Run(context.Background(), in); err != nil {
 			t.Fatal(err)
 		}

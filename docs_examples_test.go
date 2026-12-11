@@ -21,9 +21,9 @@ import (
 // 这条用例把那次「文本搜索复核」变成常驻闸门：下次改签名，它会直接点名要去改哪个文件。
 //
 // 判据不只有实参个数：旧签名少一个 `description` 时，落到那个位置上的是**选项与绑定**——
-//   - `New("demo", pulse.WithObserver(obs))`    ← 选项落在描述位（实参个数照样是 2，只数个数看不见）
-//   - `NewNode(id, nil, pulse.Provides(k), run)` ← `nil` 落在描述位
-//   - `Sub(g, id, []pulse.SubBind{…}, child)`    ← 绑定切片落在描述位
+//   - `New("demo", flow.WithObserver(obs))`    ← 选项落在描述位（实参个数照样是 2，只数个数看不见）
+//   - `NewNode(id, nil, flow.Provides(k), run)` ← `nil` 落在描述位
+//   - `Sub(g, id, []flow.SubBind{…}, child)`    ← 绑定切片落在描述位
 //
 // 所以描述位（`New` / `NewNode` 的第 2 个、`Sub` 的第 3 个）必须是字符串字面量
 // 或变量，是 `nil` / 选项调用 / 复合字面量就报错。
@@ -50,7 +50,7 @@ import (
 //     散文里把接收者**类型**写出来的（`(*Graph).Start()`）另认一遍：那里直说了是 `Graph`，
 //     而 `Graph` 上已经没有这三个方法。
 //   - `Seed(` / `SkipSeed(` / `SeedByName(` / `SkipSeedByName(`：第一个实参必须是
-//     `&…`（一次运行的 `*Inputs`）。旧形状第一个实参是图（`pulse.Seed(g, k, v)`），
+//     `&…`（一次运行的 `*Inputs`）。旧形状第一个实参是图（`flow.Seed(g, k, v)`），
 //     写歪了正好落在这条判据上。一个实参都没给的（散文里罗列 “ `Seed()` “）不判——
 //     那条判据问的是「第一件放的是不是 `&in`」，没有第一件就无从问起。
 //   - `SourceSeed`：这个概念随「外部来源不再是定义的一部分」一起删了（定义层只有
@@ -193,64 +193,64 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		{name: "flow 别名的旧构造函数", doc: `flow.New(ctx, "demo")`, want: "ctx 已经不在这里了"},
 		{name: "裸字符串字面量", doc: "pulse.New(\"demo\", `演示图`)"},
 		{name: "变量", doc: `pulse.New("demo", desc)`},
-		{name: "选项跟在描述之后", doc: `pulse.New("demo", "演示图", pulse.WithMaxRunning(4))`},
-		{name: "限定变量", doc: `pulse.NewNode("load", cfg.Desc, pulse.Provides(k), run)`},
+		{name: "选项跟在描述之后", doc: `pulse.New("demo", "演示图", flow.WithMaxRunning(4))`},
+		{name: "限定变量", doc: `pulse.NewNode("load", cfg.Desc, flow.Provides(k), run)`},
 		{name: "描述里带括号", doc: `pulse.New("demo", "演示 (v2) 图")`},
-		{name: "子图组合的描述变量", doc: `pulse.Sub(g, "child", desc, binds, child)`},
-		{name: "Join 描述", doc: `pulse.Join(g, "join", "收集结果", ins, out, fn)`},
-		{name: "FanOut 描述变量", doc: `pulse.FanOut(g, "workers", cfg.Desc, in, outs, fn)`},
-		{name: "Produce 空描述", doc: `pulse.Produce(g, "source", "", out, fn)`},
-		{name: "Consume 描述", doc: `pulse.Consume(g, "sink", "消费结果", in, fn)`},
-		{name: "Tee 描述", doc: `pulse.Tee(g, "tee", desc, in, outs)`},
-		{name: "显式复杂类型参数", doc: `pulse.Join[[]string, map[string]int](g, "join", "汇聚", ins, out, fn)`},
-		{name: "跨行类型参数新签名", doc: "pulse.Consume[\n int,\n](g, \"sink\", \"消费\", in, fn)"},
-		{name: "跨行类型参数旧签名", doc: "pulse.Consume[\n int,\n](g, \"sink\", in, fn)", want: "只给了 4 个实参"},
-		{name: "构造名与类型参数间空格", doc: `pulse.Join [int, int] (g, "join", "汇聚", ins, out, fn)`},
-		{name: "Join 真实变参展开", doc: `pulse.Join(g, "join", "汇聚", ins, out, fn, aspects...)`},
-		{name: "FanOut 真实变参展开", doc: `pulse.FanOut(g, "workers", "处理", in, outs, fn, aspects...)`},
-		{name: "Produce 真实变参展开", doc: `pulse.Produce(g, "source", "生成", out, fn, opts...)`},
-		{name: "Tee 真实变参展开", doc: `pulse.Tee(g, "tee", "广播", in, outs, opts...)`},
-		{name: "Join 旧签名变参展开", doc: `pulse.Join(g, "join", ins, out, fn, aspects...)`, want: "description 位"},
-		{name: "FanOut 旧签名变参展开", doc: `pulse.FanOut(g, "workers", in, outs, fn, aspects...)`, want: "description 位"},
-		{name: "Produce 旧签名变参展开", doc: `pulse.Produce(g, "source", out, fn, opts...)`, want: "description 位"},
-		{name: "Tee 旧签名变参展开", doc: `pulse.Tee(g, "tee", in, outs, opts...)`, want: "description 位"},
-		{name: "描述中的省略符是字符串", doc: `pulse.Consume(g, "sink", "处理中 ... …", in, fn)`},
-		{name: "裸英文省略符", doc: `pulse.Join(g, "join", ...)`, count: -1, elided: 1},
-		{name: "裸中文省略符", doc: `pulse.Join(g, "join", …)`, count: -1, elided: 1},
-		{name: "Join 旧签名", doc: `pulse.Join(g, "join", ins, out, fn)`, want: "只给了 5 个实参"},
-		{name: "FanOut 旧签名", doc: `pulse.FanOut(g, "workers", in, outs, fn)`, want: "只给了 5 个实参"},
-		{name: "Produce 旧签名", doc: `pulse.Produce(g, "source", out, fn)`, want: "只给了 4 个实参"},
-		{name: "Consume 旧签名", doc: `pulse.Consume(g, "sink", in, fn)`, want: "只给了 4 个实参"},
-		{name: "Tee 旧签名", doc: `pulse.Tee(g, "tee", in, outs)`, want: "只给了 4 个实参"},
-		{name: "Join 旧签名含切面", doc: `pulse.Join(g, "join", ins, out, fn, aspect)`, want: "description 位"},
-		{name: "Produce 旧签名含选项", doc: `pulse.Produce(g, "source", out, fn, option)`, want: "description 位"},
-		{name: "Tee 旧签名含选项", doc: `pulse.Tee(g, "tee", in, outs, option)`, want: "description 位"},
-		{name: "显式类型的旧签名", doc: `pulse.Consume[int](g, "sink", in, fn)`, want: "只给了 4 个实参"},
-		{name: "语法糖描述不能是 nil", doc: `pulse.Join(g, "join", nil, ins, out, fn)`, want: "description 位"},
+		{name: "子图组合的描述变量", doc: `flow.Sub(g, "child", desc, binds, child)`},
+		{name: "Join 描述", doc: `flow.Join(g, "join", "收集结果", ins, out, fn)`},
+		{name: "FanOut 描述变量", doc: `flow.FanOut(g, "workers", cfg.Desc, in, outs, fn)`},
+		{name: "Produce 空描述", doc: `flow.Produce(g, "source", "", out, fn)`},
+		{name: "Consume 描述", doc: `flow.Consume(g, "sink", "消费结果", in, fn)`},
+		{name: "Tee 描述", doc: `flow.Tee(g, "tee", desc, in, outs)`},
+		{name: "显式复杂类型参数", doc: `flow.Join[[]string, map[string]int](g, "join", "汇聚", ins, out, fn)`},
+		{name: "跨行类型参数新签名", doc: "flow.Consume[\n int,\n](g, \"sink\", \"消费\", in, fn)"},
+		{name: "跨行类型参数旧签名", doc: "flow.Consume[\n int,\n](g, \"sink\", in, fn)", want: "只给了 4 个实参"},
+		{name: "构造名与类型参数间空格", doc: `flow.Join [int, int] (g, "join", "汇聚", ins, out, fn)`},
+		{name: "Join 真实变参展开", doc: `flow.Join(g, "join", "汇聚", ins, out, fn, aspects...)`},
+		{name: "FanOut 真实变参展开", doc: `flow.FanOut(g, "workers", "处理", in, outs, fn, aspects...)`},
+		{name: "Produce 真实变参展开", doc: `flow.Produce(g, "source", "生成", out, fn, opts...)`},
+		{name: "Tee 真实变参展开", doc: `flow.Tee(g, "tee", "广播", in, outs, opts...)`},
+		{name: "Join 旧签名变参展开", doc: `flow.Join(g, "join", ins, out, fn, aspects...)`, want: "description 位"},
+		{name: "FanOut 旧签名变参展开", doc: `flow.FanOut(g, "workers", in, outs, fn, aspects...)`, want: "description 位"},
+		{name: "Produce 旧签名变参展开", doc: `flow.Produce(g, "source", out, fn, opts...)`, want: "description 位"},
+		{name: "Tee 旧签名变参展开", doc: `flow.Tee(g, "tee", in, outs, opts...)`, want: "description 位"},
+		{name: "描述中的省略符是字符串", doc: `flow.Consume(g, "sink", "处理中 ... …", in, fn)`},
+		{name: "裸英文省略符", doc: `flow.Join(g, "join", ...)`, count: -1, elided: 1},
+		{name: "裸中文省略符", doc: `flow.Join(g, "join", …)`, count: -1, elided: 1},
+		{name: "Join 旧签名", doc: `flow.Join(g, "join", ins, out, fn)`, want: "只给了 5 个实参"},
+		{name: "FanOut 旧签名", doc: `flow.FanOut(g, "workers", in, outs, fn)`, want: "只给了 5 个实参"},
+		{name: "Produce 旧签名", doc: `flow.Produce(g, "source", out, fn)`, want: "只给了 4 个实参"},
+		{name: "Consume 旧签名", doc: `flow.Consume(g, "sink", in, fn)`, want: "只给了 4 个实参"},
+		{name: "Tee 旧签名", doc: `flow.Tee(g, "tee", in, outs)`, want: "只给了 4 个实参"},
+		{name: "Join 旧签名含切面", doc: `flow.Join(g, "join", ins, out, fn, aspect)`, want: "description 位"},
+		{name: "Produce 旧签名含选项", doc: `flow.Produce(g, "source", out, fn, option)`, want: "description 位"},
+		{name: "Tee 旧签名含选项", doc: `flow.Tee(g, "tee", in, outs, option)`, want: "description 位"},
+		{name: "显式类型的旧签名", doc: `flow.Consume[int](g, "sink", in, fn)`, want: "只给了 4 个实参"},
+		{name: "语法糖描述不能是 nil", doc: `flow.Join(g, "join", nil, ins, out, fn)`, want: "description 位"},
 		{name: "非 Pulse 的 strings.Join", doc: `strings.Join(values, ",")`, count: -1},
 		{name: "非 Pulse 的 errors.Join", doc: `errors.Join(err, other)`, count: -1},
 		{name: "非 Pulse 的 filepath.Join", doc: `filepath.Join(dir, "state")`, count: -1},
 		{name: "前缀相同的长名字", doc: `myJoin(g, "join", ins, out, fn)`, count: -1},
 
 		// —— 受管流三糖复用同一 description / 固定参数闸门 ——
-		{name: "受管生产", doc: `pulse.ProduceStream(g, "source", "生成", out, fn)`},
-		{name: "受管消费空描述", doc: `pulse.ConsumeStream(g, "sink", "", in, fn)`},
-		{name: "受管广播描述变量", doc: `pulse.TeeStream(g, "tee", cfg.Desc, in, outs)`},
-		{name: "受管显式类型参数", doc: `pulse.ProduceStream[map[string][]int](g, "source", "生成", out, fn)`},
-		{name: "受管跨行类型参数", doc: "pulse.ConsumeStream[\n int,\n](g, \"sink\", \"消费\", in, fn)"},
-		{name: "受管生产变参", doc: `pulse.ProduceStream(g, "source", "生成", out, fn, opts...)`},
-		{name: "受管消费变参", doc: `pulse.ConsumeStream(g, "sink", "消费", in, fn, opts...)`},
-		{name: "受管广播变参", doc: `pulse.TeeStream(g, "tee", "广播", in, outs, opts...)`},
-		{name: "受管生产漏描述", doc: `pulse.ProduceStream(g, "source", out, fn)`, want: "只给了 4 个实参"},
-		{name: "受管消费漏描述", doc: `pulse.ConsumeStream[int](g, "sink", in, fn)`, want: "只给了 4 个实参"},
-		{name: "受管广播漏描述", doc: `pulse.TeeStream(g, "tee", in, outs)`, want: "只给了 4 个实参"},
-		{name: "受管生产旧形状变参", doc: `pulse.ProduceStream(g, "source", out, fn, opts...)`, want: "description 位"},
-		{name: "受管消费旧形状变参", doc: `pulse.ConsumeStream(g, "sink", in, fn, opts...)`, want: "description 位"},
-		{name: "受管广播旧形状变参", doc: `pulse.TeeStream(g, "tee", in, outs, opts...)`, want: "description 位"},
-		{name: "受管生产描述不能是 nil", doc: `pulse.ProduceStream(g, "source", nil, out, fn)`, want: "description 位"},
-		{name: "受管消费描述不能是选项", doc: `pulse.ConsumeStream(g, "sink", pulse.WithBuffer(1), in, fn)`, want: "description 位"},
-		{name: "受管广播描述不能是切片", doc: `pulse.TeeStream(g, "tee", []pulse.Key[int]{}, in, outs)`, want: "description 位"},
-		{name: "受管裸省略", doc: `pulse.TeeStream(g, "tee", ...)`, count: -1, elided: 1},
+		{name: "受管生产", doc: `flow.ProduceStream(g, "source", "生成", out, fn)`},
+		{name: "受管消费空描述", doc: `flow.ConsumeStream(g, "sink", "", in, fn)`},
+		{name: "受管广播描述变量", doc: `flow.TeeStream(g, "tee", cfg.Desc, in, outs)`},
+		{name: "受管显式类型参数", doc: `flow.ProduceStream[map[string][]int](g, "source", "生成", out, fn)`},
+		{name: "受管跨行类型参数", doc: "flow.ConsumeStream[\n int,\n](g, \"sink\", \"消费\", in, fn)"},
+		{name: "受管生产变参", doc: `flow.ProduceStream(g, "source", "生成", out, fn, opts...)`},
+		{name: "受管消费变参", doc: `flow.ConsumeStream(g, "sink", "消费", in, fn, opts...)`},
+		{name: "受管广播变参", doc: `flow.TeeStream(g, "tee", "广播", in, outs, opts...)`},
+		{name: "受管生产漏描述", doc: `flow.ProduceStream(g, "source", out, fn)`, want: "只给了 4 个实参"},
+		{name: "受管消费漏描述", doc: `flow.ConsumeStream[int](g, "sink", in, fn)`, want: "只给了 4 个实参"},
+		{name: "受管广播漏描述", doc: `flow.TeeStream(g, "tee", in, outs)`, want: "只给了 4 个实参"},
+		{name: "受管生产旧形状变参", doc: `flow.ProduceStream(g, "source", out, fn, opts...)`, want: "description 位"},
+		{name: "受管消费旧形状变参", doc: `flow.ConsumeStream(g, "sink", in, fn, opts...)`, want: "description 位"},
+		{name: "受管广播旧形状变参", doc: `flow.TeeStream(g, "tee", in, outs, opts...)`, want: "description 位"},
+		{name: "受管生产描述不能是 nil", doc: `flow.ProduceStream(g, "source", nil, out, fn)`, want: "description 位"},
+		{name: "受管消费描述不能是选项", doc: `flow.ConsumeStream(g, "sink", flow.WithBuffer(1), in, fn)`, want: "description 位"},
+		{name: "受管广播描述不能是切片", doc: `flow.TeeStream(g, "tee", []pulse.Key[int]{}, in, outs)`, want: "description 位"},
+		{name: "受管裸省略", doc: `flow.TeeStream(g, "tee", ...)`, count: -1, elided: 1},
 		{name: "受管长名字", doc: `myProduceStream(g, "source", out, fn)`, count: -1},
 		{name: "非 Pulse 的同名受管糖", doc: `other.ConsumeStream(g, "sink", in, fn)`, count: -1},
 
@@ -261,13 +261,13 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		{name: "科学计数", doc: `pulse.New("demo", 1e9)`, want: "description 位"},
 		{name: "下划线分隔的数字", doc: `pulse.New("demo", 1_000)`, want: "description 位"},
 		{name: "布尔真", doc: `pulse.New("demo", true)`, want: "description 位"},
-		{name: "布尔假", doc: `pulse.NewNode("sum", false, pulse.Provides(k), run)`, want: "description 位"},
+		{name: "布尔假", doc: `pulse.NewNode("sum", false, flow.Provides(k), run)`, want: "description 位"},
 		{name: "iota", doc: `pulse.New("demo", iota)`, want: "description 位"},
 
 		// —— 反例：旧签名退化到这一位的东西 ——
-		{name: "nil", doc: `pulse.NewNode("sum", nil, pulse.Provides(k), run)`, want: "description 位"},
-		{name: "选项调用", doc: `pulse.New("demo", pulse.WithObserver(obs))`, want: "description 位"},
-		{name: "子图组合的绑定切片", doc: `pulse.Sub(g, "child", []pulse.SubBind{In(a, b)}, child)`, want: "description 位"},
+		{name: "nil", doc: `pulse.NewNode("sum", nil, flow.Provides(k), run)`, want: "description 位"},
+		{name: "选项调用", doc: `pulse.New("demo", flow.WithObserver(obs))`, want: "description 位"},
+		{name: "子图组合的绑定切片", doc: `flow.Sub(g, "child", []flow.SubBind{In(a, b)}, child)`, want: "description 位"},
 		{name: "形参名占位", doc: `pulse.NewNode("sum", requires, provides, run)`, want: "description 位"},
 
 		// —— 反例：ctx 还在 New 上（阶段 2 拿掉的那个参数）——
@@ -278,7 +278,7 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 
 		// —— 反例：实参根本不够 ——
 		{name: "实参不够", doc: `pulse.New("demo")`, want: "只给了 1 个实参"},
-		{name: "子图组合实参不够", doc: `pulse.Sub(g, "child")`, want: "只给了 2 个实参"},
+		{name: "子图组合实参不够", doc: `flow.Sub(g, "child")`, want: "只给了 2 个实参"},
 
 		// —— 阶段 2：生命周期调用 ——
 		{name: "跑一次的新形状", doc: `if err := g.Run(ctx, in); err != nil { return err }`},
@@ -296,13 +296,13 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		{name: "类型写出来的 Graph.Run", doc: "`(*Graph).Run()`", want: "Graph 上没有 Run()"},
 
 		// —— 阶段 2：种值入口的第一件 ——
-		{name: "种值的新形状", doc: `_ = pulse.Seed(&in, Docs, []string{"a"})`},
+		{name: "种值的新形状", doc: `_ = flow.Seed(&in, Docs, []string{"a"})`},
 		{name: "flow 别名种值", doc: `_ = flow.Seed(&in, Topic, "x")`},
 		{name: "flow 别名种值第一件是图", doc: `_ = flow.Seed(g, Topic, "x")`, want: "第一个实参"},
-		{name: "跳过的种值", doc: `_ = pulse.SkipSeed(&in, Optional)`},
-		{name: "按名种值", doc: `_ = pulse.SeedByName(&in, reg, "k", "int", 1)`},
-		{name: "旧形状：第一件是图", doc: `_ = pulse.Seed(g, Topic, "x")`, want: "第一个实参"},
-		{name: "旧形状：第一件是名字", doc: `pulse.SkipSeed(Optional)`, want: "第一个实参"},
+		{name: "跳过的种值", doc: `_ = flow.SkipSeed(&in, Optional)`},
+		{name: "按名种值", doc: `_ = flow.SeedByName(&in, reg, "k", "int", 1)`},
+		{name: "无包名前缀的旧形状", doc: `_ = Seed(g, Topic, "x")`, want: "第一个实参"},
+		{name: "旧形状：第一件是名字", doc: `flow.SkipSeed(Optional)`, want: "第一个实参"},
 
 		// —— 阶段 2：已删除的 SourceSeed ——
 		{name: "代码块里的 SourceSeed", doc: "```go\nkind := SourceSeed\n```", want: "SourceSeed 已经删除"},
@@ -322,27 +322,27 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 		{name: "带值快照", doc: `e.Snapshot(true)`, want: "Snapshot 不收实参"},
 		{name: "静态形状不能拍运行快照", doc: `topology.Snapshot()`, want: "Snapshot 挂在 Execution 上"},
 		{name: "静态 Mermaid", doc: `g.Topology().Mermaid()`},
-		{name: "叠加快照选项", doc: `top.Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))`, count: 2},
+		{name: "核心包使用声明的包名叠加快照", doc: `top.Mermaid(pulse.WithMermaidSnapshot(e.Snapshot()))`, count: 2},
 		{name: "核心包叠加快照选项", doc: `top.Mermaid(flow.WithMermaidSnapshot(e.Snapshot()))`, count: 2},
 		{name: "不能给执行渲染结构", doc: `exec.Mermaid()`, want: "Mermaid 挂在 Topology 上"},
 		{name: "不能给图定义渲染结构", doc: `g.Mermaid()`, want: "Mermaid 也应从 Topology 生成"},
 		{name: "裸传快照", doc: `top.Mermaid(e.Snapshot())`, count: 2, want: "WithMermaidSnapshot 选项"},
-		{name: "裸传快照字面量", doc: `top.Mermaid(&pulse.Snapshot{})`, want: "WithMermaidSnapshot 选项"},
+		{name: "裸传使用核心包名的快照字面量", doc: `top.Mermaid(&pulse.Snapshot{})`, want: "WithMermaidSnapshot 选项"},
 		{name: "裸传核心包快照字面量", doc: `top.Mermaid(&flow.Snapshot{})`, want: "WithMermaidSnapshot 选项"},
 		{name: "分析选项", doc: `pulseyaml.Analyze(data, pulseyaml.LoadOptions{GraphID: "demo"})`},
 		{name: "分析选项变量", doc: `pulseyaml.Analyze(data, opts)`},
 		{name: "分析缺少身份选项", doc: `pulseyaml.Analyze(data)`, want: "Analyze 要 data 与 LoadOptions"},
 		{name: "分析错传注册表", doc: `pulseyaml.Analyze(data, reg)`, want: "不吃 Registry"},
 		{name: "分析沿用 Load 参数表", doc: `pulseyaml.Analyze(data, reg, opts)`, want: "不吃 Registry"},
-		{name: "宿主出口读取", doc: `pulse.ReadOutput(e, result)`},
-		{name: "出口读取显式类型", doc: `pulse.ReadOutput[map[string]int](exec, result)`},
+		{name: "宿主出口读取", doc: `flow.ReadOutput(e, result)`},
+		{name: "出口读取显式类型", doc: `flow.ReadOutput[map[string]int](exec, result)`},
 		{name: "出口读取函数名含前缀", doc: `customReadOutput(e, result)`, count: -1},
-		{name: "出口读取不能用图", doc: `pulse.ReadOutput(g, result)`, want: "ReadOutput 需要 Execution"},
+		{name: "出口读取不能用图", doc: `flow.ReadOutput(g, result)`, want: "ReadOutput 需要 Execution"},
 		{name: "出口读取不能用节点上下文", doc: `ReadOutput(rc, result)`, want: "ReadOutput 需要 Execution"},
-		{name: "出口读取不能用快照", doc: `pulse.ReadOutput(e.Snapshot(), result)`, count: 2, want: "ReadOutput 需要 Execution"},
-		{name: "出口读取不能用字符串", doc: `pulse.ReadOutput(e, "result")`, want: "类型化 Key"},
-		{name: "出口读取缺键", doc: `pulse.ReadOutput(e)`, want: "Execution 与 Key 两件实参"},
-		{name: "出口读取显式类型缺键", doc: `pulse.ReadOutput[int](e)`, want: "Execution 与 Key 两件实参"},
+		{name: "出口读取不能用快照", doc: `flow.ReadOutput(e.Snapshot(), result)`, count: 2, want: "ReadOutput 需要 Execution"},
+		{name: "出口读取不能用字符串", doc: `flow.ReadOutput(e, "result")`, want: "类型化 Key"},
+		{name: "出口读取缺键", doc: `flow.ReadOutput(e)`, want: "Execution 与 Key 两件实参"},
+		{name: "出口读取显式类型缺键", doc: `flow.ReadOutput[int](e)`, want: "Execution 与 Key 两件实参"},
 	}
 
 	for _, tc := range cases {
@@ -529,7 +529,7 @@ func docExampleFindings(path, text string) (findings []string, checked, elided, 
 		}
 		findings = append(findings, fmt.Sprintf(
 			"%s:%d：%s 的第一个实参是 %s——这里要的是**这一次运行的输入**（写成 `&in`："+
-				"pulse.Seed(&in, k, v)），旧形状第一件是图（pulse.Seed(g, k, v)）"+
+				"flow.Seed(&in, k, v)），旧形状第一件是图（flow.Seed(g, k, v)）"+
 				"——照抄这段会编译不过：%s",
 			path, lineAt(text, loc[0]), text[loc[4]:loc[5]], oneLine(args[0]), oneLine(frag)))
 	}
@@ -681,7 +681,7 @@ func isIdentByte(b byte) bool {
 // looksLikeDescription 判「这一位像不像 description」——**位置上放的能不能是 string**：
 //
 //   - 字符串字面量（`"demo"` / 裸串）与普通变量（`desc` / `cfg.Desc`）像；
-//   - `nil`、选项调用（`pulse.WithObserver(…)`）、复合字面量（`[]pulse.SubBind{…}`）不像；
+//   - `nil`、选项调用（`flow.WithObserver(…)`）、复合字面量（`[]flow.SubBind{…}`）不像；
 //   - 形参名占位符（`requires` / `provides` / `run` …）不像——那是旧签名留在这一位上的
 //     东西（`NewNode("wait-forever", requires, provides, run, …)` 就这么来的），而示例里
 //     真要传变量时用的名字不会恰好是形参名；

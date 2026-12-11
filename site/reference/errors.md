@@ -38,12 +38,11 @@ Pulse 的哨兵、结构化错误及 `NoValue` 定义在 `github.com/Luo-root/pu
 import (
     "errors"
 
-    "github.com/Luo-root/pulse"
     flow "github.com/Luo-root/pulse/core/flow"
     pulseerrors "github.com/Luo-root/pulse/core/errors"
 )
 
-func classify(e *pulse.Execution) string {
+func classify(e *flow.Execution) string {
 	state := e.Snapshot().Graph
 	switch state.Status {
 	case flow.GraphStatusCompleted:

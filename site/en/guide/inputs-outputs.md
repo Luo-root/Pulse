@@ -6,23 +6,23 @@ Port declarations describe what a graph accepts and produces. `Inputs` and `Exec
 
 ## Declare the interface and node access
 
-Place this fragment inside an assembly function returning `error`, with `github.com/Luo-root/pulse` imported. `g` is an unsealed graph; `request` and `result` are existing `Key[string]` values.
+Import `github.com/Luo-root/pulse/core/flow` as `flow` and place this fragment inside an assembly function returning `error`. `g` is an unsealed graph, and `request` and `result` are existing `Key[string]` values.
 
 ```go
-if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(pulse.NewNode("format", "Format the input",
-	pulse.Requires(request), pulse.Provides(result),
-	func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, request)
+if err := g.Add(flow.NewNode("format", "Format the input",
+	flow.Requires(request), flow.Provides(result),
+	func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, request)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, "result: "+value)
+		return flow.Set(rc, result, "result: "+value)
 	})); err != nil {
 	return err
 }
@@ -30,15 +30,15 @@ if err := g.Add(pulse.NewNode("format", "Format the input",
 
 `DeclareInput` allows the host to supply the key. `DeclareOutput` allows the host or parent graph to read it; it does not create a producer. An output must be produced internally or also declared as an input for pass-through. Otherwise `Validate` and `Start` reject it.
 
-`Requires` and `Provides` declare node access: a node can read keys it declares and write only its own `Provides`. Keys with the same name and type are equivalent; the same name with different types is rejected during assembly. Use `pulse.Deps` to combine declarations of different types.
+`Requires` and `Provides` declare node access: a node can read keys it declares and write only its own `Provides`. Keys with the same name and type are equivalent; the same name with different types is rejected during assembly. Use `flow.Deps` to combine declarations of different types.
 
 ## Prepare inputs for each run
 
 Continue in the same host function; `request` is already declared as an input.
 
 ```go
-var in pulse.Inputs
-if err := pulse.Seed(&in, request, "hello"); err != nil {
+var in flow.Inputs
+if err := flow.Seed(&in, request, "hello"); err != nil {
 	return err
 }
 ```
@@ -46,8 +46,8 @@ if err := pulse.Seed(&in, request, "hello"); err != nil {
 The zero value of `Inputs` is usable. `Seed` supplies a value; `SkipSeed` declares normal absence. When this run has no request value, replace the `Seed` fragment with the following one. Do not write the same key twice into one input collection.
 
 ```go
-var in pulse.Inputs
-if err := pulse.SkipSeed(&in, request); err != nil {
+var in flow.Inputs
+if err := flow.SkipSeed(&in, request); err != nil {
 	return err
 }
 ```
@@ -80,16 +80,16 @@ if err := e.Start(); err != nil {
 if err := e.Wait(); err != nil {
 	return err
 }
-value, state, err := pulse.ReadOutput(e, result)
+value, state, err := flow.ReadOutput(e, result)
 if err != nil {
 	return err
 }
 switch state {
-case pulse.SlotStateReady:
+case flow.SlotStateReady:
 	fmt.Println(value)
-case pulse.SlotStateSkipped:
+case flow.SlotStateSkipped:
 	fmt.Println("No result this run")
-case pulse.SlotStatePending:
+case flow.SlotStatePending:
 	fmt.Println("Optional pass-through input was not supplied")
 }
 ```

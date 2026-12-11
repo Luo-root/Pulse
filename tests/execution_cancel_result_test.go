@@ -25,7 +25,7 @@ func TestCompletedBodyRetainsHostCancellation(t *testing.T) {
 	})); err != nil {
 		t.Fatal(err)
 	}
-	e, err := g.NewExecution(ctx, pulse.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 					return firstFailure
 				}
 				return nil
-			}, pulse.Retry(2, time.Millisecond), inner)); err != nil {
+			}, flow.Retry(2, time.Millisecond), inner)); err != nil {
 				t.Fatal(err)
 			}
 			var attempts []int
@@ -93,7 +93,7 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 					cancel()
 				}
 			}}
-			if err := g.Run(ctx, pulse.Inputs{}, flow.WithExecObserver(observer)); !errors.Is(err, tc.wantErr) {
+			if err := g.Run(ctx, flow.Inputs{}, flow.WithExecObserver(observer)); !errors.Is(err, tc.wantErr) {
 				t.Errorf("Run = %v, want %v", err, tc.wantErr)
 			}
 			if innerCalls != tc.wantRuns || bodyCalls != tc.wantRuns {

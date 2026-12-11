@@ -72,9 +72,9 @@ go list -m -json github.com/Luo-root/pulse
 
 无本地替换时，核对 Version 对应的公开提交；有替换时，核对 Replace.Dir 是否指向与文档匹配的检出。另检查 `go.work` 是否有意覆盖模块选择。独立验收公共依赖时，可设置进程级 `GOWORK=off`，但它不会移除 `go.mod` 内的 replace，二者须分别检查；不要为一次检查修改全局 Go 设置。
 
-## 可选包
+## 包与导入路径
 
-各包都属于同一 Go 模块。普通工作流使用 `pulse`，按需导入流与检查点、错误、观测和 YAML 入口。
+各包都属于同一 Go 模块。用 `core/flow` 装配、运行工作流和读取结果。根包 `pulse` 提供基础构造器和节点槽位读写便捷入口。流和检查点也从 `core/flow` 取用，错误、观测和 YAML 装配分别由各自的包提供。
 
 ```go
 import (

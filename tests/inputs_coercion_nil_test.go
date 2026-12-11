@@ -37,10 +37,10 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 			inputsCoercionNilOK(t, flow.RegisterKey(reg, key))
 			typeTag := reflect.TypeFor[T]().String()
 			g := inputsCoercionNilGraph(t, "coercion")
-			inputsCoercionNilOK(t, g.DeclareInput(p.NewPort(key)))
-			inputsCoercionNilOK(t, g.DeclareOutput(p.NewPort(key)))
-			inputsCoercionNilOK(t, g.Add(p.NewNode("read", "", p.Requires(key), nil, func(rc *p.RunCtx) error {
-				got, ready, skipped, err := p.TryGet(rc, key)
+			inputsCoercionNilOK(t, g.DeclareInput(flow.NewPort(key)))
+			inputsCoercionNilOK(t, g.DeclareOutput(flow.NewPort(key)))
+			inputsCoercionNilOK(t, g.Add(p.NewNode("read", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
+				got, ready, skipped, err := flow.TryGet(rc, key)
 				if err != nil || !ready || skipped || !reflect.DeepEqual(got, want) {
 					return fmt.Errorf("TryGet = (%#v, %t, %t, %v), want (%#v, true, false, nil)", got, ready, skipped, err, want)
 				}
@@ -51,7 +51,7 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 				return nil
 			})))
 
-			var in p.Inputs
+			var in flow.Inputs
 			output := key
 			if mode == "SeedByName" {
 				inputsCoercionNilOK(t, flow.SeedByName(&in, reg, key.Name(), typeTag, raw))
@@ -60,8 +60,8 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 				inputsCoercionNilOK(t, err)
 				parent := inputsCoercionNilGraph(t, "parent")
 				output = p.NewKey[T]("parent.value")
-				inputsCoercionNilOK(t, parent.DeclareOutput(p.NewPort(output)))
-				inputsCoercionNilOK(t, p.Sub(parent, "child", "", []p.SubBind{bind, p.Out(key, output)}, g))
+				inputsCoercionNilOK(t, parent.DeclareOutput(flow.NewPort(output)))
+				inputsCoercionNilOK(t, flow.Sub(parent, "child", "", []flow.SubBind{bind, flow.Out(key, output)}, g))
 				g = parent
 			}
 
@@ -72,8 +72,8 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 			t.Cleanup(e.Cancel)
 			inputsCoercionNilOK(t, e.Start())
 			inputsCoercionNilOK(t, e.Wait())
-			got, state, err := p.ReadOutput(e, output)
-			if err != nil || state != p.SlotStateReady || !reflect.DeepEqual(got, want) {
+			got, state, err := flow.ReadOutput(e, output)
+			if err != nil || state != flow.SlotStateReady || !reflect.DeepEqual(got, want) {
 				t.Fatalf("ReadOutput = (%#v, %q, %v), want (%#v, ready, nil)", got, state, err, want)
 			}
 		})
@@ -152,7 +152,7 @@ func inputsCoercionNilReject[T any](t *testing.T, raw any, detail string) {
 		t.Run(mode, func(t *testing.T) {
 			var err error
 			if mode == "SeedByName" {
-				var in p.Inputs
+				var in flow.Inputs
 				err = flow.SeedByName(&in, reg, key.Name(), reflect.TypeFor[T]().String(), raw)
 			} else {
 				_, err = flow.FixByName(reg, key.Name(), reflect.TypeFor[T]().String(), raw)

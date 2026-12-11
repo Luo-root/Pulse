@@ -16,23 +16,22 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
 	flow "github.com/Luo-root/pulse/core/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
 func run() error {
-	result := pulse.NewKey[int]("result")
-	g, err := pulse.New("observe-demo", "Record independent executions")
+	result := flow.NewKey[int]("result")
+	g, err := flow.New("observe-demo", "Record independent executions")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 		return err
 	}
-	if err := g.Add(pulse.NewNode("answer", "Produce the answer", nil,
-		pulse.Provides(result), func(rc *pulse.RunCtx) error {
-			return pulse.Set(rc, result, 42)
+	if err := g.Add(flow.NewNode("answer", "Produce the answer", nil,
+		flow.Provides(result), func(rc *flow.RunCtx) error {
+			return flow.Set(rc, result, 42)
 		})); err != nil {
 		return err
 	}
@@ -44,7 +43,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		e, err := g.NewExecution(context.Background(), pulse.Inputs{},
+		e, err := g.NewExecution(context.Background(), flow.Inputs{},
 			flow.WithExecObserver(obs))
 		if err != nil {
 			return err
@@ -56,7 +55,7 @@ func run() error {
 		if err := e.Wait(); err != nil {
 			return err
 		}
-		value, state, err := pulse.ReadOutput(e, result)
+		value, state, err := flow.ReadOutput(e, result)
 		if err != nil {
 			return err
 		}
@@ -110,7 +109,7 @@ Children inherit observers by default. One sink can serve the complete execution
 
 ## Read Retry and Timeout directly
 
-Keep existing `pulse.Retry(3, time.Second)` usage on nodes. Installing RecordObserver as above adds `pulse.aspect` records automatically. One failed attempt followed by success produces these phases:
+Keep existing `flow.Retry(3, time.Second)` usage on nodes. Installing RecordObserver as above adds `pulse.aspect` records automatically. One failed attempt followed by success produces these phases:
 
 ```text
 started
@@ -129,7 +128,7 @@ Timeout automatically reports its own started, deadline when its timer actually 
 
 An independent RPC returning context.Canceled / DeadlineExceeded while the execution domain remains valid is recorded as failed. Business cleanup with `defer rc.Cancel()` after returning does not change it to canceled. Host cancellation, an actual outer control deadline, or an explicit cancellation origin already latched by the engine remains canceled. An unmarked local Fork cancellation does not establish host interruption from final context state alone.
 
-Wrap custom aspects explicitly with `pulse.NamedAspect("approval", approvalAspect)` to report entry/exit. Bare functions have no inferred names or approval reasons. Use `rc.Site()` and `rc.NodeID()` inside an aspect for actual attribution. Fork and Timeout retain Site; the returned copy contains no business values.
+Wrap custom aspects explicitly with `flow.NamedAspect("approval", approvalAspect)` to report entry/exit. Bare functions have no inferred names or approval reasons. Use `rc.Site()` and `rc.NodeID()` inside an aspect for actual attribution. Fork and Timeout retain Site; the returned copy contains no business values.
 
 To consume Core facts directly, additionally implement `flow.AspectObserver` on an Observer or set `flow.ObserverFunc.Aspect`. Install through the same observer options. MultiObserver isolates each member's panic; extra callbacks and Sink reentry into Snapshot run outside engine state locks. Without an observer, no logs are written.
 
@@ -169,7 +168,7 @@ A snapshot is not an atomic sample of every layer and slot, and it contains no b
 This helper demonstrates LineSink finalization. It needs `context`, `errors`, `os`, `pulse`, and `observe`; `g` is an assembled graph:
 
 ```go
-func runLogged(ctx context.Context, g *pulse.Graph, in pulse.Inputs) error {
+func runLogged(ctx context.Context, g *flow.Graph, in flow.Inputs) error {
 	sink := observe.NewLineSink(os.Stdout)
 	obs, err := observe.NewRecordObserver(observe.ObserveConfig{
 		Sink: sink, HostID: "app", TraceID: observe.NewTraceID(),

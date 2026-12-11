@@ -63,7 +63,7 @@ import (
 //     重试切面开不了边界，第二次推进会连第一次的失败原因一起报出来。`pulse/yaml` 对
 //     `graph:` 节点上的 `retry:` 是**照装**（与 Go 侧同一个语义），不再在 `Load` 期拒。
 //
-// `aspects` 作用于**父侧这个节点**（例如 `pulse.Timeout(30*time.Second)` = 整张子图限时）。
+// `aspects` 作用于**父侧这个节点**，例如用 [Timeout] 给整张子图限时。
 func Sub(g *Graph, id, description string, binds []SubBind, child *Graph, aspects ...Aspect) error {
 	if g == nil {
 		return fmt.Errorf("pulse: Sub %q: nil graph", id)
@@ -411,10 +411,7 @@ func (b SubBind) fixKeys() []keyRef {
 // Fix 声明一条「固定值 → 子图」的绑定：**这一步**给子图的 `child` 这条进口一个常量，
 // 父侧不参与。
 //
-// 什么时候要它：同一张子图挂在两处、两处要的默认值不同——那个值属于**挂载点**，
-// 不属于子图定义，所以不能写进子图里（写进去就成了「共享定义被一次运行写脏」，
-// 也正是旧 `pulse.Seed(child, k, v)` 被删掉的原因）。子图**谁都这么用**的默认值仍然
-// 建议放进子图自己（一个产出它的节点）——两种是不同的事。
+// 同一张子图可在各挂载点绑定不同的值。各处共用的默认值可由子图内的节点生产。
 //
 // 与 `In` 同一条方向语义（箭头朝子图），所以端口判据、进口去重与「这条进口在子图里
 // 已经有来源」三条判据都是共用的。

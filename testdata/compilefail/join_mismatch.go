@@ -8,14 +8,17 @@
 // Join[T, O] 的 T 只能有一个取值，两者对不上，编译器直接拒绝。
 package main
 
-import "github.com/Luo-root/pulse"
+import (
+	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
+)
 
 func main() {
 	var g *pulse.Graph
 	a := pulse.NewKey[string]("compilefail.a")
 	out := pulse.NewKey[string]("compilefail.out")
 
-	_ = pulse.Join(g, "j", "", []pulse.Key[string]{a}, out, func(_ *pulse.RunCtx, b pulse.Batch[int]) (string, error) {
+	_ = flow.Join(g, "j", "", []pulse.Key[string]{a}, out, func(_ *pulse.RunCtx, b flow.Batch[int]) (string, error) {
 		return "", nil
 	})
 }

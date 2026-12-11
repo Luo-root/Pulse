@@ -246,7 +246,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 						if shape == "nested" {
 							wantObservers++
 						}
-						if err := g.DeclareOutput(pulse.NewPort(pulse.NewKey[int]("result"))); err != nil {
+						if err := g.DeclareOutput(flow.NewPort(pulse.NewKey[int]("result"))); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -254,7 +254,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 						t.Fatalf("校验宿主不得泄入结果或调用出口：bodies=%d observers=%d plan=%+v", bodyCalls, observerCalls, plan)
 					}
 					// 未被读取的未来入口仍是可选，不需要为它编造输入值。
-					if err := g.DeclareInput(pulse.NewPort(pulse.NewKey[int]("future"))); err != nil {
+					if err := g.DeclareInput(flow.NewPort(pulse.NewKey[int]("future"))); err != nil {
 						t.Fatal(err)
 					}
 					if err := g.Validate().Err(); err != nil {
@@ -277,7 +277,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 						t.Fatalf("正常 skip 必须成功，不进入业务体：err=%v bodies=%d", err, bodyCalls)
 					}
 					if !unused {
-						if _, state, err := pulse.ReadOutput(e, pulse.NewKey[int]("result")); err != nil || state != pulse.SlotStateSkipped {
+						if _, state, err := flow.ReadOutput(e, pulse.NewKey[int]("result")); err != nil || state != flow.SlotStateSkipped {
 							t.Fatalf("出口应正常 skipped：state=%s err=%v", state, err)
 						}
 					}
@@ -355,16 +355,16 @@ func TestTemplateSeedHostIsolation(t *testing.T) {
 				}
 				// 宿主独有键不登记在 YAML Registry，且与模板的同名节点隔离。
 				hostOnly := pulse.NewKey[int]("host.only")
-				if err := child.DeclareInput(pulse.NewPort(hostOnly)); err != nil {
+				if err := child.DeclareInput(flow.NewPort(hostOnly)); err != nil {
 					t.Fatal(err)
 				}
 				reg := flow.NewRegistry()
 				flow.MustRegisterKey(reg, pulse.NewKey[int]("flag"))
 				reg.MustRegister("f", run)
 				calls, observerCalls := 0, 0
-				opts := pulseyaml.LoadOptions{GraphID: "seed-isolation", Graph: []pulse.Option{func(g *pulse.Graph) {
+				opts := pulseyaml.LoadOptions{GraphID: "seed-isolation", Graph: []flow.Option{func(g *pulse.Graph) {
 					calls++
-					if err := pulse.Sub(g, "host", "", []pulse.SubBind{pulse.Fix(hostOnly, 1)}, child); err != nil {
+					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.Fix(hostOnly, 1)}, child); err != nil {
 						t.Fatal(err)
 					}
 				}}, ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}

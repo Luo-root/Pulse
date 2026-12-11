@@ -44,10 +44,10 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 		Running:  func(_ flow.Site, node string) { mark(node, 1) },
 		Finished: func(_ flow.Site, node string, _ flow.NodeFinishReason, _ error) { mark(node, 2) },
 	}
-	g, err := p.New("message-pipeline", "", p.WithMaxRunning(1), flow.WithObserver(observer))
+	g, err := p.New("message-pipeline", "", flow.WithMaxRunning(1), flow.WithObserver(observer))
 	messagePublicOK(t, err)
 	input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
-	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(input), func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(input), func(rc *p.RunCtx) error {
 		writer, err := flow.OpenStream(rc, input)
 		if err != nil {
 			return err
@@ -61,7 +61,7 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 	})))
 	var callbacks, got []int
 	failed := false
-	messagePublicOK(t, g.Add(p.NewNode("map", "", p.Requires(input), p.Provides(output), func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("map", "", flow.Requires(input), flow.Provides(output), func(rc *p.RunCtx) error {
 		stream, err := p.Get(rc, input)
 		if err != nil {
 			return err
@@ -92,8 +92,8 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 				return err
 			}
 		}
-	}, p.Timeout(3*time.Second))))
-	messagePublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(output), nil, func(rc *p.RunCtx) error {
+	}, flow.Timeout(3*time.Second))))
+	messagePublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(output), nil, func(rc *p.RunCtx) error {
 		stream, err := p.Get(rc, output)
 		if err != nil {
 			return err
@@ -112,7 +112,7 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 			}
 		}
 	})))
-	messagePublicOK(t, g.Run(messagePublicContext(t), p.Inputs{}))
+	messagePublicOK(t, g.Run(messagePublicContext(t), flow.Inputs{}))
 	if want := []int{1, 2, 2, 3}; !reflect.DeepEqual(callbacks, want) {
 		t.Fatalf("callbacks = %v, want %v", callbacks, want)
 	}
@@ -129,11 +129,11 @@ func TestMessagePublicRetryPipelineOneQuotaAndOneNodeLifecycle(t *testing.T) {
 }
 
 func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
-	g, err := p.New("message-exhaustion", "", p.WithMaxRunning(1))
+	g, err := p.New("message-exhaustion", "", flow.WithMaxRunning(1))
 	messagePublicOK(t, err)
 	input := p.NewKey[flow.Stream[int]]("input")
 	var endpoint flow.Stream[int]
-	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(input), func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(input), func(rc *p.RunCtx) error {
 		writer, err := flow.OpenStream(rc, input)
 		if err != nil {
 			return err
@@ -142,7 +142,7 @@ func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 	})))
 	cause := errors.New("message exhausted")
 	attempts := 0
-	messagePublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(input), nil, func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(input), nil, func(rc *p.RunCtx) error {
 		var err error
 		endpoint, err = p.Get(rc, input)
 		if err != nil {
@@ -158,7 +158,7 @@ func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 		}, flow.WithMessageRetry(2, 0))
 		return nil // 完整链的失败锁存必须挡住这个吞错。
 	})))
-	if err := g.Run(messagePublicContext(t), p.Inputs{}); !errors.Is(err, cause) {
+	if err := g.Run(messagePublicContext(t), flow.Inputs{}); !errors.Is(err, cause) {
 		t.Fatalf("swallowed message failure became execution success: %v", err)
 	}
 	if got := endpoint.Snapshot(); attempts != 2 || got.AckedThrough != 0 || got.InFlight != 1 {
@@ -167,11 +167,11 @@ func TestMessagePublicExhaustionCannotBecomeSuccessfulExecution(t *testing.T) {
 }
 
 func TestMessagePublicProgressiveSendVisibleBeforeSourceReturns(t *testing.T) {
-	g, err := p.New("progressive-message-boundary", "", p.WithMaxRunning(1))
+	g, err := p.New("progressive-message-boundary", "", flow.WithMaxRunning(1))
 	messagePublicOK(t, err)
 	key := p.NewKey[flow.Stream[int]]("tokens")
 	firstSeen, release, returned := make(chan struct{}), make(chan struct{}), make(chan struct{})
-	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
 		defer close(returned)
 		writer, err := flow.OpenStream(rc, key)
 		if err != nil {
@@ -182,7 +182,7 @@ func TestMessagePublicProgressiveSendVisibleBeforeSourceReturns(t *testing.T) {
 		}
 		return writer.Send(2) // 等第一条确认，不能把整段来源隐式攒到末尾。
 	})))
-	messagePublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(key), nil, func(rc *p.RunCtx) error {
+	messagePublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
 		stream, err := p.Get(rc, key)
 		if err != nil {
 			return err
@@ -219,7 +219,7 @@ func TestMessagePublicProgressiveSendVisibleBeforeSourceReturns(t *testing.T) {
 		return err
 	})))
 	ctx := messagePublicContext(t)
-	e, err := g.NewExecution(ctx, p.Inputs{})
+	e, err := g.NewExecution(ctx, flow.Inputs{})
 	messagePublicOK(t, err)
 	defer e.Cancel()
 	messagePublicOK(t, e.Start())
@@ -243,20 +243,20 @@ func TestMessagePublicWholeNodeRetryStillRejectsStreamIO(t *testing.T) {
 			g, err := p.New("whole-node-retry-"+operation, "")
 			messagePublicOK(t, err)
 			key := p.NewKey[flow.Stream[int]]("messages")
-			var sourceAspects, sinkAspects []p.Aspect
+			var sourceAspects, sinkAspects []flow.Aspect
 			if operation == "open" {
-				sourceAspects = []p.Aspect{p.Retry(2, 0)}
+				sourceAspects = []flow.Aspect{flow.Retry(2, 0)}
 			} else {
-				sinkAspects = []p.Aspect{p.Retry(2, 0)}
+				sinkAspects = []flow.Aspect{flow.Retry(2, 0)}
 			}
-			messagePublicOK(t, g.Add(p.NewNode("source", "", nil, p.Provides(key), func(rc *p.RunCtx) error {
+			messagePublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
 				writer, err := flow.OpenStream(rc, key)
 				if err != nil {
 					return err
 				}
 				return writer.Send(1)
 			}, sourceAspects...)))
-			messagePublicOK(t, g.Add(p.NewNode("sink", "", p.Requires(key), nil, func(rc *p.RunCtx) error {
+			messagePublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
 				stream, err := p.Get(rc, key)
 				if err != nil {
 					return err
@@ -267,7 +267,7 @@ func TestMessagePublicWholeNodeRetryStillRejectsStreamIO(t *testing.T) {
 				}
 				return delivery.Ack()
 			}, sinkAspects...)))
-			if err := g.Run(messagePublicContext(t), p.Inputs{}); err == nil || !strings.Contains(err.Error(), "write set") {
+			if err := g.Run(messagePublicContext(t), flow.Inputs{}); err == nil || !strings.Contains(err.Error(), "write set") {
 				t.Fatalf("whole-node Retry %s = %v", operation, err)
 			}
 		})

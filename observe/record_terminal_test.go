@@ -24,16 +24,16 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 			}
 			g := mustGraph(t, "normal-terminal", flow.WithObserver(obs))
 			out := pulse.NewKey[int]("out")
-			var inputs pulse.Inputs
-			requires := pulse.Requires[int]()
+			var inputs flow.Inputs
+			requires := flow.Requires[int]()
 			if mode == "all-inputs-skipped" {
 				a, b := pulse.NewKey[int]("a"), pulse.NewKey[int]("b")
 				skipIn(t, g, &inputs, a)
 				skipIn(t, g, &inputs, b)
-				requires = pulse.Requires(a, b)
+				requires = flow.Requires(a, b)
 			}
 			var sourceCalls, consumerCalls int
-			if err := g.Add(pulse.NewNode("source", "正常终态", requires, pulse.Provides(out), func(rc *pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("source", "正常终态", requires, flow.Provides(out), func(rc *pulse.RunCtx) error {
 				sourceCalls++
 				if mode == "no-value" {
 					return coreerrors.NoValue(out.Name())
@@ -42,13 +42,13 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 			})); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Add(pulse.NewNode("consumer", "跳过不执行", pulse.Requires(out), nil, func(*pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("consumer", "跳过不执行", flow.Requires(out), nil, func(*pulse.RunCtx) error {
 				consumerCalls++
 				return nil
 			})); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.DeclareOutput(pulse.NewPort(out)); err != nil {
+			if err := g.DeclareOutput(flow.NewPort(out)); err != nil {
 				t.Fatal(err)
 			}
 			e, err := g.NewExecution(context.Background(), inputs)
@@ -61,10 +61,10 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 			if err := e.Wait(); err != nil || e.Err() != nil {
 				t.Fatalf("正常终态 Wait=%v Err=%v", err, e.Err())
 			}
-			value, state, err := pulse.ReadOutput(e, out)
-			wantState, wantValue, wantCalls, wantRecords := pulse.SlotStateSkipped, 0, 0, 5
+			value, state, err := flow.ReadOutput(e, out)
+			wantState, wantValue, wantCalls, wantRecords := flow.SlotStateSkipped, 0, 0, 5
 			if mode == "ready" {
-				wantState, wantValue, wantCalls, wantRecords = pulse.SlotStateReady, 42, 1, 6
+				wantState, wantValue, wantCalls, wantRecords = flow.SlotStateReady, 42, 1, 6
 			} else if mode == "all-inputs-skipped" {
 				wantRecords = 4
 			}
@@ -151,7 +151,7 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 			}
 			g := mustGraph(t, "reliable-terminal", flow.WithObserver(obs))
 			out := pulse.NewKey[int]("out")
-			if err := g.Add(pulse.NewNode("n", "可靠失败不是跳过", nil, pulse.Provides(out), func(rc *pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("n", "可靠失败不是跳过", nil, flow.Provides(out), func(rc *pulse.RunCtx) error {
 				return pulse.Set(rc, out, 7)
 			})); err != nil {
 				t.Fatal(err)
@@ -165,7 +165,7 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 			} else {
 				hooks.Commit = func(context.Context, flow.CheckpointCommit) error { return cause }
 			}
-			e, err := g.NewExecution(context.Background(), pulse.Inputs{}, flow.WithExecCheckpoint("root", hooks))
+			e, err := g.NewExecution(context.Background(), flow.Inputs{}, flow.WithExecCheckpoint("root", hooks))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -237,7 +237,7 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				}
 				g := mustGraph(t, "guard-root", flow.WithObserver(flow.MultiObserver{obs, host}))
 				in, out := pulse.NewKey[int]("in"), pulse.NewKey[int]("out")
-				var inputs pulse.Inputs
+				var inputs flow.Inputs
 				feedIn(t, g, &inputs, in, 3)
 				cause := errors.New("guard denied")
 				if reason == flow.NodeCanceled {
@@ -253,21 +253,21 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				if mounted {
 					target = mustGraph(t, "guard-child")
 					nodeIn, nodeOut = pulse.NewKey[int]("child.in"), pulse.NewKey[int]("child.out")
-					if err := target.DeclareInput(pulse.NewPort(nodeIn)); err != nil {
+					if err := target.DeclareInput(flow.NewPort(nodeIn)); err != nil {
 						t.Fatal(err)
 					}
-					if err := target.DeclareOutput(pulse.NewPort(nodeOut)); err != nil {
+					if err := target.DeclareOutput(flow.NewPort(nodeOut)); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if err := target.Add(pulse.NewNode("guarded", "提前终止", pulse.Requires(nodeIn), pulse.Provides(nodeOut), func(*pulse.RunCtx) error {
+				if err := target.Add(pulse.NewNode("guarded", "提前终止", flow.Requires(nodeIn), flow.Provides(nodeOut), func(*pulse.RunCtx) error {
 					bodyCalls++
 					return nil
 				}, guard)); err != nil {
 					t.Fatal(err)
 				}
 				if mounted {
-					if err := pulse.Sub(g, "mount", "合法绑定", []pulse.SubBind{pulse.In(in, nodeIn), pulse.Out(nodeOut, out)}, target); err != nil {
+					if err := flow.Sub(g, "mount", "合法绑定", []flow.SubBind{flow.In(in, nodeIn), flow.Out(nodeOut, out)}, target); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -347,7 +347,7 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 					}
 					return nil
 				}
-				if err := g.Add(pulse.NewNode("n", "短路或恢复", nil, pulse.Provides(out), func(*pulse.RunCtx) error { bodies++; return nil }, short)); err != nil {
+				if err := g.Add(pulse.NewNode("n", "短路或恢复", nil, flow.Provides(out), func(*pulse.RunCtx) error { bodies++; return nil }, short)); err != nil {
 					t.Fatal(err)
 				}
 				hooks := recordTerminalCheckpointHooks()
@@ -362,14 +362,14 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 					t.Error("没有子图")
 					return nil, nil
 				}
-				e, err := g.NewExecution(context.Background(), pulse.Inputs{}, flow.WithExecCheckpoint("root", hooks))
+				e, err := g.NewExecution(context.Background(), flow.Inputs{}, flow.WithExecCheckpoint("root", hooks))
 				if err != nil {
 					t.Fatal(err)
 				}
 				if restored {
-					output := flow.CheckpointOutput{Key: flow.CheckpointKey{Name: out.Name(), Type: reflect.TypeFor[int]()}, State: pulse.SlotStateSkipped}
+					output := flow.CheckpointOutput{Key: flow.CheckpointKey{Name: out.Name(), Type: reflect.TypeFor[int]()}, State: flow.SlotStateSkipped}
 					if reason == flow.NodeCompleted {
-						output.State, output.Value = pulse.SlotStateReady, 42
+						output.State, output.Value = flow.SlotStateReady, 42
 					}
 					if err := e.RestoreNodes([]flow.NodeCheckpoint{{NodeID: "n", Reason: reason, Outputs: []flow.CheckpointOutput{output}}}); err != nil {
 						t.Fatal(err)

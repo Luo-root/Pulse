@@ -1,7 +1,7 @@
 # pulse 设计：图编排 + 图观测
 
 > 状态：Accepted（**对象模型按 [#311](https://github.com/Luo-root/pulse/issues/311) 迁移中：阶段 1 静态组合、阶段 2 `Execution` 拆分、阶段 3 事务性 `Retry` 已落地**）
-> 根包 `pulse` 提供普通工作流入口，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
+> 根包 `pulse` 提供基础构造器和节点槽位读写，`pulse/core/flow` 实现图引擎，`pulse/observe` 提供观测，`pulse/yaml` 提供声明式装图。
 > 本篇写**当前实现**的编排与观测：类型、时序、冻结面。理念（为什么这样取舍）见
 > [`philosophy.md`](philosophy.md)；**目标对象模型**（`Graph` 定义 / `Execution` 运行，含现状差距与
 > 迁移策略）见 [`object-model.md`](object-model.md)——两者冲突时以 object-model 为准，**已经落地的阶段
@@ -18,13 +18,13 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 
 | 包 | 是什么 | 依赖 |
 |---|---|---|
-| `pulse`（根） | 定义、装配、运行普通工作流和读取结果 | 标准库、同模块的 `core/flow` |
+| `pulse`（根） | 图、节点、键的基础构造器和节点槽位读写 | 标准库、同模块的 `core/flow` |
 | `pulse/core/flow` | 图定义、执行、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` |
 | `pulse/core/errors` | 公开哨兵、结构化错误、跳过构造和共享错误链判据 | 标准库 |
 | `pulse/observe` | 图观测：把引擎的 Observer 回调折成 `Record` 写 `Sink` | `core/flow`、标准库 |
 | `pulse/yaml` | 从 YAML 声明式装图 | `core/flow`、`core/errors`、`yaml.v3`、标准库 |
 
-适配器直接使用 `core/flow`。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
+示例将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，用它装配、运行工作流和读取结果。适配器直接使用 `core/flow`。宿主按需要导入 `pulse/observe` 和 `pulse/yaml`。 [core/flow 包参考](../../core/flow/README.md)
 
 ---
 
@@ -35,8 +35,8 @@ pulse 是一个**图引擎**（`Graph` 是可复用的静态定义，一次运�
 ### 1.1 Key：类型化的数据槽
 
 ```go
-var Summary = pulse.NewKey[string]("summary")
-var Docs    = pulse.NewKey[[]Doc]("docs")
+var Summary = flow.NewKey[string]("summary")
+var Docs    = flow.NewKey[[]Doc]("docs")
 ```
 
 `Key[T]` 把「槽位的名字」与「值的类型」绑在一起。名字用于诊断与 YAML 对账，类型给两件事：
@@ -51,15 +51,15 @@ var Docs    = pulse.NewKey[[]Doc]("docs")
 节点**不声明下一个节点是谁**，只声明读哪些 Key、写哪些 Key：
 
 ```go
-pulse.NewNode("summarize", "把 docs 折成一句摘要",
-    pulse.Requires(Docs),     // AND 前置：全部输入到达（就绪或跳过）才判门
-    pulse.Provides(Summary),  // 本节点会写出的槽位
-    func(rc *pulse.RunCtx) error {
-        docs, err := pulse.Get(rc, Docs)
+flow.NewNode("summarize", "把 docs 折成一句摘要",
+    flow.Requires(Docs),     // AND 前置：全部输入到达（就绪或跳过）才判门
+    flow.Provides(Summary),  // 本节点会写出的槽位
+    func(rc *flow.RunCtx) error {
+        docs, err := flow.Get(rc, Docs)
         if err != nil {
             return err
         }
-        return pulse.Set(rc, Summary, join(docs))
+        return flow.Set(rc, Summary, join(docs))
     })
 ```
 
@@ -91,15 +91,15 @@ pulse.NewNode("summarize", "把 docs 折成一句摘要",
 
 ```go
 if cond {
-    if err := pulse.Set(rc, OutA, v); err != nil {
+    if err := flow.Set(rc, OutA, v); err != nil {
         return err
     }
-    return pulse.Skip(rc, OutB)
+    return flow.Skip(rc, OutB)
 }
-if err := pulse.Set(rc, OutB, w); err != nil {
+if err := flow.Set(rc, OutB, w); err != nil {
     return err
 }
-return pulse.Skip(rc, OutA)
+return flow.Skip(rc, OutA)
 ```
 
 **两边都要表态。** 只 `Skip` 未选中的那条不够：`Run` 成功返回后漏写的 Provides 会被自动跳过（§1.3 第二条级联规则），于是「没选 A」变成「A、B 都没到」——两条下游都不跑。
@@ -116,7 +116,7 @@ return pulse.Skip(rc, OutA)
 
 - 同一份**执行** `Start()` 第二次返回 `ErrGraphStarted`；槽位一旦到达即关闭，不会重开；重复 `Set` 幂等忽略，`Set` 与 `Skip` 冲突报 `ErrConflict`；
 - 同一张**定义**想跑几遍就建几份执行——顺序跑、并发跑、挂在不同父图里当子图都行；一轮的取消 / 失败 / 完成不污染定义，也不污染别的执行；
-- **值属于这一次运行，声明属于定义**：值走 `Inputs`（`pulse.Seed(&in, k, v)` / `SkipSeed`），声明走 `DeclareInput`。两件事分成两个入口之后，`Validate` 才分得清「这本来就是外部输入」与「你忘了接线」；
+- **值属于这一次运行，声明属于定义**：值走 `Inputs`（`flow.Seed(&in, k, v)` / `SkipSeed`），声明走 `DeclareInput`。两件事分成两个入口之后，`Validate` 才分得清「这本来就是外部输入」与「你忘了接线」；
 - **启动条件判两次**：建执行那一刻判一次（早反馈），`Start` 在**封口之前**按同一份判据、同一句报文再判一次——中间定义还长得进去（`Add` 一条要新进口的节点就行），而 `Start` 紧接着封上的正是它判过的那张——「判过的 = 封上的 = 真跑的」必须是同一个版本。判据本体：每一条被节点 `Requires` 的进口，这一次都要有个交代（`Seed` 给了值 / `SkipSeed` 标了跳过 / 父图那一步 `In` 绑定了）。漏喂、喂了没声明过的键、喂了图内自己产出的键，都点名报出来——不留到运行期变成挂死。
 
 **为什么不做「同一份执行重跑」**：引擎的槽位是**流水线缓冲**，不是存储。判据一句话——
@@ -157,7 +157,7 @@ type Aspect func(rc *RunCtx, next func(*RunCtx) error) error
 - `Timeout(d)`：超时取消本层 ctx，**并等内层返回**——切面与父层共享写入目标与推进账，提前返回会让收尾路径和还在跑的 `Run` 并发碰同一批槽（数据竞态），也让 `Run` 的「阻塞到全部终止」失真；内层不看 ctx 时只能等它自己结束（协作式，不是硬看门狗）。**已发布的槽不撤回**：超时是失败，不是回滚（`Timeout` 在 `Retry` **里面**时另说：那只是这一次尝试失败，整条尝试写集作废，见下节）；
 - `Retry(attempts, delay)`：对内层普通业务错误重试；**本层 ctx 已取消 / 到期、正常跳过或错误链包含 `CheckpointError` 时不继续重试**。跳过是到达，不是失败（一条值都没到而没执行、或自己把 `WaitAll` 的跳过返回出去）；可靠操作则可能已经完成却没有返回确认，即使本图未启用检查点也立即停止，不能当作普通业务错误重复执行。**每一次尝试各开一条独立的写暂存**（attempt 写集，见下）：那一次尝试里写出去的东西先落在暂存上，**失败且还要重试就整条丢掉**，下游从来没有见过——「先写一半再失败」不再需要调用方自己躲。总上限 `attempts` 包含首次调用，`attempts <= 0` 按一次处理；
 - 全局切面（`WithAspects`）先于节点切面，外层先跑。**图级切面会继承给子图**：挂子图那一步跑子图时把这批**前置**到子图的切面链上，子图自己声明的那批排在其后（**叠加**，不是替换）；`WithoutAspects()` 声明这一层不继承（自己声明的照挂）。继承读的是父图的**有效**切面，所以它是传递的，且**不随嵌套深度重复叠加**；
-- **图级切面慎用，尽量用节点级切面。** 它一次落在这一层**所有**节点上，包括挂子图那一步（那一步背后是一整张子图），还会继续往子图里的每个节点上叠——量级不同的东西被同一个参数管住，很容易跑出不在预期的行为。`Timeout` 最容易被咬到：一个图级 `Timeout(d)` 同时是「父图普通节点各自的时限」「挂子图那一步（= 整张子图）的时限」「子图里每个节点的时限」，而**子图天生比普通节点更容易超时**。要限时就写在该限时的那一个节点上（`NewNode(..., pulse.Timeout(...))`，整张子图限时用 `Sub` 的 `aspects`）；图级留给「全树都要一致施加」的那类（追踪 / 指标）。**切断只解开「继承到子图节点上」这一段**：父图那一步仍然被父图的图级切面包着——那是父图对自己节点做的事。另两条容易算错的账：**子图的「总时间」先被挂子图那一步上的 `d` 掐死**，不会变成「每个节点各 `d`、加起来 `N*d`」（继承来的 `d` 只是更外层那个 `d` 里面的一段）；名额紧时**超时可能发生在子图拿到名额之前**——那一步不吃名额，可它的 `d` 从进入 `Run` 就开始计时，而子图节点还在排队等额度。
+- **图级切面慎用，尽量用节点级切面。** 它一次落在这一层**所有**节点上，包括挂子图那一步（那一步背后是一整张子图），还会继续往子图里的每个节点上叠——量级不同的东西被同一个参数管住，很容易跑出不在预期的行为。`Timeout` 最容易被咬到：一个图级 `Timeout(d)` 同时是「父图普通节点各自的时限」「挂子图那一步（= 整张子图）的时限」「子图里每个节点的时限」，而**子图天生比普通节点更容易超时**。要限时就写在该限时的那一个节点上（`NewNode(..., flow.Timeout(...))`，整张子图限时用 `Sub` 的 `aspects`）；图级留给「全树都要一致施加」的那类（追踪 / 指标）。**切断只解开「继承到子图节点上」这一段**：父图那一步仍然被父图的图级切面包着——那是父图对自己节点做的事。另两条容易算错的账：**子图的「总时间」先被挂子图那一步上的 `d` 掐死**，不会变成「每个节点各 `d`、加起来 `N*d`」（继承来的 `d` 只是更外层那个 `d` 里面的一段）；名额紧时**超时可能发生在子图拿到名额之前**——那一步不吃名额，可它的 `d` 从进入 `Run` 就开始计时，而子图节点还在排队等额度。
 
 **推进闸（门闩的准确形状）**：单节点的 `Run` **不得并发进入**（两个 goroutine 同时跑同一节点会抢同一批槽位，语义上必然错）；**顺序重入也只有在「开了新的尝试边界」时才被放行**——判据是「这一次推进有没有新边界」，不是「第几次」：同一个节点执行上下文里，第一次推进放行；第二次推进时写暂存**换了**（`Retry` 每次尝试都开一条新的）才放行；没换就当场 `ErrNextCalledTwice`，把**第一次失败的真正原因**一并带出来（用户自己写的重试切面正是这个形状——它的第二次推进没有隔离，第一次已经写出去的东西会被幂等首写静默吞掉，节点手里就成了两次推进的混装）。它限的是**这一次执行里这个节点**的推进，不是按节点 id 全局禁跑：另一次 `Execution`（另一次 `Run`）是全新的上下文，账从零开始。
 
@@ -252,7 +252,7 @@ nodes:
     out: {sg.summary: sg.result}   # 子键: 父键（子产出 → 父 Set）
 ```
 
-它展开成 **`pulse.Sub`**（静态组合，见下面「图即节点」）：子图在 `Load` 期按**挂载位置**装好（一处挂载一张实例），父侧那个节点的 `Requires` / `Provides` 由 `in` / `out` 推出来，引擎的静态校验照常生效。**YAML 只是把引擎已有的能力写出来**——引擎没有的能力它变不出来；这一层新增的是**装图期的对账**：静态可判定的问题全部在 `Load` 报，不留到运行期。装完之后父图**不运行**就能递归看完整棵树（`Topology().Nodes[i].Sub`，路径按挂载位置推导）。
+它展开成 **`flow.Sub`**（静态组合，见下面「图即节点」）：子图在 `Load` 期按**挂载位置**装好（一处挂载一张实例），父侧那个节点的 `Requires` / `Provides` 由 `in` / `out` 推出来，引擎的静态校验照常生效。**YAML 只是把引擎已有的能力写出来**——引擎没有的能力它变不出来；这一层新增的是**装图期的对账**：静态可判定的问题全部在 `Load` 报，不留到运行期。装完之后父图**不运行**就能递归看完整棵树（`Topology().Nodes[i].Sub`，路径按挂载位置推导）。
 
 | 检查 | 判据 |
 |---|---|
@@ -285,8 +285,8 @@ nodes:
 
 ```go
 // fan-in：N 条同类型输入 → 一束
-err := pulse.Join(g, "collect", "汇总多路结果", pulse.Keys(a, b, c), out,
-    func(rc *pulse.RunCtx, m pulse.Batch[string]) (Report, error) {
+err := flow.Join(g, "collect", "汇总多路结果", flow.Keys(a, b, c), out,
+    func(rc *flow.RunCtx, m flow.Batch[string]) (Report, error) {
         headline, err := m.Get(a) // 单路严格：缺 a 就让本节点跳过
         if err != nil {
             return Report{}, err
@@ -295,8 +295,8 @@ err := pulse.Join(g, "collect", "汇总多路结果", pulse.Keys(a, b, c), out,
     })
 
 // fan-out：一个输入 → N 个并行实例，各自一条输出槽（节点名 id-1 … id-N）
-err = pulse.FanOut(g, "worker", "处理文档分片", docs, pulse.Keys(r1, r2, r3),
-    func(rc *pulse.RunCtx, shard int, doc string) (Result, error) {
+err = flow.FanOut(g, "worker", "处理文档分片", docs, flow.Keys(r1, r2, r3),
+    func(rc *flow.RunCtx, shard int, doc string) (Result, error) {
         if nothingFor(shard) {
             return Result{}, pulseerrors.NoValue() // 这一份没有产出：整个实例跳过，不是失败
         }
@@ -319,14 +319,14 @@ err = pulse.FanOut(g, "worker", "处理文档分片", docs, pulse.Keys(r1, r2, r
 | `Join` | 一个节点：`Requires(ins...)` + `Provides(out)`，fn 把输入收成 `Batch` | 门的「到几个收几个」；全跳过时节点自己跳过、fn 不执行 |
 | `FanOut` | N 个节点：各自 `Requires(in)` + `Provides(outs[i])` | 每实例一个 goroutine；`NoValue()` = 整个实例跳过 |
 | `FanOut` 的装配 | 一批 `addAll`：全量校验通过才一次提交 | **整批原子**：任一个装不进去就整个失败，图上不留半个 fan-out |
-| `Batch.WaitAll()` | fn 直接 `return` 它 | 与 `pulse.WaitAll` 同口径：**整节点**以跳过收尾 |
+| `Batch.WaitAll()` | fn 直接 `return` 它 | 与 `flow.WaitAll` 同口径：**整节点**以跳过收尾 |
 | `NoValue()` | 一条 `*SkipError`（`errors.Is(err, ErrSkipped)` 成立） | 「这一次没有值」：**整节点**跳过，输出槽随之跳过；下游 `Join` 在 `Batch.Missing()` 里看得见 |
 
 `NoValue()` 与 `Skip(rc, key)` **不是**同一件事：后者只把那一条输出槽标成跳过，节点自己照常返回 nil、终态是 `completed`；前者是节点级终态声明，一返回整个节点就以 `skipped` 结束（已发布的输出不回滚）。终态差别有用例并排钉着。
 
 **缺项在类型上可见，来源也在**：`Batch` 是一张**清单**——`Items []BatchItem[T]`（`Key` + `Value` + `Present`，按 `ins` 声明顺序排），**每一条声明都在**，缺项也占一行。只给一束值，宿主就分不清「这一路没值」「这一路本来就不在」「这个值出自哪条槽」；`Len()` / `Values()` / `Missing()` / `Get(k)` 是这张清单上的四种读法。
 
-**`Get(k)` 收的是 Key 对象，不是名字**，三种结果分得很开——「调错了」不许混进「这一路没值」：带值到达给 `(值, nil)`；那一路以跳过到达给 `(零值, *SkipError)`（与 `pulse.Get` 同口径，`return` 出去本节点就跳过，即单路版的严格）；传了一条**不在这张清单里**的 Key 给 `ErrUndeclared`（写错了，不是没值）。要整束严格仍用 `WaitAll()`；要「到几个收几个」就 `Values()`。
+**`Get(k)` 收的是 Key 对象，不是名字**，三种结果分得很开——「调错了」不许混进「这一路没值」：带值到达给 `(值, nil)`；那一路以跳过到达给 `(零值, *SkipError)`（与 `flow.Get` 同口径，`return` 出去本节点就跳过，即单路版的严格）；传了一条**不在这张清单里**的 Key 给 `ErrUndeclared`（写错了，不是没值）。要整束严格仍用 `WaitAll()`；要「到几个收几个」就 `Values()`。
 
 **判据（一个糖该不该存在）**：出发点必须是「**开发者究竟在哪里容易写错**」，不是「应该怎样实现类型安全」——糖要消灭的是**具体的写错**（同一条名字写三遍、同类型多槽位读错一条、字符串拼错静默拿零值），顺带把重复劳动减掉。反过来，按 arity 把类型参数铺开的构造函数（`Node1` / `Node2`…）锁住的多半是编译器本来就会替你查的东西：越铺越重，而真正会写错的地方一个没解决——#279 的接线糖形态 1 就是因此被否的（重新设计见 #282）。**说不出消灭哪一类写错的糖，不该存在。**
 
@@ -349,37 +349,37 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
-	a := pulse.NewKey[string]("probe.a")
-	b := pulse.NewKey[string]("probe.b")
-	out := pulse.NewKey[string]("probe.out")
+	a := flow.NewKey[string]("probe.a")
+	b := flow.NewKey[string]("probe.b")
+	out := flow.NewKey[string]("probe.out")
 
 	run := func(swapped bool) (byPos, byKey string) {
-		g, err := pulse.New("probe", "Keys 顺序对照探针")
+		g, err := flow.New("probe", "Keys 顺序对照探针")
 		if err != nil {
 			panic(err)
 		}
 		// 外部输入：先在定义上声明成入口，值在运行前喂给**这一次运行**的 Inputs。
-		for _, p := range []pulse.Port{pulse.NewPort(a), pulse.NewPort(b)} {
+		for _, p := range []flow.Port{flow.NewPort(a), flow.NewPort(b)} {
 			if err := g.DeclareInput(p); err != nil {
 				panic(err)
 			}
 		}
-		var in pulse.Inputs
-		if err := pulse.Seed(&in, a, "from-a"); err != nil {
+		var in flow.Inputs
+		if err := flow.Seed(&in, a, "from-a"); err != nil {
 			panic(err)
 		}
-		if err := pulse.Seed(&in, b, "from-b"); err != nil {
+		if err := flow.Seed(&in, b, "from-b"); err != nil {
 			panic(err)
 		}
-		ins := pulse.Keys(a, b)
+		ins := flow.Keys(a, b)
 		if swapped {
-			ins = pulse.Keys(b, a) // 只是换了声明顺序：照样编译
+			ins = flow.Keys(b, a) // 只是换了声明顺序：照样编译
 		}
-		if err := pulse.Join(g, "collect", "按输入来源收集结果", ins, out, func(rc *pulse.RunCtx, m pulse.Batch[string]) (string, error) {
+		if err := flow.Join(g, "collect", "按输入来源收集结果", ins, out, func(rc *flow.RunCtx, m flow.Batch[string]) (string, error) {
 			byPos = m.Values()[0] // 按位置读：写反了这里就错
 			v, err := m.Get(a)    // 按来源 Key 取：与声明顺序无关
 			byKey = fmt.Sprintf("%q, %v", v, err)
@@ -446,9 +446,9 @@ HandleMessage 是显式有限原子输出边界：默认一次，最多 64 条�
 
 ```go
 if cond {
-    return pulse.Only(rc, OutA, v) // 写 A，本节点其余 Provides 全部作废
+    return flow.Only(rc, OutA, v) // 写 A，本节点其余 Provides 全部作废
 }
-return pulse.Only(rc, OutB, w)
+return flow.Only(rc, OutB, w)
 ```
 
 它**不判断条件**——走哪条还是调用方 `if` 出来的。它消灭的是**漏表态**：手写分支要 1 次 `Set` 加 N−1 次 `Skip`，少写一边是静默的——实测「只 `Skip(B)`、忘了 `Set(A)`」时 A、B 两条下游**都不跑**（未写的 `Provide` 被自动跳过），而 `Run()` 仍返回 `nil`、没有任何提示。用 `Only` 的调用方不再自己写 `Skip`，这个错在形态上就不存在了。
@@ -460,16 +460,16 @@ return pulse.Only(rc, OutB, w)
 一张图可以当**一个节点**嵌进更大的图（「图即节点」），于是流程按层组合，而不是铺成一张越来越大的平图。**主路径是静态组合**：子图是**装配期就建好**的定义，`Sub` 把它挂到父图的一个节点上——A / B / C 分开构建、D 把三张组合起来之后，D 在**运行之前**就看得见整棵子树，也报得出子树里的静态毛病。
 
 ```go
-child, _ := pulse.New("enrich", "富化这一步")
+child, _ := flow.New("enrich", "富化这一步")
 // …给 child 装节点：读 topicKey、写 summaryKey…
-if err := child.DeclareInput(pulse.NewPort(topicKey)); err != nil { // 入口：父图可以喂进来
+if err := child.DeclareInput(flow.NewPort(topicKey)); err != nil { // 入口：父图可以喂进来
 	return err
 }
-if err := child.DeclareOutput(pulse.NewPort(summaryKey)); err != nil { // 出口：父图可以接出去
+if err := child.DeclareOutput(flow.NewPort(summaryKey)); err != nil { // 出口：父图可以接出去
 	return err
 }
-err := pulse.Sub(parent, "step1", "交给子图跑的一步",
-	[]pulse.SubBind{pulse.In(topic, topicKey), pulse.Out(summaryKey, summary)}, child)
+err := flow.Sub(parent, "step1", "交给子图跑的一步",
+	[]flow.SubBind{flow.In(topic, topicKey), flow.Out(summaryKey, summary)}, child)
 ```
 
 **端口是唯一的接线面**：`In(父, 子)` 的子侧端必须是 `DeclareInput` 声明过的**入口**，`Out(子, 父)` 的子侧端必须是 `DeclareOutput` 声明过的**出口**；接到子图**内部的中间 Key**（某个节点 `Provides` 但没声明成出口的）是**静态错**——想让父图用那条 Key，就显式声明成出口（意图明确）；不声明等于「这是我的实现细节，不承诺」。声明过的入口在静态校验里**不再算「无来源」**：`Validate` 因此分得清「你忘了接线」与「这本来就是外部输入」，静态拓扑里它们的来源是 `flow.SourceInput`——`Seed` 是**运行期**的动作（写的是这一次运行的输入），不该出现在定义的结构里。**出口对称地多一条判据**：`DeclareOutput` 了一条**没人产出**的键（既没节点 `Provides`、也不是同名入口透传）是静态错——装配期就报，而不是等子图跑完由 `bridgeOutputs` 说一句 `never arrived`（那时已经跑了一半，病根也不在那句话里）。端口是**静态**的：它只参与拓扑与校验，不携带任何一次运行的值。
@@ -481,7 +481,7 @@ err := pulse.Sub(parent, "step1", "交给子图跑的一步",
 - **反向那一遍：子图需要的进口，这一处挂载都得给**（`In` / `Fix` / `FixSkip` 都算）。两种「需要」都是读一遍声明就能定的：① **子图里有节点 `Requires` 它**——漏绑的话子图这次跑不起来，而 `newChildExecution` 报那句「has no value for this run」是在**运行期**（父图别的节点可能已经跑完，`Validate()` 还已经把这个定义封了口）；② **它是这一处绑出去的出口的唯一来源**（同一条键既是进口又是出口 = 透传，而声明过的进口不可能再被节点产出）——漏绑的话 `bridgeOutputs` 只能等子图跑完才报一句 `never arrived`。两个边界：没人 `Requires`、也没被这一处绑出去的进口是**可选**的（别的挂载点的接口，或这一处用不到的透传端）；义务由**承诺**定，所以第 ② 种只看**绑出去**的出口。
 - **整批判完才提交**（与 `Add` 同一条纪律）：报文点着子侧键名，判据与报文只写一份。
 
-**切面落在父侧那一步上**（`Sub(..., aspects...)`），例如 `pulse.Timeout(30*time.Second)` = 整张子图限时、`pulse.Retry(3, 0)` = 整张子图最多跑三次。**`Retry` 现在装得上了**（阶段 3）：它给每一次尝试开一条独立的 attempt 写集，而每一次尝试都会**重新建一份子执行**——第一次那轮桥回父侧的结果属于第一次那条写集，失败就整条作废，父侧只拿得到**成功那一次**的输出版本。所以「桥回发生在第一次尝试里」不再是问题，「一半第一次、一半第二次」的混装也不会出现；`Retry` 照旧只报**最后一次**尝试的错误（那是它的契约，与任何节点一样）。实际外接流输入/输出不能借普通 Retry 倒带或撤回；完整内部有限流水线只桥普通值才可整体重试，内部节点不继承该 Retry（见 §5 流式）。声明式装配那边（`pulse/yaml`）有 spec 可读，`graph:` 节点上的 `retry:` 照装照跑，同样是每次尝试一份新子执行。
+**切面落在父侧那一步上**（`Sub(..., aspects...)`），例如 `flow.Timeout(30*time.Second)` = 整张子图限时、`flow.Retry(3, 0)` = 整张子图最多跑三次。**`Retry` 现在装得上了**（阶段 3）：它给每一次尝试开一条独立的 attempt 写集，而每一次尝试都会**重新建一份子执行**——第一次那轮桥回父侧的结果属于第一次那条写集，失败就整条作废，父侧只拿得到**成功那一次**的输出版本。所以「桥回发生在第一次尝试里」不再是问题，「一半第一次、一半第二次」的混装也不会出现；`Retry` 照旧只报**最后一次**尝试的错误（那是它的契约，与任何节点一样）。实际外接流输入/输出不能借普通 Retry 倒带或撤回；完整内部有限流水线只桥普通值才可整体重试，内部节点不继承该 Retry（见 §5 流式）。声明式装配那边（`pulse/yaml`）有 spec 可读，`graph:` 节点上的 `retry:` 照装照跑，同样是每次尝试一份新子执行。
 
 **装配完即可见、不必运行**：`Topology()` 沿静态挂载边**递归**（`Nodes[i].Sub` 是一棵完整子树，`Binds` 是这一处的接线），路径由**挂载位置**推导（`outer` / `outer/inner`），**读它不会改动任何定义**（「同一个子图挂两处、路径互相覆盖」那类坑到此为止）；`Validate()` 同样递归——子图的静态毛病在**父图**上就报，**按引用点**各报一条并点明挂载位置：
 
@@ -510,9 +510,9 @@ pulse: subgraph "inner" (mounted at "step1/toInner"): pulse: node "leaf" require
 1. **一处挂载一份子执行**：每一次跑到这一步，都为**这个挂载位置**建一份自己的子执行（ctx / 槽位 / 首错互不干扰），所以同一张子图挂两处时**两处各跑一份**（阶段 2 落地；旧版本是「一次性认领 + 运行期回写子图字段」，只跑得了一处、两处还会互相踩配置）。定义始终只读——有效观察者 / 名额 / 图级切面是**建子执行时算出来的**，不写回子图的字段。
 2. **取消域**：子执行的 ctx 从**挂载那一步的 ctx** 派生（这一步上的 `Timeout` 也在其中），父侧取消天然传下去——没有转发 goroutine，也不会出现「子图建在 `context.Background()` 上、把取消吞掉、父图跑满整段还报成功」那类形状（旧版本实测 300ms + 报成功；现在是 51ms + `context canceled`）。
 
-`aspects` 落在**父侧那个节点**上：`pulse.Timeout(30*time.Second)` 就是给整张子图限时。父图的**图级**切面还会**继承进子图**（见 §4）。
+`aspects` 落在**父侧那个节点**上：`flow.Timeout(30*time.Second)` 就是给整张子图限时。父图的**图级**切面还会**继承进子图**（见 §4）。
 
-**观察者那条链自动接上**：父图挂了 observer 时子图什么都不用写，同一个出口就看得见嵌套的全过程，两图靠 `pulse.graph` 分得开。子图的图 id 由**建它的那一步**定（`pulse.New` 的 graphID）——沿用 `<父图 id>/<节点 id>` 这套写法，观测里读起来最顺（声明式装配就是这么定的）。层级归因是另一件事：**挂载位置随每条回调由引擎发出来**（`Site.Path`），出口直接读它就带上了 `pulse.path`——不必再按层各建一个出口（`ObserveConfig.Path` 只在 site 给不出位置时兜底），见 §8。
+**观察者那条链自动接上**：父图挂了 observer 时子图什么都不用写，同一个出口就看得见嵌套的全过程，两图靠 `pulse.graph` 分得开。子图的图 id 由**建它的那一步**定（`flow.New` 的 graphID）——沿用 `<父图 id>/<节点 id>` 这套写法，观测里读起来最顺（声明式装配就是这么定的）。层级归因是另一件事：**挂载位置随每条回调由引擎发出来**（`Site.Path`），出口直接读它就带上了 `pulse.path`——不必再按层各建一个出口（`ObserveConfig.Path` 只在 site 给不出位置时兜底），见 §8。
 
 ## 6. 并发与读语义
 
@@ -550,7 +550,7 @@ Snapshot **不携带业务值，没有带值开关**。除 Child 与 error 引�
 ## 6.2 宿主结果读取：`ReadOutput`
 
 ```go
-value, state, err := pulse.ReadOutput(e, result)
+value, state, err := flow.ReadOutput(e, result)
 ```
 
 这是泛型包函数，签名为 `ReadOutput[T any](e *Execution, k Key[T]) (T, SlotState, error)`。它只读本轮执行所属图 `DeclareOutput` 声明过的同名同类型键；Key 没有图来源身份，同名同类型等价。内部 Key、未声明出口、零 Key 与错误类型拒绝，包装 ErrUndeclared；nil / 零 Execution 直接报错。它不复用节点 Get 的权限，不开放字符串 any 黑板。
@@ -695,7 +695,7 @@ Finished-only 的 completed/skipped 恢复节点不伪造业务计时记录，�
 obs, err := observe.NewRecordObserver(observe.ObserveConfig{
     Sink: sink, HostID: "host-1", TraceID: observe.NewTraceID(),
 })
-g, _ := pulse.New("demo", "演示图", flow.WithObserver(obs))
+g, _ := flow.New("demo", "演示图", flow.WithObserver(obs))
 ```
 
 单实例可复用于多图并发、也可复用于同一张图的多次运行：内部按 `(本次运行, 节点 id)` 记账（`Site.Execution` 进键），所以同一张图并发跑两次不串扰——记录靠 `pulse.execution` 分得开。

@@ -30,7 +30,7 @@
 | `flow.Observer` | 生命周期回调 | `flow.WithObserver` 或 `flow.WithExecObserver` |
 | `flow.CheckpointHooks` | 同步可靠确认与恢复桥接 | `flow.WithExecCheckpoint`，通常由 Durable 集成 |
 
-普通宿主只需根包。示例用 `flow` 指代 `github.com/Luo-root/pulse/core/flow`。记录适配与 YAML 装配分别位于 `pulse/observe` 与 `pulse/yaml`，这两个包直接依赖 `core/flow`。存储、Codec、持久 RunID 和运行所有权由独立 Durable 层负责。
+完整工作流示例从 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`。根包只保留基础构造器与节点槽位读写便捷入口。记录适配与 YAML 装配分别位于 `pulse/observe` 与 `pulse/yaml`，这两个包直接依赖 `core/flow`。存储、Codec、持久 RunID 和运行所有权由独立 Durable 层负责。
 
 ## 查阅和排错顺序
 

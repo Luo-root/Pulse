@@ -32,7 +32,7 @@ func TestHostStreamDistinguishesProducerEOF(t *testing.T) {
 						return rc.Context().Err()
 					}
 				}))
-				e, err := g.NewExecution(ctx, p.Inputs{})
+				e, err := g.NewExecution(ctx, flow.Inputs{})
 				managedPublicOK(t, err)
 				defer e.Cancel()
 				sub, err := flow.SubscribeStream(e, key)

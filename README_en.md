@@ -47,36 +47,36 @@ import (
 	"fmt"
 	"log"
 
-	"github.com/Luo-root/pulse"
+	flow "github.com/Luo-root/pulse/core/flow"
 )
 
 func main() {
-	input := pulse.NewKey[int]("input")
-	output := pulse.NewKey[int]("output")
-	g, err := pulse.New("double", "Double the input")
+	input := flow.NewKey[int]("input")
+	output := flow.NewKey[int]("output")
+	g, err := flow.New("double", "Double the input")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
+	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("double", "Compute twice the value",
-		pulse.Requires(input), pulse.Provides(output),
-		func(rc *pulse.RunCtx) error {
-			value, err := pulse.Get(rc, input)
+	if err := g.Add(flow.NewNode("double", "Compute twice the value",
+		flow.Requires(input), flow.Provides(output),
+		func(rc *flow.RunCtx) error {
+			value, err := flow.Get(rc, input)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, output, value*2)
+			return flow.Set(rc, output, value*2)
 		})); err != nil {
 		log.Fatal(err)
 	}
 
-	var in pulse.Inputs
-	if err := pulse.Seed(&in, input, 21); err != nil {
+	var in flow.Inputs
+	if err := flow.Seed(&in, input, 21); err != nil {
 		log.Fatal(err)
 	}
 	e, err := g.NewExecution(context.Background(), in)
@@ -89,7 +89,7 @@ func main() {
 	if err := e.Wait(); err != nil {
 		log.Fatal(err)
 	}
-	value, state, err := pulse.ReadOutput(e, output)
+	value, state, err := flow.ReadOutput(e, output)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -109,7 +109,7 @@ Use `g.Run(ctx, in)` when you only need to wait for completion. Use `NewExecutio
 
 To reuse default policies without structure, pass the Option returned by `g.Defaults()` to another graph's New. It snapshots the applied graph aspects, observer, and quota declarations at the call, without replaying original Options, copying nodes/ports/identity/sealing, or sealing the source. This is not an execution's effective environment after parent inheritance or ExecOption overrides. It replaces the target's complete default declarations; later WithMaxRunning / WithObserver still override and WithAspects still appends. Slices are independent; objects referenced by closures and observers remain host-managed.
 
-An ordinary workflow needs only `github.com/Luo-root/pulse`. For continuous data, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `pulse.Key[flow.Stream[T]]` with `flow.ProduceStream`, `flow.ConsumeStream`, and `flow.TeeStream`. The [complete stream example](site/en/guide/streams.md) broadcasts to two consumers with one quota slot, each summing to 6. For live host consumption, call `flow.SubscribeStream` after `NewExecution` and before `Start`, then acknowledge each delivery or stop the subscription. `Wait` includes registered reading groups. Sub connects live stream outputs early. Ordinary values bridge after successful child completion. `flow.Produce`, `flow.Consume`, and `flow.Tee` continue to support native channels.
+For continuous data, use `flow.Key[flow.Stream[T]]` with `flow.ProduceStream`, `flow.ConsumeStream`, and `flow.TeeStream`. The [complete stream example](site/en/guide/streams.md) broadcasts to two consumers with one quota slot, each summing to 6. For live host consumption, call `flow.SubscribeStream` after `NewExecution` and before `Start`, then acknowledge each delivery or stop the subscription. `Wait` includes registered reading groups. Sub connects live stream outputs early. Ordinary values bridge after successful child completion. `flow.Produce`, `flow.Consume`, and `flow.Tee` continue to support native channels.
 
 ## Documentation
 
@@ -130,15 +130,17 @@ Read online: [English documentation](https://luo-root.github.io/pulse/en/) Â· [ä
 
 | Package | Responsibility | Dependencies |
 | --- | --- | --- |
-| `github.com/Luo-root/pulse` | Define, assemble, run, and read results from ordinary workflows | Go standard library plus `core/flow` in the same module |
+| `github.com/Luo-root/pulse` | Basic graph, node, and key constructors and convenience node-slot reads and writes | Go standard library plus `core/flow` in the same module |
 | [github.com/Luo-root/pulse/core/flow](core/flow/README_en.md) | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
 | [github.com/Luo-root/pulse/core/errors](core/errors/README_en.md) | Error sentinels, structured errors, and cause checks | Go standard library |
 | [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | Go standard library, `core/flow` |
 | [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | Go standard library, `core/flow`, `core/errors`, `yaml.v3` |
 
+Callers using root constructors still use `core/flow` for dependency declarations, inputs, execution control, and output reads. The two packages share interoperable types.
+
 A normal skip means that a result is absent; the execution can still succeed. A real node error cancels this execution and retains its cause. `Retry` isolates failed attempts' writes to Pulse outputs. Application code owns database, HTTP, file, and other external side effects.
 
-Aspects can read this execution's location with `rc.Site()`. With `observe.NewRecordObserver` installed, existing `Retry` / `Timeout` usage automatically records attempts, actual retries, backoff and the current timeout's expiry, while the five Observer lifecycle callback counts stay unchanged. Register custom entry/exit observation explicitly with `pulse.NamedAspect("approval", aspect)`. Without an observer, no logs are emitted. See the [observation guide](site/en/guide/observability.md) for identities, phases and recovery boundaries.
+Aspects can read this execution's location with `rc.Site()`. With `observe.NewRecordObserver` installed, existing `Retry` / `Timeout` usage automatically records attempts, actual retries, backoff and the current timeout's expiry, while the five Observer lifecycle callback counts stay unchanged. Register custom entry/exit observation explicitly with `flow.NamedAspect("approval", aspect)`. Without an observer, no logs are emitted. See the [observation guide](site/en/guide/observability.md) for identities, phases and recovery boundaries.
 
 Pulse provides single-process execution without database or scheduling-service dependencies. Durable depends on Pulse in one direction and provides checkpoint storage, recovery, and experimental whole-workflow coordination. Hosts can compose approval waits with aspects, business wait records, and Cancel/Resume, or call Graph tools from a loop node; see [business composition](site/en/guide/composition.md) for wiring and guarantee boundaries. Durable waits, a built-in wake-up service, and dispatching individual workflow nodes across machines remain future directions. Design rationale and plans remain in the [design document](docs/design/pulse.md), [design philosophy](docs/design/philosophy.md), and [cross-repository responsibilities](docs/design/workflow-foundation.md).
 

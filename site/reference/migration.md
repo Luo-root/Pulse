@@ -39,16 +39,16 @@ v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用
 
 ## 迁移至 core/flow
 
-下一次 minor 收窄根包的包级名称。普通工作流只需导入 `github.com/Luo-root/pulse`，从定义、接线、校验和执行到读取结果均可沿用。`Graph.Add`、`Graph.Validate`、`Graph.NewExecution`、`Execution.Start` 和 `Execution.Wait` 等接收者方法保留原方法集。保留的类型声明是 `core/flow` 的别名，两个导入路径的值可直接传给彼此的函数和方法。
+下一次 minor 收窄根包的包级名称。`github.com/Luo-root/pulse` 负责基础构造和节点槽位读写，完整工作流直接使用 `github.com/Luo-root/pulse/core/flow`，包括声明节点依赖与端口、准备输入、管理执行和读取结果。
 
-| 能力 | 根包保留的名称 |
+| 导出声明 | 根包保留的名称 |
 | --- | --- |
-| 图与执行 | `Graph`、`Execution`、`Option`、`ExecOption`、`ValidationReport`、`New`、`WithMaxRunning`、`WithExecMaxRunning` |
-| 节点与切面 | `Node`、`RunCtx`、`RunFunc`、`Aspect`、`NewNode`、`Requires`、`Provides`、`Deps`、`Get`、`TryGet`、`Set`、`Skip`、`WaitAll`、`Only`、`Retry`、`Timeout`、`NamedAspect`、`WithAspects`、`WithExecAspects`、`WithoutAspects` |
-| 键、端口和结果 | `Key`、`Port`、`Inputs`、`SlotState`、`NewKey`、`NewPort`、`Keys`、`Seed`、`SkipSeed`、`ReadOutput`、`SlotStatePending`、`SlotStateReady`、`SlotStateSkipped` |
-| 装配与批处理 | `SubBind`、`Batch`、`BatchItem`、`Sub`、`In`、`Out`、`Fix`、`FixSkip`、`Join`、`FanOut` |
+| 5 个函数 | `New`、`NewNode`、`NewKey`、`Get`、`Set` |
+| 4 个类型别名 | `Graph`、`Node`、`Key[T]`、`RunCtx` |
 
-上节列出的错误名称从 `core/errors` 取用。其余旧根包的包级名称从 `github.com/Luo-root/pulse/core/flow` 取用，沿用原名称和函数签名。例如将 `pulse.OpenStream` 改为 `flow.OpenStream`，`pulse.WithExecCheckpoint` 改为 `flow.WithExecCheckpoint`，`pulse.NewRegistry` 改为 `flow.NewRegistry`，`pulse.WithExecObserver` 改为 `flow.WithExecObserver`。同一文件导入两个包时，将 `core/flow` 导入为 `flow`。用 `flow.KeyRef` 显式声明键引用，通过 `ResolveKey`、`Requires` 或 `Provides` 获取有效值。`observe` 和 `yaml` 继续从各自的包调用。 [core/flow 包参考](../packages/core/flow/)
+将 `core/flow` 导入为 `flow`。旧根包的其他工作流名称都从 `flow` 取用，例如 `flow.Requires`、`flow.Provides`、`flow.NewPort`、`flow.Inputs`、`flow.Seed`、`flow.Execution`、`flow.ReadOutput` 和 `flow.SlotStateReady`。子图、切面、并发选项、流、检查点、Registry、事件和视图也由 `flow` 提供。完整工作流可以把原来的根包导入路径替换为 `flow "github.com/Luo-root/pulse/core/flow"`，并把工作流名称的限定符改为 `flow`。上节列出的错误名称从 `core/errors` 取用。观测记录和 YAML 装配分别从 `observe` 与 `yaml` 取用。 [core/flow 包参考](../packages/core/flow/)
+
+根包别名与核心类型相同。已有代码可以继续用 `pulse.New` 或 `pulse.NewNode`，并传入 `flow.Option`、`flow.KeyRef` 或 `flow.Aspect` 的值。用 `flow.Requires`、`flow.Provides` 或 `Registry.ResolveKey` 获得有效的键引用。`Add`、`Validate` 和 `NewExecution` 仍是 `Graph` 方法，`Start` 和 `Wait` 仍是 `Execution` 方法。
 
 从 Pulse 仓库根目录运行 `go doc ./core/flow Graph.Add` 等命令，查看别名所指类型的方法文档。
 
@@ -62,7 +62,7 @@ Durable 应用升级前应在旧记录的副本上验证 `Resume`。例如，业
 
 ## 迁移至校验报告
 
-`(*Graph).Validate()` 返回 `pulse.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。
+`(*Graph).Validate()` 返回 `flow.ValidationReport`。`Errors` 列出阻止定义通过校验的错误，`Warnings` 列出依赖运行条件的风险。仅有告警时，校验成功并封闭整棵定义树。`Err()` 返回第一个错误，`Errors` 为空时返回 `nil`。依赖 `Validate` 作为 `func() error` 的调用可用闭包返回 `g.Validate().Err()`。
 
 ```go
 report := g.Validate()
@@ -131,39 +131,39 @@ Sub 无整体输入门，全入口 skip 仍创建 child，独立自产分支可�
 
 ## 当前入口写法
 
-以下片段放在返回 `error` 的装配函数内，导入 `pulse`。说明字段可以为空，但必须保留其参数位置：
+以下片段放在返回 `error` 的装配函数内，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`。说明字段可以传入空字符串。
 
 ```go
-request := pulse.NewKey[string]("request")
-result := pulse.NewKey[string]("result")
-g, err := pulse.New("migration-demo", "可复用处理流程")
+request := flow.NewKey[string]("request")
+result := flow.NewKey[string]("result")
+g, err := flow.New("migration-demo", "可复用处理流程")
 if err != nil {
 	return err
 }
-if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
+if err := g.DeclareInput(flow.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
+if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(pulse.NewNode("copy", "转送请求",
-	pulse.Requires(request), pulse.Provides(result),
-	func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, request)
+if err := g.Add(flow.NewNode("copy", "转送请求",
+	flow.Requires(request), flow.Provides(result),
+	func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, request)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, result, value)
+		return flow.Set(rc, result, value)
 	})); err != nil {
 	return err
 }
-var in pulse.Inputs
-if err := pulse.Seed(&in, request, "hello"); err != nil {
+var in flow.Inputs
+if err := flow.Seed(&in, request, "hello"); err != nil {
 	return err
 }
 ```
 
-不需要结果句柄时，用 `g.Run(ctx, in)` 并处理返回错误。需要结果或进度时，创建新的 Execution，成功 Start 后 Wait，再调用 `pulse.ReadOutput(e, result)`。完整运行片段见[输入与输出](../guide/inputs-outputs.md)。
+不需要结果句柄时，用 `g.Run(ctx, in)` 并处理返回错误。需要结果或进度时，创建新的 Execution，成功 Start 后 Wait，再调用 `flow.ReadOutput(e, result)`。完整运行片段见[输入与输出](../guide/inputs-outputs.md)。
 
 Seed、SkipSeed 和按名称提供输入的两个入口，其第一个参数都改为 Inputs 的地址。端口声明属于定义，值属于本次输入；必需入口漏值会在 NewExecution/Start 报出，而不是等待超时。零键、重复输入和 nil 接口值也会明确拒绝。
 

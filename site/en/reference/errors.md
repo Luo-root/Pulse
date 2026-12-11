@@ -38,12 +38,11 @@ This display helper reads the graph outcome after Start succeeds and Wait return
 import (
     "errors"
 
-    "github.com/Luo-root/pulse"
     flow "github.com/Luo-root/pulse/core/flow"
     pulseerrors "github.com/Luo-root/pulse/core/errors"
 )
 
-func classify(e *pulse.Execution) string {
+func classify(e *flow.Execution) string {
 	state := e.Snapshot().Graph
 	switch state.Status {
 	case flow.GraphStatusCompleted:

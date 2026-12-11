@@ -784,7 +784,7 @@ func TestAspectSequentialNextWithoutBoundaryRejected(t *testing.T) {
 	if !strings.Contains(err.Error(), "without a new attempt boundary") {
 		t.Fatalf("报文要点明「没有新边界的重入」，got %v", err)
 	}
-	if !strings.Contains(err.Error(), "pulse.Retry") {
+	if !strings.Contains(err.Error(), "Retry from core/flow") {
 		t.Fatalf("报文要给出能照着改的写法，got %v", err)
 	}
 	if got := runs.Load(); got != 1 {

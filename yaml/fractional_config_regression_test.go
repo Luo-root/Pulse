@@ -78,7 +78,7 @@ func TestConfigurationIntegersPreserveDefaultsAndBudgets(t *testing.T) {
 				if _, err := pulseyaml.Analyze(doc, opts); err != nil {
 					t.Fatal(err)
 				}
-				if err := g.Run(context.Background(), pulse.Inputs{}); !errors.Is(err, failure) || calls != retry.count {
+				if err := g.Run(context.Background(), flow.Inputs{}); !errors.Is(err, failure) || calls != retry.count {
 					t.Fatalf("calls=%d, want %d; err=%v", calls, retry.count, err)
 				}
 			})

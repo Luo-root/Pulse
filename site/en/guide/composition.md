@@ -14,7 +14,7 @@ Independent Executions have independent quotas. `Sub` inherits the parent execut
 
 For example, build first, wait for approval, then deploy. An approval aspect checks the approval record before `next(rc)` and advances the body only after approval. Waiting here has not acquired the node's business quota, so another independent node can run even with quota 1.
 
-Short waits should watch `rc.Context().Done()` so the host can cancel. `pulse.NamedAspect("approval", gate)` can record actual aspect entry and exit, but does not create an application approval task. Application services still own approval state and approver identities.
+Short waits should watch `rc.Context().Done()` so the host can cancel. `flow.NamedAspect("approval", gate)` can record actual aspect entry and exit, but does not create an application approval task. Application services still own approval state and approver identities.
 
 For a long wait that releases the process, the host can compose Durable:
 

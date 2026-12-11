@@ -36,13 +36,13 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 	managedPublicOK(t, err)
 	childIn, childOut := childPorts[0], childPorts[1]
 
-	child, err := flow.New("child", "计算子图", pulse.WithMaxRunning(1))
+	child, err := flow.New("child", "计算子图", flow.WithMaxRunning(1))
 	managedPublicOK(t, err)
 	managedPublicOK(t, child.DeclareInput(flow.PortRef(childIn), flow.NewPort(label)))
 	managedPublicOK(t, child.DeclareOutput(flow.PortRef(childOut)))
 	var newNode func(string, string, []flow.KeyRef, []flow.KeyRef, func(*flow.RunCtx) error, ...flow.Aspect) *flow.Node = pulse.NewNode
-	var requires func(...flow.Key[int]) []flow.KeyRef = pulse.Requires[int]
-	inputs := pulse.Deps(requires(argument), flow.Requires(label))
+	var requires func(...pulse.Key[int]) []flow.KeyRef = flow.Requires[int]
+	inputs := flow.Deps(requires(argument), flow.Requires(label))
 	managedPublicOK(t, child.Add(newNode("work", "读取动态端口与固定输入", inputs, flow.Provides(computed), func(rc *flow.RunCtx) error {
 		if err := flow.WaitAll(rc, inputs...); err != nil {
 			return err
@@ -61,11 +61,11 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 	root, err := pulse.New("root", "使用根包挂载核心子图", flow.WithMaxRunning(2))
 	managedPublicOK(t, err)
 	managedPublicOK(t, root.DeclareInput(flow.PortRef(parentIn)))
-	managedPublicOK(t, root.DeclareOutput(pulse.NewPort(output)))
-	managedPublicOK(t, pulse.Sub(root, "mount", "混用类型化键与动态绑定", []flow.SubBind{
+	managedPublicOK(t, root.DeclareOutput(flow.NewPort(output)))
+	managedPublicOK(t, flow.Sub(root, "mount", "混用类型化键与动态绑定", []flow.SubBind{
 		flow.InRef(parentIn, childIn),
-		pulse.Fix(label, "ok"),
-		flow.OutRef(childOut, pulse.Provides(output)[0]),
+		flow.Fix(label, "ok"),
+		flow.OutRef(childOut, flow.Provides(output)[0]),
 	}, child))
 	managedPublicOK(t, root.Validate().Err())
 
@@ -83,7 +83,7 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 			finished = site
 		}
 	}}
-	var in pulse.Inputs
+	var in flow.Inputs
 	managedPublicOK(t, flow.Seed(&in, input, 40))
 	options := []flow.ExecOption{flow.WithExecObserver(observer), flow.WithExecCheckpoint("root", hooks)}
 	execution, err := root.NewExecution(managedPublicContext(t), in, options...)
@@ -98,7 +98,7 @@ func TestFlowFacadeComposesGraph(t *testing.T) {
 	if want := execution.Site(); finished != want {
 		t.Fatalf("GraphFinished site = %+v, want %+v", finished, want)
 	}
-	var readOutput func(*flow.Execution, flow.Key[int]) (int, flow.SlotState, error) = pulse.ReadOutput[int]
+	var readOutput func(*flow.Execution, pulse.Key[int]) (int, flow.SlotState, error) = flow.ReadOutput[int]
 	value, state, err := readOutput(execution, output)
 	managedPublicOK(t, err)
 	if value != 42 || state != flow.SlotStateReady {
@@ -116,7 +116,7 @@ func TestFlowFacadeComposesManagedStream(t *testing.T) {
 		return writer.Send(7)
 	}, flow.WithBuffer(1)))
 
-	execution, err := g.NewExecution(ctx, flow.Inputs{}, pulse.WithExecMaxRunning(1))
+	execution, err := g.NewExecution(ctx, flow.Inputs{}, flow.WithExecMaxRunning(1))
 	managedPublicOK(t, err)
 	defer execution.Cancel()
 	var subscribe func(*flow.Execution, flow.Key[flow.Stream[int]]) (*flow.StreamSubscription[int], error) = flow.SubscribeStream[int]
@@ -165,7 +165,7 @@ nodes:
 	managedPublicOK(t, flow.RegisterKey(registry, computed))
 	managedPublicOK(t, flow.RegisterKey(registry, output))
 	var runs atomic.Int32
-	var increment pulse.RunFunc = func(rc *flow.RunCtx) error {
+	var increment flow.RunFunc = func(rc *flow.RunCtx) error {
 		runs.Add(1)
 		value, err := pulse.Get(rc, argument)
 		if err != nil {
@@ -182,7 +182,7 @@ nodes:
 	opts := pulseyaml.LoadOptions{
 		GraphID: "adapter",
 		Graph: []flow.Option{flow.WithObserver(observer), func(g *flow.Graph) {
-			managedPublicOK(t, g.DeclareOutput(pulse.NewPort(output)))
+			managedPublicOK(t, g.DeclareOutput(flow.NewPort(output)))
 		}},
 		ObserverFor: func(path string) flow.Observer {
 			mounts = append(mounts, path)
@@ -227,7 +227,7 @@ nodes:
 	defer execution.Cancel()
 	managedPublicOK(t, execution.Start())
 	managedPublicOK(t, execution.Wait())
-	value, state, err := pulse.ReadOutput(execution, output)
+	value, state, err := flow.ReadOutput(execution, output)
 	managedPublicOK(t, err)
 	if value != 42 || state != flow.SlotStateReady || runs.Load() != 1 {
 		t.Fatalf("ReadOutput = (%d, %s), runs = %d; want (42, ready), 1 run", value, state, runs.Load())
@@ -280,7 +280,7 @@ func TestFlowFacadeStopUsesCanonicalSentinel(t *testing.T) {
 			return rc.Context().Err()
 		}
 	}))
-	execution, err := g.NewExecution(ctx, pulse.Inputs{})
+	execution, err := g.NewExecution(ctx, flow.Inputs{})
 	managedPublicOK(t, err)
 	defer execution.Cancel()
 	subscription, err := flow.SubscribeStream(execution, key)
