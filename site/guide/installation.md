@@ -74,13 +74,13 @@ go list -m -json github.com/Luo-root/pulse
 
 ## 包与导入路径
 
-各包都属于同一 Go 模块。用 `core/flow` 装配、运行工作流和读取结果。根包 `pulse` 提供基础构造器和节点槽位读写便捷入口。流和检查点也从 `core/flow` 取用，错误、观测和 YAML 装配分别由各自的包提供。
+各包都属于同一 Go 模块。普通工作流导入 `pulse` 和 `flow`。前者创建对象，后者提供依赖声明、节点读写、执行控制和结果查询。错误判据、观测和 YAML 装配按需导入。
 
 ```go
 import (
 	"github.com/Luo-root/pulse"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
@@ -90,7 +90,7 @@ import (
 
 ## 常见问题
 
-**编译器提示构造函数或 `Run` 参数不匹配。** 先核对实际源码。旧 tag、早期开发快照与本站 API 不同；五个节点语法糖现在都在 `id` 后接 `description`，允许空字符串。尚未合并的改动必须使用对应本地检出。
+**编译器找不到包或报告参数不匹配。** 先核对实际源码和[迁移指南](../reference/migration.md)。图和节点构造器在 `id` 后接收 `description`，允许传入空字符串。使用开发中的改动时请匹配对应本地检出。
 
 **工具链下载失败。** 请使用 Go 1.26.0+，并检查工具链和模块下载网络配置。Pulse 运行本身不需要在线服务或凭据。
 

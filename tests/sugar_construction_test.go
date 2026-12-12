@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func sugarConstructionMust(t *testing.T, err error) {
@@ -18,7 +18,7 @@ func sugarConstructionMust(t *testing.T, err error) {
 	}
 }
 
-func sugarConstructionRun(t *testing.T, g *pulse.Graph, in flow.Inputs) *flow.Execution {
+func sugarConstructionRun(t *testing.T, g *flow.Graph, in flow.Inputs) *flow.Execution {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -42,12 +42,12 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 			sugarConstructionMust(t, err)
 			in := pulse.NewKey[int]("in")
 			first, second, joined := pulse.NewKey[int]("first"), pulse.NewKey[int]("second"), pulse.NewKey[int]("joined")
-			sugarConstructionMust(t, g.DeclareInput(flow.NewPort(in)))
-			sugarConstructionMust(t, g.DeclareOutput(flow.NewPort(joined)))
+			sugarConstructionMust(t, g.DeclareInput(pulse.NewPort(in)))
+			sugarConstructionMust(t, g.DeclareOutput(pulse.NewPort(joined)))
 			sugarConstructionMust(t, flow.FanOut(g, "worker", tc.description, in, flow.Keys(first, second),
-				func(_ *pulse.RunCtx, shard, value int) (int, error) { return value + shard, nil }))
+				func(_ *flow.RunCtx, shard, value int) (int, error) { return value + shard, nil }))
 			sugarConstructionMust(t, flow.Join(g, "join", tc.description, flow.Keys(first, second), joined,
-				func(_ *pulse.RunCtx, batch flow.Batch[int]) (int, error) {
+				func(_ *flow.RunCtx, batch flow.Batch[int]) (int, error) {
 					sum := 0
 					for _, value := range batch.Values() {
 						sum += value
@@ -57,12 +57,12 @@ func TestSugarConstructionDescriptions(t *testing.T) {
 
 			src, a, b := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b")
 			sugarConstructionMust(t, flow.Produce(g, "produce", tc.description, src,
-				func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
+				func(_ *flow.RunCtx, send func(int) error) error { return send(7) }))
 			sugarConstructionMust(t, flow.Tee(g, "tee", tc.description, src, flow.Keys(a, b)))
 			var received [2][]int
 			for i, key := range flow.Keys(a, b) {
 				id := []string{"consume-a", "consume-b"}[i]
-				sugarConstructionMust(t, flow.Consume(g, id, tc.description, key, func(_ *pulse.RunCtx, value int) error {
+				sugarConstructionMust(t, flow.Consume(g, id, tc.description, key, func(_ *flow.RunCtx, value int) error {
 					received[i] = append(received[i], value)
 					return nil
 				}))
@@ -115,11 +115,11 @@ func TestJoinConstructionCopiesInputs(t *testing.T) {
 				g, err := pulse.New("join-copy", "固定汇聚接线")
 				sugarConstructionMust(t, err)
 				a, b, other, out := pulse.NewKey[string]("a"), pulse.NewKey[string]("b"), pulse.NewKey[string]("other"), pulse.NewKey[string]("out")
-				sugarConstructionMust(t, g.DeclareInput(flow.NewPort(a), flow.NewPort(b)))
-				sugarConstructionMust(t, g.DeclareOutput(flow.NewPort(out)))
+				sugarConstructionMust(t, g.DeclareInput(pulse.NewPort(a), pulse.NewPort(b)))
+				sugarConstructionMust(t, g.DeclareOutput(pulse.NewPort(out)))
 				ins := flow.Keys(a, b)
 				var received flow.Batch[string]
-				sugarConstructionMust(t, flow.Join(g, "join", "汇聚", ins, out, func(_ *pulse.RunCtx, batch flow.Batch[string]) (string, error) {
+				sugarConstructionMust(t, flow.Join(g, "join", "汇聚", ins, out, func(_ *flow.RunCtx, batch flow.Batch[string]) (string, error) {
 					received = batch
 					return strings.Join(batch.Values(), ""), nil
 				}))
@@ -164,13 +164,13 @@ func TestTeeConstructionCopiesOutputs(t *testing.T) {
 				g, err := pulse.New("tee-copy", "固定广播接线")
 				sugarConstructionMust(t, err)
 				src, a, b, other := pulse.NewKey[<-chan int]("src"), pulse.NewKey[<-chan int]("a"), pulse.NewKey[<-chan int]("b"), pulse.NewKey[<-chan int]("other")
-				sugarConstructionMust(t, flow.Produce(g, "produce", "生产", src, func(_ *pulse.RunCtx, send func(int) error) error { return send(7) }))
+				sugarConstructionMust(t, flow.Produce(g, "produce", "生产", src, func(_ *flow.RunCtx, send func(int) error) error { return send(7) }))
 				outs := flow.Keys(a, b)
 				sugarConstructionMust(t, flow.Tee(g, "tee", "广播", src, outs, flow.WithBuffer(1)))
 				var received [2][]int
 				for i, key := range flow.Keys(a, b) {
 					id := []string{"consume-a", "consume-b"}[i]
-					sugarConstructionMust(t, flow.Consume(g, id, "消费", key, func(_ *pulse.RunCtx, value int) error {
+					sugarConstructionMust(t, flow.Consume(g, id, "消费", key, func(_ *flow.RunCtx, value int) error {
 						received[i] = append(received[i], value)
 						return nil
 					}))

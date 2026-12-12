@@ -18,7 +18,7 @@ type ObserveConfig struct {
 	TraceID string
 	// Path 是 Site.Path 为空时的挂载路径兜底，通常留空。
 	// 引擎在每条回调的 Site.Path 中提供实际挂载位置（根为空串，一层为
-	// "step"，更深为 "outer/inner"）；记录优先使用它写入 core/flow 定义的 AttrPath，
+	// "step"，更深为 "outer/inner"）；记录优先使用它写入 flow 定义的 AttrPath，
 	// 因此同一个观察者可由子图继承并服务多层，无需逐层另建出口。
 	//
 	// 只有 Site.Path 为空时才使用本字段；两者都为空就不写 AttrPath。

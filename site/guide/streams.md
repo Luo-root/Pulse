@@ -1,6 +1,6 @@
 # 流式处理
 
-需要连续产生数据、逐条确认或跨子图传递实时结果时，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，使用 `flow.Key[flow.Stream[T]]`。槽位发布端点，端点管理消息序号、读取组、背压和生产终态。
+需要连续产生数据、逐条确认或跨子图传递实时结果时，用 `pulse.NewKey[flow.Stream[T]]` 创建受管流键。槽位发布端点，端点管理消息序号、读取组、背压和生产终态。
 
 ## 完整示例：一个额度，广播到两个消费端
 
@@ -15,14 +15,15 @@ import (
 	"log"
 	"time"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func run() error {
-	numbers := flow.NewKey[flow.Stream[int]]("numbers")
-	left := flow.NewKey[flow.Stream[int]]("left")
-	right := flow.NewKey[flow.Stream[int]]("right")
-	g, err := flow.New("stream-demo", "受管广播", flow.WithMaxRunning(1))
+	numbers := pulse.NewKey[flow.Stream[int]]("numbers")
+	left := pulse.NewKey[flow.Stream[int]]("left")
+	right := pulse.NewKey[flow.Stream[int]]("right")
+	g, err := pulse.New("stream-demo", "受管广播", flow.WithMaxRunning(1))
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ left=6 right=6
 
 ```go
 func addReader(g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
-	return g.Add(flow.NewNode("reader", "逐条处理并确认", flow.Requires(key), nil,
+	return g.Add(pulse.NewNode("reader", "逐条处理并确认", flow.Requires(key), nil,
 		func(rc *flow.RunCtx) error {
 			stream, err := flow.Get(rc, key)
 			if err != nil {
@@ -192,13 +193,13 @@ WaitStream 回调**只能等待和记录结果**，不能处理业务、重入�
 
 流读者检查只豁免**输出确定 skipped、没有端点**的情况，不能只看业务体会不会跳过。全输入 skipped 时，节点、图级、继承或执行级切面仍可能在 `next` 前发布流，因此这类输出仍须接读者；例如容量 1 无人读取时，第一条 Send 可完成，第二条会等待容量。缓冲不是读者，静态检查也不推断切面实际会发送几条。无有效切面的正常 skip 仍可成功；`WithoutAspects()` 只截断继承，不移除本地、节点或本轮显式添加的切面。Topology/Validate 使用定义和 FixSkip 的事实，Start 还使用本轮 SkipSeed 与有效执行级切面；宿主出口的定义期容许仍按下节规则处理。
 
-`stream.Stop(rc)` 显式结束整个读取组，作废剩余消息并唤醒生产者，不把清理算作 Ack。ConsumeStream 回调直接返回**精确的** `pulseerrors.ErrStreamStopped` 表示当前条成功：先 Ack 当前条，再 Stop。包装的停止错误仍是失败。ProduceStream 仅在写端真的已 Stop 且回调返回精确 ErrStreamStopped 时正常结束；手写生产节点需自己处理正常停止，真实包装错误不能洗掉。TeeStream 单支 Stop 后其余支继续，全支 Stop 后正常 Stop 上游。
+`stream.Stop(rc)` 显式结束整个读取组，作废剩余消息并唤醒生产者，不把清理算作 Ack。ConsumeStream 回调直接返回**精确的** `fault.ErrStreamStopped` 表示当前条成功：先 Ack 当前条，再 Stop。包装的停止错误仍是失败。ProduceStream 仅在写端真的已 Stop 且回调返回精确 ErrStreamStopped 时正常结束；手写生产节点需自己处理正常停止，真实包装错误不能洗掉。TeeStream 单支 Stop 后其余支继续，全支 Stop 后正常 Stop 上游。
 
 实际写端也可以停止自己打开的流，不占读取者身份。
 
 ## 宿主在运行中订阅
 
-给 `g` 声明 `DeclareOutput(flow.NewPort(key))` 并添加生产者后，可用以下函数消费。导入标准库 `errors`，并将 `github.com/Luo-root/pulse/core/errors` 导入为 `pulseerrors`。skipped 出口也是正常结束。
+调用 `g.DeclareOutput(pulse.NewPort(key))` 并添加生产者后，可用以下函数消费。除完整示例中的导入外，还需导入 `errors`、`io` 和 `github.com/Luo-root/pulse/fault`。skipped 出口也是正常结束。
 
 ```go
 func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
@@ -216,7 +217,7 @@ func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]
 	}
 	for {
 		delivery, err := subscription.Receive(ctx)
-		if err == io.EOF || errors.Is(err, pulseerrors.ErrSkipped) {
+		if err == io.EOF || errors.Is(err, fault.ErrSkipped) {
 			break
 		}
 		if err == nil {
@@ -243,12 +244,12 @@ SubscribeStream 必须在 NewExecution 后、Start 前登记，参与别名和�
 
 ```go
 func addSubSource(parent *flow.Graph, out flow.Key[flow.Stream[int]]) error {
-	inside := flow.NewKey[flow.Stream[int]]("child.numbers")
-	child, err := flow.New("source-module", "可复用流来源")
+	inside := pulse.NewKey[flow.Stream[int]]("child.numbers")
+	child, err := pulse.New("source-module", "可复用流来源")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(child, "source", "产生三个数字", inside,

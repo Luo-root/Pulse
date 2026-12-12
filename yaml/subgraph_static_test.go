@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -46,13 +46,13 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 			for _, entry := range []string{"Load", "Analyze"} {
 				t.Run(fmt.Sprintf("hostSub=%t/%s/%s", hostSub, tc.name, entry), func(t *testing.T) {
 					var hostCalls, factoryCalls atomic.Int32
-					prefix := flow.Option(func(g *pulse.Graph) {
+					prefix := flow.Option(func(g *flow.Graph) {
 						must := func(err error) {
 							if err != nil {
 								panic(err)
 							}
 						}
-						run := func(*pulse.RunCtx) error { hostCalls.Add(1); return nil }
+						run := func(*flow.RunCtx) error { hostCalls.Add(1); return nil }
 						if !hostSub {
 							must(g.Add(pulse.NewNode("host-prefix", "host definition", nil, nil, run)))
 							return
@@ -60,19 +60,19 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 						child, err := pulse.New("host-child", "")
 						must(err)
 						input := pulse.NewKey[int]("host.input")
-						must(child.DeclareInput(flow.NewPort(input)))
+						must(child.DeclareInput(pulse.NewPort(input)))
 						must(child.Add(pulse.NewNode("host-leaf", "", flow.Requires(input), nil, run)))
 						must(flow.Sub(g, "host-prefix", "host mount", []flow.SubBind{flow.Fix(input, 1)}, child))
 					})
-					reg := flow.NewRegistry()
+					reg := pulse.NewRegistry()
 					out, result := pulse.NewKey[int]("child.out"), pulse.NewKey[int]("result")
 					flow.MustRegisterKey(reg, out)
 					flow.MustRegisterKey(reg, result)
 					flow.MustRegisterKey(reg, pulse.NewKey[int]("missing"))
-					reg.MustRegister("emit", func(rc *pulse.RunCtx) error { factoryCalls.Add(1); return pulse.Set(rc, out, 9) })
+					reg.MustRegister("emit", func(rc *flow.RunCtx) error { factoryCalls.Add(1); return flow.Set(rc, out, 9) })
 					observerCalls := 0
 					opts := pulseyaml.LoadOptions{GraphID: "prefix", Graph: []flow.Option{prefix}, ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}
-					var g *pulse.Graph
+					var g *flow.Graph
 					var plan *pulseyaml.SeedPlan
 					var top *flow.Topology
 					var err error
@@ -120,7 +120,7 @@ nodes: [{id: mount, graph: child, out: {child.out: result}}]
 					if entry == "Analyze" {
 						return
 					}
-					if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+					if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 						t.Fatal(err)
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
@@ -149,13 +149,13 @@ func TestLoadTemplateKeepsHostNodesAtRoot(t *testing.T) {
 	for _, entry := range []string{"Load", "Analyze"} {
 		for _, referenced := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/referenced=%t", entry, referenced), func(t *testing.T) {
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				for _, name := range []string{"out", "result"} {
 					flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 				}
-				run := func(*pulse.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
+				run := func(*flow.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
 				reg.MustRegister("f", run)
-				opts := pulseyaml.LoadOptions{GraphID: "isolated-template", Graph: []flow.Option{func(g *pulse.Graph) {
+				opts := pulseyaml.LoadOptions{GraphID: "isolated-template", Graph: []flow.Option{func(g *flow.Graph) {
 					if err := g.Add(pulse.NewNode("host", "", nil, nil, run)); err != nil {
 						t.Fatal(err)
 					}
@@ -169,7 +169,7 @@ func TestLoadTemplateKeepsHostNodesAtRoot(t *testing.T) {
 				var top *flow.Topology
 				var err error
 				if entry == "Load" {
-					var g *pulse.Graph
+					var g *flow.Graph
 					g, _, err = pulseyaml.Load([]byte(doc), reg, opts)
 					if err == nil {
 						top = g.Topology()
@@ -195,13 +195,13 @@ func TestLoadTemplateDoesNotReplayHostOptions(t *testing.T) {
 			var baseline int
 			for _, templates := range []int{0, 1, 2} {
 				t.Run(fmt.Sprintf("%s/hostOnlyKey=%t/templates=%d", entry, hostOnlyKey, templates), func(t *testing.T) {
-					reg := flow.NewRegistry()
-					run := func(*pulse.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
+					reg := pulse.NewRegistry()
+					run := func(*flow.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
 					reg.MustRegister("f", run)
 					calls := 0
-					opts := pulseyaml.LoadOptions{GraphID: "option-count", Graph: []flow.Option{func(g *pulse.Graph) {
+					opts := pulseyaml.LoadOptions{GraphID: "option-count", Graph: []flow.Option{func(g *flow.Graph) {
 						calls++
-						var requires []pulse.Key[int]
+						var requires []flow.Key[int]
 						if hostOnlyKey {
 							requires = append(requires, pulse.NewKey[int]("host.only"))
 						}
@@ -244,21 +244,21 @@ func TestLoadTemplateDoesNotSealHostChild(t *testing.T) {
 				continue // Analyze 不检查真实工厂注册；上面的重复 ID 在两入口都必须拒绝。
 			}
 			t.Run(entry+"/"+outcome, func(t *testing.T) {
-				run := func(*pulse.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
+				run := func(*flow.RunCtx) error { t.Error("assembly must not run bodies"); return nil }
 				child, err := pulse.New("shared-host-child", "")
 				if err != nil {
 					t.Fatal(err)
 				}
 				input := pulse.NewKey[int]("host.input")
-				if err := child.DeclareInput(flow.NewPort(input)); err != nil {
+				if err := child.DeclareInput(pulse.NewPort(input)); err != nil {
 					t.Fatal(err)
 				}
 				if err := child.Add(pulse.NewNode("leaf", "", flow.Requires(input), nil, run)); err != nil {
 					t.Fatal(err)
 				}
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				reg.MustRegister("f", run)
-				opts := pulseyaml.LoadOptions{GraphID: "shared-child", Graph: []flow.Option{func(g *pulse.Graph) {
+				opts := pulseyaml.LoadOptions{GraphID: "shared-child", Graph: []flow.Option{func(g *flow.Graph) {
 					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.Fix(input, 1)}, child); err != nil {
 						t.Fatal(err)
 					}
@@ -276,7 +276,7 @@ func TestLoadTemplateDoesNotSealHostChild(t *testing.T) {
 					doc += "  z_bad: {nodes: [{id: unknown, uses: not-registered}]}\n"
 					want = "unknown factory"
 				}
-				var g *pulse.Graph
+				var g *flow.Graph
 				var plan *pulseyaml.SeedPlan
 				var top *flow.Topology
 				if entry == "Load" {
@@ -318,18 +318,18 @@ nodes: [{id: root, uses: writer}]
 				if !skip {
 					doc = strings.Replace(doc, "skip: true", "from: {value: 1}", 1)
 				}
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				for _, name := range []string{"flag", "routed", "out", "result"} {
 					flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 				}
 				flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
-				reg.MustRegister("writer", func(*pulse.RunCtx) error { t.Error("static checks must not run factories"); return nil })
+				reg.MustRegister("writer", func(*flow.RunCtx) error { t.Error("static checks must not run factories"); return nil })
 				opts := pulseyaml.LoadOptions{GraphID: "aspect-facts", ObserverFor: func(string) flow.Observer {
 					t.Error("unused template checks must not create observers")
 					return nil
 				}}
 				if withAspect {
-					opts.Graph = []flow.Option{flow.WithAspects(func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
+					opts.Graph = []flow.Option{flow.WithAspects(func(*flow.RunCtx, func(*flow.RunCtx) error) error {
 						t.Error("static checks must not invoke aspects")
 						return nil
 					})}
@@ -364,7 +364,7 @@ nodes: [{id: mount, graph: child, out: {out: result}}]
 `
 
 func TestLoadFixedSkipMountStreamContext(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flag, out, result := pulse.NewKey[int]("flag"), pulse.NewKey[int]("out"), pulse.NewKey[int]("result")
 	stream := pulse.NewKey[flow.Stream[int]]("stream")
 	flow.MustRegisterKey(reg, flag)
@@ -372,7 +372,7 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 	flow.MustRegisterKey(reg, result)
 	flow.MustRegisterKey(reg, stream)
 	var calls atomic.Int32
-	run := func(*pulse.RunCtx) error {
+	run := func(*flow.RunCtx) error {
 		calls.Add(1)
 		return errors.New("all inputs skipped: body must not run")
 	}
@@ -381,10 +381,10 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareInput(flow.NewPort(flag)); err != nil {
+	if err := child.DeclareInput(pulse.NewPort(flag)); err != nil {
 		t.Fatal(err)
 	}
-	if err := child.DeclareOutput(flow.NewPort(out)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(out)); err != nil {
 		t.Fatal(err)
 	}
 	if err := child.Add(pulse.NewNode("writer", "", flow.Requires(flag), append(flow.Provides(stream), flow.Provides(out)...), run)); err != nil {
@@ -432,10 +432,10 @@ func TestLoadFixedSkipMountStreamContext(t *testing.T) {
 				t.Fatal("Load/Analyze should share the same mounted shape without static problems")
 			}
 			// 真图保持开放：宿主可在 Load 之后声明出口、继续装普通节点。
-			if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+			if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Add(pulse.NewNode("extra", "", nil, nil, func(*pulse.RunCtx) error { return nil })); err != nil {
+			if err := g.Add(pulse.NewNode("extra", "", nil, nil, func(*flow.RunCtx) error { return nil })); err != nil {
 				t.Fatal(err)
 			}
 			if err := g.Validate().Err(); err != nil {
@@ -495,13 +495,13 @@ graphs:
     nodes: [{id: nested, graph: leaf, in: {flag: flag}, out: {out: out}}]
 nodes:
 %s`, leafNodes, seed, mounts)
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				for _, name := range []string{"flag", "routed", "out", "left", "right"} {
 					flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 				}
 				flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
 				var calls atomic.Int32
-				reg.MustRegister("work", func(*pulse.RunCtx) error { calls.Add(1); return errors.New("body must not run") })
+				reg.MustRegister("work", func(*flow.RunCtx) error { calls.Add(1); return errors.New("body must not run") })
 				observerCalls := 0
 				opts := pulseyaml.LoadOptions{GraphID: "local-facts", ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}
 				g, _, err := pulseyaml.Load([]byte(doc), reg, opts)
@@ -522,7 +522,7 @@ nodes:
 					t.Fatalf("same mounted declarations without observer duplication: top=%v err=%v calls=%d", top, err, observerCalls)
 				}
 				leftKey, rightKey := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
-				if err := g.DeclareOutput(flow.NewPort(leftKey), flow.NewPort(rightKey)); err != nil {
+				if err := g.DeclareOutput(pulse.NewPort(leftKey), pulse.NewPort(rightKey)); err != nil {
 					t.Fatal(err)
 				}
 				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -537,7 +537,7 @@ nodes:
 				if err := e.Wait(); err != nil {
 					t.Fatal(err)
 				}
-				for _, key := range []pulse.Key[int]{leftKey, rightKey} {
+				for _, key := range []flow.Key[int]{leftKey, rightKey} {
 					if _, state, err := flow.ReadOutput(e, key); err != nil || state != flow.SlotStateSkipped || calls.Load() != 0 {
 						t.Fatalf("both mounts must normally skip: state=%s calls=%d err=%v", state, calls.Load(), err)
 					}
@@ -560,12 +560,12 @@ func TestLoadMountedChecksRemainAtomic(t *testing.T) {
 		{"cycle", strings.Replace(fixedSkipMountDoc, "      - id: writer", "      - {id: a, uses: writer, requires: [{name: b, type: int}], provides: [{name: a, type: int}]}\n      - {id: b, uses: writer, requires: [{name: a, type: int}], provides: [{name: b, type: int}]}\n      - id: writer", 1), "dependency cycle"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			for _, name := range []string{"flag", "out", "result", "missing", "a", "b"} {
 				flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 			}
 			flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
-			reg.MustRegister("writer", func(*pulse.RunCtx) error { t.Error("must not run factory"); return nil })
+			reg.MustRegister("writer", func(*flow.RunCtx) error { t.Error("must not run factory"); return nil })
 			observerCalls := 0
 			opts := pulseyaml.LoadOptions{GraphID: "atomic", ObserverFor: func(string) flow.Observer { observerCalls++; return nil }}
 			g, plan, le := pulseyaml.Load([]byte(tc.doc), reg, opts)
@@ -590,12 +590,12 @@ func TestLoadUnusedTreeKeepsMountedSkipContext(t *testing.T) {
 			if !skip {
 				doc = strings.Replace(doc, "skip: true", "from: {value: 1}", 1)
 			}
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			for _, name := range []string{"flag", "out", "result"} {
 				flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 			}
 			flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
-			reg.MustRegister("writer", func(*pulse.RunCtx) error { t.Error("must not run factory"); return nil })
+			reg.MustRegister("writer", func(*flow.RunCtx) error { t.Error("must not run factory"); return nil })
 			opts := pulseyaml.LoadOptions{GraphID: "unused-context"}
 			_, _, le := pulseyaml.Load([]byte(doc), reg, opts)
 			_, ae := pulseyaml.Analyze([]byte(doc), opts)
@@ -650,20 +650,20 @@ nodes:
 // 挂载点的产物收进 got）。
 func staticReg(t *testing.T, got *[]string) *flow.Registry {
 	t.Helper()
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"sv.in", "sv.a2", "sv.cin", "sv.cout", "sv.b2", "sv.left", "sv.right"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
-	reg.MustRegister("sv.pass", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("sv.cin"))
+	reg.MustRegister("sv.pass", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("sv.cin"))
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, pulse.NewKey[string]("sv.cout"), v)
+		return flow.Set(rc, pulse.NewKey[string]("sv.cout"), v)
 	})
-	reg.MustRegister("sv.sink", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("sv.sink", func(rc *flow.RunCtx) error {
 		for _, name := range []string{"sv.left", "sv.right"} {
-			v, err := pulse.Get(rc, pulse.NewKey[string](name))
+			v, err := flow.Get(rc, pulse.NewKey[string](name))
 			if err != nil {
 				return err
 			}
@@ -753,19 +753,19 @@ func TestLoadSubtreeIsVisibleWithoutRunning(t *testing.T) {
 // 取消从**挂载点**传进子图：父图 ctx 一取消，子图节点当场看见（不是跑满整段再把取消
 // 吞掉、父图还报成功）。这是票面实测 3 的形状，走的是 Load 期建好的静态子图这条路。
 func TestLoadCancelReachesChildGraph(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"cx.in", "cx.out"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
 	entered := make(chan struct{})
 	exited := make(chan struct{})
 	var canceled atomic.Bool
-	reg.MustRegister("cx.slow", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("cx.slow", func(rc *flow.RunCtx) error {
 		close(entered)
 		defer close(exited)
 		select {
 		case <-time.After(3 * time.Second):
-			return pulse.Set(rc, pulse.NewKey[string]("cx.out"), "slept")
+			return flow.Set(rc, pulse.NewKey[string]("cx.out"), "slept")
 		case <-rc.Context().Done():
 			canceled.Store(true)
 			return rc.Context().Err()
@@ -833,7 +833,7 @@ nodes:
 // 静默吞掉。阶段 3 把 attempt 写集补上之后那条理由整个消失——Go 侧与 YAML 侧同一个语义，
 // 同一处判据（引擎最内层的推进闸 + `Retry` 的写暂存）。
 func TestLoadRetryGraphNodeRunsEveryAttemptOnAFreshChild(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	in := pulse.NewKey[string]("rt2.in")
 	out := pulse.NewKey[string]("rt2.out")
 	seen := pulse.NewKey[string]("rt2.seen")
@@ -842,13 +842,13 @@ func TestLoadRetryGraphNodeRunsEveryAttemptOnAFreshChild(t *testing.T) {
 	flow.MustRegisterKey(reg, seen)
 
 	var runs int32
-	reg.MustRegister("rt2.flaky", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("rt2.flaky", func(rc *flow.RunCtx) error {
 		n := atomic.AddInt32(&runs, 1)
-		v, err := pulse.Get(rc, in)
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		if err := pulse.Set(rc, out, fmt.Sprintf("%s-%d", v, n)); err != nil {
+		if err := flow.Set(rc, out, fmt.Sprintf("%s-%d", v, n)); err != nil {
 			return err
 		}
 		if n == 1 {
@@ -857,13 +857,13 @@ func TestLoadRetryGraphNodeRunsEveryAttemptOnAFreshChild(t *testing.T) {
 		return nil
 	})
 	var read atomic.Value
-	reg.MustRegister("rt2.check", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, out)
+	reg.MustRegister("rt2.check", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, out)
 		if err != nil {
 			return err
 		}
 		read.Store(v)
-		return pulse.Set(rc, seen, v)
+		return flow.Set(rc, seen, v)
 	})
 
 	const doc = `
@@ -912,14 +912,14 @@ nodes:
 // `retry:`——报错定位那套（「哪张 spec 里的哪一格」）随装图期拒绝一起消失了，这里改成
 // 钉住它**真的跑得起来**，而且里层工厂确实被重试过。
 func TestLoadRetryOnNestedSpecGraphNodeRuns(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"nr2.in", "nr2.out"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
 	var runs int32
-	reg.MustRegister("nr2.leaf", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("nr2.leaf", func(rc *flow.RunCtx) error {
 		n := atomic.AddInt32(&runs, 1)
-		if err := pulse.Set(rc, pulse.NewKey[string]("nr2.out"), "ok"); err != nil {
+		if err := flow.Set(rc, pulse.NewKey[string]("nr2.out"), "ok"); err != nil {
 			return err
 		}
 		if n == 1 {
@@ -1005,9 +1005,9 @@ func TestLoadBuildsOneObserverPerMountSite(t *testing.T) {
 // `in:`，装配期已经声明成端口），所以子图在 `Load` 期查、根层在启动时查。「声明归端口、
 // 值归运行输入」是阶段 2 随 `Execution` 落地的事，那天这条会翻过来。
 func TestLoadLeavesRootLayerJudgmentToStart(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("rl.missing"))
-	reg.MustRegister("rl.work", func(rc *pulse.RunCtx) error { return nil })
+	reg.MustRegister("rl.work", func(rc *flow.RunCtx) error { return nil })
 
 	const doc = `
 version: 1
@@ -1039,11 +1039,11 @@ nodes:
 // 校验图）。等它被引用时，接口面由**那一处**的 `in:` / `out:` 定，来源判据在那时按引用点
 // 生效（见 TestLoadChecksEveryReferenceSite）。
 func TestLoadUnreferencedSpecSkipsSourceCheck(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"ur.cin", "ur.cout", "ur.root", "cy.a_in", "cy.a_out"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
-	reg.MustRegister("ur.f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("ur.f", func(*flow.RunCtx) error { return nil })
 
 	// 1) 未引用的 spec 里那条「没人喂」的键 = 这张 spec 的入口，装图期不该报
 	const unused = `
@@ -1143,20 +1143,20 @@ nodes:
     requires: [{name: pt.out, type: string}]
     provides: []
 `
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"pt.in", "pt.k", "pt.seen", "pt.out"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
-	reg.MustRegister("pt.use", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("pt.k"))
+	reg.MustRegister("pt.use", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("pt.k"))
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, pulse.NewKey[string]("pt.seen"), "child("+v+")")
+		return flow.Set(rc, pulse.NewKey[string]("pt.seen"), "child("+v+")")
 	})
 	var got []string
-	reg.MustRegister("pt.sink", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("pt.out"))
+	reg.MustRegister("pt.sink", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("pt.out"))
 		if err != nil {
 			return err
 		}

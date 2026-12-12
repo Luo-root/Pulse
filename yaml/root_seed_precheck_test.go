@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -35,7 +35,7 @@ func TestRootSeedConflictPrecedesObservers(t *testing.T) {
 			t.Run(seed.name+"/"+source.name, func(t *testing.T) {
 				var got []string
 				reg := staticReg(t, &got)
-				reg.MustRegister("root-source", func(*pulse.RunCtx) error {
+				reg.MustRegister("root-source", func(*flow.RunCtx) error {
 					t.Error("装配不应执行工厂")
 					return nil
 				})
@@ -54,7 +54,7 @@ func TestRootSeedConflictPrecedesObservers(t *testing.T) {
 				}
 				g, plan, le := pulseyaml.Load([]byte(doc), reg, opts)
 				top, ae := pulseyaml.Analyze([]byte(doc), opts)
-				if !errors.Is(le, coreerrors.ErrDuplicateSource) || !errors.Is(ae, coreerrors.ErrDuplicateSource) {
+				if !errors.Is(le, fault.ErrDuplicateSource) || !errors.Is(ae, fault.ErrDuplicateSource) {
 					t.Fatalf("两个入口都应包装 ErrDuplicateSource：Load=%v Analyze=%v", le, ae)
 				}
 				if le.Error() != ae.Error() || !strings.HasPrefix(le.Error(), "pulse/yaml: seeds:") || !strings.Contains(le.Error(), `"`+source.key+`"`) || !strings.Contains(le.Error(), `node "`+source.node+`"`) {
@@ -79,10 +79,10 @@ func TestRootDuplicateSeedRemainsInputsCheck(t *testing.T) {
 		{"skip-skip", "skip: true", "skip: true"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			flow.MustRegisterKey(reg, pulse.NewKey[int]("flag"))
 			flow.MustRegisterKey(reg, pulse.NewKey[int]("other"))
-			reg.MustRegister("f", func(*pulse.RunCtx) error { t.Error("装配不应运行工厂"); return nil })
+			reg.MustRegister("f", func(*flow.RunCtx) error { t.Error("装配不应运行工厂"); return nil })
 			doc := fmt.Sprintf(`
 seeds:
   - {key: {name: other, type: int}, from: {kind: env, env: OTHER}}
@@ -129,11 +129,11 @@ func TestSeedPlanInputsChecksCallerEditedEntries(t *testing.T) {
 }
 
 func TestSeedPlanInputsPreservesResolverOrderAndError(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"first", "second", "third"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { t.Error("装配时执行了节点"); return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { t.Error("装配时执行了节点"); return nil })
 	_, plan, err := pulseyaml.Load([]byte(`
 seeds:
   - {key: {name: first, type: int}, from: {kind: env, env: FIRST}}

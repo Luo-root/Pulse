@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	p "github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
@@ -18,26 +18,26 @@ func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			root, err := p.New("root", "")
+			root, err := pulse.New("root", "")
 			streamAspectsMust(t, err)
-			child, err := p.New("child", "")
+			child, err := pulse.New("child", "")
 			streamAspectsMust(t, err)
-			pass, err := p.New("pass", "")
+			pass, err := pulse.New("pass", "")
 			streamAspectsMust(t, err)
-			input, inner := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("inner")
-			alias, outside := p.NewKey[flow.Stream[int]]("alias"), p.NewKey[flow.Stream[int]]("outside")
-			result := p.NewKey[int]("result")
-			streamAspectsMust(t, pass.DeclareInput(flow.NewPort(inner)))
-			streamAspectsMust(t, pass.DeclareOutput(flow.NewPort(inner)))
-			streamAspectsMust(t, child.DeclareInput(flow.NewPort(input)))
-			streamAspectsMust(t, child.DeclareOutput(flow.NewPort(alias), flow.NewPort(result)))
+			input, inner := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("inner")
+			alias, outside := pulse.NewKey[flow.Stream[int]]("alias"), pulse.NewKey[flow.Stream[int]]("outside")
+			result := pulse.NewKey[int]("result")
+			streamAspectsMust(t, pass.DeclareInput(pulse.NewPort(inner)))
+			streamAspectsMust(t, pass.DeclareOutput(pulse.NewPort(inner)))
+			streamAspectsMust(t, child.DeclareInput(pulse.NewPort(input)))
+			streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(alias), pulse.NewPort(result)))
 			streamAspectsMust(t, flow.Sub(child, "pass", "", []flow.SubBind{flow.In(input, inner), flow.Out(inner, alias)}, pass))
 			var attempts atomic.Int32
-			streamAspectsMust(t, child.Add(p.NewNode("scalar", "", nil, flow.Provides(result), func(rc *p.RunCtx) error {
+			streamAspectsMust(t, child.Add(pulse.NewNode("scalar", "", nil, flow.Provides(result), func(rc *flow.RunCtx) error {
 				if attempts.Add(1) == 1 {
 					return errors.New("retry scalar")
 				}
-				return p.Set(rc, result, 42)
+				return flow.Set(rc, result, 42)
 			})))
 			binds := []flow.SubBind{flow.Out(alias, outside), flow.Out(result, result)}
 			var inputs flow.Inputs
@@ -45,16 +45,16 @@ func TestSubRetryKeepsRenamedNestedMissingStreamNormal(t *testing.T) {
 			case "fixed-skip":
 				binds = append(binds, flow.FixSkip(input))
 			case "seeded-skip":
-				streamAspectsMust(t, root.DeclareInput(flow.NewPort(input)))
+				streamAspectsMust(t, root.DeclareInput(pulse.NewPort(input)))
 				streamAspectsMust(t, flow.SkipSeed(&inputs, input))
 				binds = append(binds, flow.In(input, input))
 			case "produced-skip":
-				streamAspectsMust(t, root.Add(p.NewNode("absent-source", "", nil, flow.Provides(input), func(rc *p.RunCtx) error {
+				streamAspectsMust(t, root.Add(pulse.NewNode("absent-source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 					return flow.Skip(rc, input)
 				})))
 				binds = append(binds, flow.In(input, input))
 			}
-			streamAspectsMust(t, root.DeclareOutput(flow.NewPort(outside), flow.NewPort(result)))
+			streamAspectsMust(t, root.DeclareOutput(pulse.NewPort(outside), pulse.NewPort(result)))
 			streamAspectsMust(t, flow.Sub(root, "mount", "", binds, child, flow.Retry(2, 0)))
 			execution, err := root.NewExecution(ctx, inputs)
 			streamAspectsMust(t, err)
@@ -78,18 +78,18 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			root, err := p.New("root", "")
+			root, err := pulse.New("root", "")
 			streamAspectsMust(t, err)
-			child, err := p.New("child", "")
+			child, err := pulse.New("child", "")
 			streamAspectsMust(t, err)
-			source := p.NewKey[<-chan int]("source")
-			port := p.NewKey[<-chan int]("port")
-			out := p.NewKey[<-chan int]("out")
-			streamAspectsMust(t, child.DeclareInput(flow.NewPort(port)))
-			streamAspectsMust(t, child.DeclareOutput(flow.NewPort(port)))
-			streamAspectsMust(t, root.DeclareOutput(flow.NewPort(source), flow.NewPort(out)))
+			source := pulse.NewKey[<-chan int]("source")
+			port := pulse.NewKey[<-chan int]("port")
+			out := pulse.NewKey[<-chan int]("out")
+			streamAspectsMust(t, child.DeclareInput(pulse.NewPort(port)))
+			streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(port)))
+			streamAspectsMust(t, root.DeclareOutput(pulse.NewPort(source), pulse.NewPort(out)))
 			childErr := errors.New("optional child failed")
-			streamAspectsMust(t, child.Add(p.NewNode("optional", "", nil, nil, func(*p.RunCtx) error {
+			streamAspectsMust(t, child.Add(pulse.NewNode("optional", "", nil, nil, func(*flow.RunCtx) error {
 				return childErr
 			})))
 
@@ -102,16 +102,16 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 					close(finished)
 				}
 			}}
-			streamAspectsMust(t, root.Add(p.NewNode("source", "", nil, flow.Provides(source), func(rc *p.RunCtx) error {
+			streamAspectsMust(t, root.Add(pulse.NewNode("source", "", nil, flow.Provides(source), func(rc *flow.RunCtx) error {
 				select {
 				case <-finished:
-					return p.Set(rc, source, (<-chan int)(value))
+					return flow.Set(rc, source, (<-chan int)(value))
 				case <-rc.Context().Done():
 					return rc.Context().Err()
 				}
 			})))
 			var writeErr error
-			recoverChild := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+			recoverChild := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 				if err := next(rc); !errors.Is(err, childErr) {
 					return err
 				}
@@ -119,7 +119,7 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 				case "explicit-skip":
 					writeErr = flow.Skip(rc, out)
 				case "explicit-set":
-					writeErr = p.Set(rc, out, (<-chan int)(make(chan int)))
+					writeErr = flow.Set(rc, out, (<-chan int)(make(chan int)))
 				}
 				return nil
 			}
@@ -129,7 +129,7 @@ func TestSubLivePassThroughRecoveryPreservesPendingSource(t *testing.T) {
 			defer e.Cancel()
 			streamAspectsMust(t, e.Start())
 			streamAspectsMust(t, e.Wait())
-			if action != "implicit-settlement" && !errors.Is(writeErr, coreerrors.ErrConflict) {
+			if action != "implicit-settlement" && !errors.Is(writeErr, fault.ErrConflict) {
 				t.Fatalf("write to a pending bound outlet returned %v, want ErrConflict", writeErr)
 			}
 			for _, key := range flow.Keys(source, out) {
@@ -147,18 +147,18 @@ func TestSubLiveOutputBindingConflictLeavesEveryOutputUnbound(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			root := managedPublicGraph(t, "root")
 			child := managedPublicGraph(t, "child")
-			one := p.NewKey[flow.Stream[int]]("one")
-			two := p.NewKey[flow.Stream[int]]("two")
-			managedPublicOK(t, root.DeclareOutput(flow.NewPort(one), flow.NewPort(two)))
-			managedPublicOK(t, child.DeclareOutput(flow.NewPort(one), flow.NewPort(two)))
-			managedPublicOK(t, child.Add(p.NewNode("source", "", nil, flow.Provides(one, two), func(*p.RunCtx) error {
+			one := pulse.NewKey[flow.Stream[int]]("one")
+			two := pulse.NewKey[flow.Stream[int]]("two")
+			managedPublicOK(t, root.DeclareOutput(pulse.NewPort(one), pulse.NewPort(two)))
+			managedPublicOK(t, child.DeclareOutput(pulse.NewPort(one), pulse.NewPort(two)))
+			managedPublicOK(t, child.Add(pulse.NewNode("source", "", nil, flow.Provides(one, two), func(*flow.RunCtx) error {
 				return errors.New("child started after an output binding conflict")
 			})))
-			fallback := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+			fallback := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 				if err := flow.Skip(rc, two); err != nil {
 					return err
 				}
-				if err := next(rc); !errors.Is(err, coreerrors.ErrConflict) {
+				if err := next(rc); !errors.Is(err, fault.ErrConflict) {
 					return fmt.Errorf("mount returned %v, want ErrConflict", err)
 				}
 				return nil

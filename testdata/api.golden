@@ -1,0 +1,657 @@
+package pulse // github.com/Luo-root/pulse
+
+func New(graphID string, description string, opts ...flow.Option) (*flow.Graph, error)
+func NewKey[T any](name string) flow.Key[T]
+func NewNode(id string, description string, requires []flow.KeyRef, provides []flow.KeyRef, run func(*flow.RunCtx) error, aspects ...flow.Aspect) *flow.Node
+func NewPort[T any](k flow.Key[T]) flow.Port
+func NewRegistry() *flow.Registry
+
+package fault // github.com/Luo-root/pulse/fault
+
+func AllBranches(branches []error, match func(error) bool) bool
+type CheckpointError struct (comparable=true)
+    field Operation string
+    field Err error
+    func (*CheckpointError) Error() string
+    func (*CheckpointError) Unwrap() error
+type CheckpointNotStarted struct (comparable=true)
+    func (*CheckpointNotStarted) Error() string
+type CheckpointScopeFailure struct (comparable=true)
+    field Scope string
+    func (*CheckpointScopeFailure) Error() string
+const ErrConflict sentinel = "pulse: slot already resolved with a conflicting state"
+const ErrDeliveryExpired sentinel = "pulse: stream delivery expired"
+const ErrDuplicateSource sentinel = "pulse: key already has a source"
+const ErrGraphNotStarted sentinel = "pulse: graph has not started"
+const ErrGraphStarted sentinel = "pulse: graph already started"
+const ErrNextCalledTwice sentinel = "pulse: aspect next called concurrently/overlapping"
+const ErrSkipped sentinel = "pulse: skipped"
+const ErrStreamStopped sentinel = "pulse: stream reading group stopped"
+const ErrUndeclared sentinel = "pulse: key not declared on this node"
+func NoValue(keys ...string) error
+func OnlyCancellationCauses(err error) bool
+func OnlySkipCauses(err error) bool
+type SkipError struct (comparable=false)
+    field Keys []string
+    func (*SkipError) Error() string
+    func (*SkipError) Unwrap() error
+
+package flow // github.com/Luo-root/pulse/flow
+
+type Aspect = engine.Aspect func(rc *RunCtx, next func(*RunCtx) error) error
+const AspectAttemptFinished engine.AspectPhase = "attempt_finished"
+const AspectAttemptStarted engine.AspectPhase = "attempt_started"
+const AspectBackoffFinished engine.AspectPhase = "backoff_finished"
+const AspectBackoffStarted engine.AspectPhase = "backoff_started"
+const AspectCustom engine.AspectKind = "custom"
+const AspectDeadline engine.AspectPhase = "deadline"
+type AspectEvent = engine.AspectEvent struct (comparable=true)
+    field Site Site
+    field NodeID string
+    field Kind AspectKind
+    field Name string
+    field Boundary uint64
+    field ParentBoundary uint64
+    field ParentAttempt int
+    field Attempt int
+    field Limit int
+    field Phase AspectPhase
+    field Reason NodeFinishReason
+    field Err error
+    field Time time.Time
+    field Duration time.Duration
+    field Delay time.Duration
+    field Timeout time.Duration
+    field Scope string
+    field ParentScope string
+    field Origin AttemptOrigin
+const AspectFinished engine.AspectPhase = "finished"
+type AspectKind = engine.AspectKind string
+type AspectObserver = engine.AspectObserver interface{OnAspectEvent(AspectEvent)}
+type AspectPhase = engine.AspectPhase string
+const AspectRetry engine.AspectKind = "retry"
+const AspectRetrying engine.AspectPhase = "retry"
+const AspectStarted engine.AspectPhase = "started"
+const AspectTimeout engine.AspectKind = "timeout"
+const AttemptNew engine.AttemptOrigin = "new"
+type AttemptOrigin = engine.AttemptOrigin string
+const AttemptResumed engine.AttemptOrigin = "resumed"
+const AttemptUnknown engine.AttemptOrigin = "unknown"
+const AttrAspect untyped string = "pulse.aspect"
+const AttrAspectName untyped string = "pulse.aspect.name"
+const AttrAspectPhase untyped string = "pulse.aspect.phase"
+const AttrAttempt untyped string = "pulse.attempt"
+const AttrAttemptLimit untyped string = "pulse.attempt.limit"
+const AttrAttemptOrigin untyped string = "pulse.attempt.origin"
+const AttrAttemptScope untyped string = "pulse.attempt.scope"
+const AttrBoundary untyped string = "pulse.aspect.boundary"
+const AttrExecution untyped string = "pulse.execution"
+const AttrGraph untyped string = "pulse.graph"
+const AttrNode untyped string = "pulse.node"
+const AttrParentAttempt untyped string = "pulse.aspect.parent_attempt"
+const AttrParentBoundary untyped string = "pulse.aspect.parent_boundary"
+const AttrParentScope untyped string = "pulse.attempt.parent_scope"
+const AttrPath untyped string = "pulse.path"
+const AttrRetryDelay untyped string = "pulse.retry.delay_ns"
+const AttrTimeout untyped string = "pulse.timeout.duration_ns"
+type Batch[T any] = engine.Batch[T] struct (comparable=false)
+    field Items []BatchItem[T]
+    func (Batch[T]) Get(k Key[T]) (T, error)
+    func (Batch[T]) Len() int
+    func (Batch[T]) Missing() []string
+    func (Batch[T]) Values() []T
+    func (Batch[T]) WaitAll() error
+type BatchItem[T any] = engine.BatchItem[T] struct (comparable=false)
+    field Key string
+    field Value T
+    field Present bool
+type BindShape = engine.BindShape struct (comparable=true)
+    field Parent string
+    field Child string
+    field In bool
+    field Fixed bool
+type CheckpointAttempt = engine.CheckpointAttempt struct (comparable=false)
+    field Scope string
+    field Index int
+    field Exhausted bool
+    field Resumed *bool
+    field Values []CheckpointOutput
+type CheckpointAttemptRequest = engine.CheckpointAttemptRequest struct (comparable=true)
+    field Site Site
+    field Parent string
+    field NodeID string
+    field Boundary string
+    field Limit int
+type CheckpointBinding = engine.CheckpointBinding struct (comparable=true)
+    field Source Site
+    field Scope string
+    field Attempt string
+    field Parent CheckpointKey
+    field Child CheckpointKey
+type CheckpointChild = engine.CheckpointChild struct (comparable=false)
+    field Site Site
+    field Attempt string
+    field NodeID string
+    field Graph string
+    field Inputs []CheckpointOutput
+    field Bindings []CheckpointBinding
+    func (CheckpointChild) ScopeFailureWithNestedPassThrough() error
+type CheckpointCommit = engine.CheckpointCommit struct (comparable=false)
+    field Site Site
+    field Scope string
+    field Attempt string
+    field Node NodeCheckpoint
+    field Streams []CheckpointStreamFinish
+type CheckpointHooks = engine.CheckpointHooks struct (comparable=false)
+    field OpenAttempt func(context.Context, CheckpointAttemptRequest) (CheckpointAttempt, error)
+    field FailAttempt func(context.Context, string) error
+    field OpenChild func(context.Context, CheckpointChild) ([]NodeCheckpoint, error)
+    field Commit func(context.Context, CheckpointCommit) error
+    field StreamHooks *CheckpointStreamHooks
+type CheckpointKey = engine.CheckpointKey struct (comparable=true)
+    field Name string
+    field Type reflect.Type
+    field Element reflect.Type
+type CheckpointMessageAttempt = engine.CheckpointMessageAttempt struct (comparable=false)
+    field Attempt CheckpointAttempt
+    field State []CheckpointState
+type CheckpointMessageAttemptRequest = engine.CheckpointMessageAttemptRequest struct (comparable=true)
+    field Site Site
+    field Scope string
+    field Attempt string
+    field NodeID string
+    field Input CheckpointStreamAcknowledgement
+    field Limit int
+type CheckpointMessageCommit = engine.CheckpointMessageCommit struct (comparable=false)
+    field Site Site
+    field Scope string
+    field Attempt string
+    field Inputs []CheckpointStreamAcknowledgement
+    field State []CheckpointState
+    field Values []CheckpointOutput
+    field Outputs []CheckpointStreamAppend
+    field Stops []CheckpointStreamID
+type CheckpointNode = engine.CheckpointNode struct (comparable=false)
+    field Graph string
+    field Path string
+    field ID string
+    field Requires []CheckpointKey
+    field Provides []CheckpointKey
+    field Stream string
+type CheckpointOutput = engine.CheckpointOutput struct (comparable=true)
+    field Key CheckpointKey
+    field State SlotState
+    field Value any
+    field Stream *CheckpointStreamDescriptor
+type CheckpointPort = engine.CheckpointPort struct (comparable=true)
+    field Graph string
+    field Path string
+    field Key CheckpointKey
+    field Input bool
+    field Output bool
+type CheckpointState = engine.CheckpointState struct (comparable=true)
+    field Name string
+    field Type reflect.Type
+    field Value any
+type CheckpointStreamAcknowledgement = engine.CheckpointStreamAcknowledgement struct (comparable=true)
+    field Stream CheckpointStreamID
+    field Sequence uint64
+type CheckpointStreamAppend = engine.CheckpointStreamAppend struct (comparable=true)
+    field Site Site
+    field Attempt string
+    field Stream CheckpointStreamID
+    field Message CheckpointStreamMessage
+    field Cursor any
+type CheckpointStreamDescriptor = engine.CheckpointStreamDescriptor struct (comparable=true)
+    field ID CheckpointStreamID
+    field Graph string
+    field Path string
+    field Attempt string
+    field Element reflect.Type
+    field Source CheckpointStreamSource
+    field Capacity int
+    field Terminal StreamTerminal
+    field Stopped bool
+type CheckpointStreamFinish = engine.CheckpointStreamFinish struct (comparable=true)
+    field Site Site
+    field Attempt string
+    field Stream CheckpointStreamID
+    field Terminal StreamTerminal
+    field LastSequence uint64
+    field Cursor any
+type CheckpointStreamHooks = engine.CheckpointStreamHooks struct (comparable=false)
+    field Open func(context.Context, CheckpointStreamOpen) (CheckpointStreamRecord, error)
+    field Append func(context.Context, CheckpointStreamAppend) error
+    field Commit func(context.Context, CheckpointMessageCommit) error
+    field OpenMessage func(context.Context, CheckpointMessageAttemptRequest) (CheckpointMessageAttempt, error)
+    field FailMessage func(context.Context, string) error
+    field Finish func(context.Context, CheckpointStreamFinish) error
+type CheckpointStreamID = engine.CheckpointStreamID struct (comparable=true)
+    field Scope string
+    field NodeID string
+    field Key string
+    field Group string
+    field Generation uint64
+type CheckpointStreamMessage = engine.CheckpointStreamMessage struct (comparable=true)
+    field Sequence uint64
+    field Value any
+type CheckpointStreamOpen = engine.CheckpointStreamOpen struct (comparable=true)
+    field Site Site
+    field Scope string
+    field Attempt string
+    field NodeID string
+    field Key CheckpointKey
+    field Group string
+    field Source CheckpointStreamSource
+    field Capacity int
+    field Restore *CheckpointStreamDescriptor
+type CheckpointStreamRecord = engine.CheckpointStreamRecord struct (comparable=false)
+    field Stream CheckpointStreamDescriptor
+    field LastSequence uint64
+    field AckedThrough uint64
+    field Pending []CheckpointStreamMessage
+    field Cursor any
+    field Resumed bool
+type CheckpointStreamSource = engine.CheckpointStreamSource struct (comparable=true)
+    field ID string
+    field Resumable bool
+func Consume[T any](g *Graph, id string, description string, in Key[<-chan T], fn func(rc *RunCtx, v T) error, opts ...StreamOption) error
+func ConsumeStream[T any](g *Graph, id string, description string, in Key[Stream[T]], fn func(*RunCtx, T) error, opts ...StreamOption) error
+type Delivery[T any] = engine.Delivery[T] struct (comparable=false)
+    field Value T
+    field Sequence uint64
+    func (Delivery[T]) Ack() error
+    func (Delivery[T]) Nack() error
+func Deps(groups ...[]KeyRef) []KeyRef
+type EdgeShape = engine.EdgeShape struct (comparable=false)
+    field From string
+    field To string
+    field Keys []string
+type ExecOption = engine.ExecOption func(*execConfig)
+type Execution = engine.Execution struct (comparable=false)
+    func (*Execution) Cancel()
+    func (*Execution) CheckpointInputs() []CheckpointOutput
+    func (*Execution) Context() context.Context
+    func (*Execution) Err() error
+    func (*Execution) Graph() *Graph
+    func (*Execution) ID() string
+    func (*Execution) RestoreNodes(records []NodeCheckpoint) error
+    func (*Execution) Site() Site
+    func (*Execution) Snapshot() *Snapshot
+    func (*Execution) Start() error
+    func (*Execution) Wait() error
+func FanOut[I, O any](g *Graph, id string, description string, in Key[I], outs []Key[O], fn func(rc *RunCtx, shard int, in I) (O, error), aspects ...Aspect) error
+func Fix[T any](child Key[T], v T) SubBind
+func FixByName(reg *Registry, name string, typeTag string, v any) (SubBind, error)
+func FixSkip[T any](child Key[T]) SubBind
+func FixSkipByName(reg *Registry, name string, typeTag string) (SubBind, error)
+func Get[T any](rc *RunCtx, k Key[T]) (T, error)
+func GetMessageState[T any](rc *RunCtx, name string) (value T, present bool, err error)
+type Graph = engine.Graph struct (comparable=false)
+    func (*Graph) Add(n *Node) error
+    func (*Graph) CheckpointNodes() []CheckpointNode
+    func (*Graph) CheckpointPorts() []CheckpointPort
+    func (*Graph) DeclareInput(ports ...Port) error
+    func (*Graph) DeclareOutput(ports ...Port) error
+    func (*Graph) Defaults() Option
+    func (*Graph) Description() string
+    func (*Graph) ID() string
+    func (*Graph) NewExecution(ctx context.Context, in Inputs, opts ...ExecOption) (*Execution, error)
+    func (*Graph) Run(ctx context.Context, in Inputs, opts ...ExecOption) error
+    func (*Graph) Topology() *Topology
+    func (*Graph) Validate() ValidationReport
+type GraphShape = engine.GraphShape struct (comparable=false)
+    field ID string
+    field Description string
+    field Path string
+    field InPorts []KeyShape
+    field OutPorts []KeyShape
+type GraphState = engine.GraphState struct (comparable=true)
+    field ID string
+    field Description string
+    field Execution string
+    field Path string
+    field Status GraphStatus
+    field Err error
+type GraphStatus = engine.GraphStatus string
+const GraphStatusCanceled engine.GraphStatus = "canceled"
+const GraphStatusCompleted engine.GraphStatus = "completed"
+const GraphStatusFailed engine.GraphStatus = "failed"
+const GraphStatusPending engine.GraphStatus = "pending"
+const GraphStatusRunning engine.GraphStatus = "running"
+func HandleMessage[T any](rc *RunCtx, delivery Delivery[T], fn func(*RunCtx, T) error, opts ...MessageOption) (err error)
+func In[T any](parent Key[T], child Key[T]) SubBind
+func InRef(parent KeyRef, child KeyRef) SubBind
+type Inputs = engine.Inputs struct (comparable=false)
+func Join[T, O any](g *Graph, id string, description string, ins []Key[T], out Key[O], fn func(rc *RunCtx, b Batch[T]) (O, error), aspects ...Aspect) error
+type Key[T any] = engine.Key[T] struct (comparable=true)
+    func (Key[T]) Name() string
+type KeyRef = engine.KeyRef struct (comparable=true)
+    func (KeyRef) String() string
+type KeyShape = engine.KeyShape struct (comparable=true)
+    field Name string
+    field Type string
+    field From Source
+type KeyState = engine.KeyState struct (comparable=true)
+    field Name string
+    field Type string
+    field From Source
+    field State SlotState
+func Keys[T any](ks ...Key[T]) []Key[T]
+type MermaidOption = engine.MermaidOption func(*mermaidConfig)
+type MessageOption = engine.MessageOption func(*messageConfig)
+type MultiObserver = engine.MultiObserver []Observer
+    func (MultiObserver) OnAspectEvent(event AspectEvent)
+    func (MultiObserver) OnGraphFinished(site Site, reason NodeFinishReason, err error)
+    func (MultiObserver) OnGraphStarted(site Site)
+    func (MultiObserver) OnNodeFinished(site Site, nodeID string, reason NodeFinishReason, err error)
+    func (MultiObserver) OnNodeRunning(site Site, nodeID string)
+    func (MultiObserver) OnNodeWaiting(site Site, nodeID string)
+func MustRegisterKey[T any](r *Registry, k Key[T])
+type NameType = engine.NameType struct (comparable=true)
+    field Name string
+    field Type string
+func NamedAspect(name string, aspect Aspect) Aspect
+type Node = engine.Node struct (comparable=false)
+    func (*Node) Description() string
+    func (*Node) ID() string
+const NodeCanceled engine.NodeFinishReason = "canceled"
+type NodeCheckpoint = engine.NodeCheckpoint struct (comparable=false)
+    field NodeID string
+    field Reason NodeFinishReason
+    field Outputs []CheckpointOutput
+const NodeCompleted engine.NodeFinishReason = "completed"
+const NodeFailed engine.NodeFinishReason = "failed"
+type NodeFinishReason = engine.NodeFinishReason string
+type NodeShape = engine.NodeShape struct (comparable=false)
+    field ID string
+    field Description string
+    field Requires []KeyShape
+    field Provides []KeyShape
+    field InDegree int
+    field OutDegree int
+    field Sub *Topology
+    field Binds []BindShape
+const NodeSkipped engine.NodeFinishReason = "skipped"
+type NodeState = engine.NodeState struct (comparable=false)
+    field ID string
+    field Description string
+    field Status NodeStatus
+    field Inputs []KeyState
+    field Outputs []KeyState
+    field Child *Execution
+    field Err error
+type NodeStatus = engine.NodeStatus string
+const NodeStatusCanceled engine.NodeStatus = "canceled"
+const NodeStatusCompleted engine.NodeStatus = "completed"
+const NodeStatusFailed engine.NodeStatus = "failed"
+const NodeStatusPending engine.NodeStatus = "pending"
+const NodeStatusRunning engine.NodeStatus = "running"
+const NodeStatusSkipped engine.NodeStatus = "skipped"
+const NodeStatusWaiting engine.NodeStatus = "waiting"
+type Observer = engine.Observer interface{OnGraphFinished(site Site, reason NodeFinishReason, err error); OnGraphStarted(site Site); OnNodeFinished(site Site, nodeID string, reason NodeFinishReason, err error); OnNodeRunning(site Site, nodeID string); OnNodeWaiting(site Site, nodeID string)}
+type ObserverFunc = engine.ObserverFunc struct (comparable=false)
+    field Aspect func(AspectEvent)
+    field GraphStarted func(site Site)
+    field GraphFinished func(site Site, reason NodeFinishReason, err error)
+    field Waiting func(site Site, nodeID string)
+    field Running func(site Site, nodeID string)
+    field Finished func(site Site, nodeID string, reason NodeFinishReason, err error)
+    func (ObserverFunc) OnAspectEvent(event AspectEvent)
+    func (ObserverFunc) OnGraphFinished(site Site, reason NodeFinishReason, err error)
+    func (ObserverFunc) OnGraphStarted(site Site)
+    func (ObserverFunc) OnNodeFinished(site Site, nodeID string, reason NodeFinishReason, err error)
+    func (ObserverFunc) OnNodeRunning(site Site, nodeID string)
+    func (ObserverFunc) OnNodeWaiting(site Site, nodeID string)
+func Only[T any](rc *RunCtx, k Key[T], v T) error
+func OpenStream[T any](rc *RunCtx, key Key[Stream[T]], opts ...StreamOption) (*StreamWriter[T], error)
+type Option = engine.Option func(*Graph)
+func Out[T any](child Key[T], parent Key[T]) SubBind
+func OutRef(child KeyRef, parent KeyRef) SubBind
+type Port = engine.Port struct (comparable=true)
+    func (Port) Name() string
+    func (Port) String() string
+func PortRef(ref KeyRef) Port
+func Produce[T any](g *Graph, id string, description string, out Key[<-chan T], fn func(rc *RunCtx, send func(T) error) error, opts ...StreamOption) error
+func ProduceStream[T any](g *Graph, id string, description string, out Key[Stream[T]], fn func(*RunCtx, *StreamWriter[T]) error, opts ...StreamOption) error
+func Provides[T any](keys ...Key[T]) []KeyRef
+func ReadOutput[T any](e *Execution, k Key[T]) (value T, state SlotState, err error)
+func RegisterKey[T any](r *Registry, k Key[T]) error
+type Registry = engine.Registry struct (comparable=false)
+    func (*Registry) KeyRefs(pairs []NameType) ([]KeyRef, error)
+    func (*Registry) Lookup(name string) (RunFunc, bool)
+    func (*Registry) MustRegister(name string, f RunFunc)
+    func (*Registry) Register(name string, f RunFunc) error
+    func (*Registry) ResolveKey(name string, typeTag string) (KeyRef, error)
+    func (*Registry) TypeTagOf(name string) (string, bool)
+func Requires[T any](keys ...Key[T]) []KeyRef
+func Retry(attempts int, delay time.Duration) Aspect
+type RunCtx = engine.RunCtx struct (comparable=false)
+    func (*RunCtx) Cancel()
+    func (*RunCtx) Context() context.Context
+    func (*RunCtx) Fork() *RunCtx
+    func (*RunCtx) NodeID() string
+    func (*RunCtx) Site() Site
+    func (*RunCtx) WaitStream(wait func(context.Context) error) error
+type RunFunc = engine.RunFunc func(*RunCtx) error
+func Seed[T any](in *Inputs, k Key[T], v T) error
+func SeedByName(in *Inputs, r *Registry, name string, typeTag string, v any) error
+func Set[T any](rc *RunCtx, k Key[T], v T) error
+func SetMessageState[T any](rc *RunCtx, name string, value T) error
+type Site = engine.Site struct (comparable=true)
+    field Graph string
+    field Execution string
+    field Path string
+    func (Site) String() string
+func Skip[T any](rc *RunCtx, k Key[T]) error
+func SkipSeed[T any](in *Inputs, k Key[T]) error
+func SkipSeedByName(in *Inputs, r *Registry, name string, typeTag string) error
+type SlotState = engine.SlotState string
+const SlotStatePending engine.SlotState = "pending"
+const SlotStateReady engine.SlotState = "ready"
+const SlotStateSkipped engine.SlotState = "skipped"
+type Snapshot = engine.Snapshot struct (comparable=false)
+    field Graph GraphState
+    field Nodes []NodeState
+type Source = engine.Source struct (comparable=true)
+    field Kind SourceKind
+    field NodeID string
+    func (Source) String() string
+const SourceInput engine.SourceKind = "input"
+type SourceKind = engine.SourceKind string
+const SourceNode engine.SourceKind = "node"
+const SourceNone engine.SourceKind = ""
+type Stream[T any] = engine.Stream[T] struct (comparable=true)
+    func (Stream[T]) Done() <-chan struct{}
+    func (Stream[T]) Messages(rc *RunCtx) (<-chan Delivery[T], error)
+    func (Stream[T]) Receive(rc *RunCtx) (Delivery[T], error)
+    func (Stream[T]) Snapshot() StreamSnapshot
+    func (Stream[T]) Stop(rc *RunCtx) error
+const StreamCanceled engine.StreamTerminal = "canceled"
+const StreamCompleted engine.StreamTerminal = "completed"
+const StreamFailed engine.StreamTerminal = "failed"
+type StreamOption = engine.StreamOption func(*streamConfig)
+type StreamPosition = engine.StreamPosition struct (comparable=true)
+    field Sequence uint64
+    field Cursor any
+type StreamSnapshot = engine.StreamSnapshot struct (comparable=true)
+    field Terminal StreamTerminal
+    field Err error
+    field LastSequence uint64
+    field AckedThrough uint64
+    field InFlight int
+    field Stopped bool
+const StreamStopped engine.StreamTerminal = "stopped"
+type StreamSubscription[T any] = engine.StreamSubscription[T] struct (comparable=true)
+    func (*StreamSubscription[T]) Receive(ctx context.Context) (Delivery[T], error)
+    func (*StreamSubscription[T]) Stop(ctx context.Context) error
+type StreamTerminal = engine.StreamTerminal string
+type StreamWriter[T any] = engine.StreamWriter[T] struct (comparable=true)
+    func (*StreamWriter[T]) Position() StreamPosition
+    func (*StreamWriter[T]) Send(value T) error
+    func (*StreamWriter[T]) SendAt(value T, cursor any) error
+func Sub(g *Graph, id string, description string, binds []SubBind, child *Graph, aspects ...Aspect) error
+type SubBind = engine.SubBind struct (comparable=false)
+func SubscribeStream[T any](e *Execution, key Key[Stream[T]]) (*StreamSubscription[T], error)
+func Tee[T any](g *Graph, id string, description string, in Key[<-chan T], outs []Key[<-chan T], opts ...StreamOption) error
+func TeeStream[T any](g *Graph, id string, description string, in Key[Stream[T]], outs []Key[Stream[T]], opts ...StreamOption) error
+func Timeout(d time.Duration) Aspect
+type Topology = engine.Topology struct (comparable=false)
+    field Graph GraphShape
+    field Nodes []NodeShape
+    field Edges []EdgeShape
+    field Order []string
+    field Problems []error
+    func (*Topology) Mermaid(opts ...MermaidOption) string
+func TryGet[T any](rc *RunCtx, k Key[T]) (v T, ok bool, skipped bool, err error)
+type ValidationReport = engine.ValidationReport struct (comparable=false)
+    field Errors []error
+    field Warnings []error
+    func (ValidationReport) Err() error
+func WaitAll(rc *RunCtx, keys ...KeyRef) error
+func WithAspects(as ...Aspect) Option
+func WithBuffer(n int) StreamOption
+func WithExecAspects(as ...Aspect) ExecOption
+func WithExecCheckpoint(scope string, hooks CheckpointHooks) ExecOption
+func WithExecMaxRunning(n int) ExecOption
+func WithExecObserver(o Observer) ExecOption
+func WithMaxRunning(n int) Option
+func WithMermaidSnapshot(s *Snapshot) MermaidOption
+func WithMessageHandling(opts ...MessageOption) StreamOption
+func WithMessageLimit(n int) MessageOption
+func WithMessageRetry(attempts int, delay time.Duration) MessageOption
+func WithObserver(o Observer) Option
+func WithStreamAspects(aspects ...Aspect) StreamOption
+func WithStreamSource(id string, resumable bool) StreamOption
+func WithoutAspects() Option
+
+package observe // github.com/Luo-root/pulse/observe
+
+func AppendAttrs(dst []byte, a Attrs) []byte
+func AppendAttrsExcept(dst []byte, a Attrs, skip ...string) []byte
+func AppendDuration(dst []byte, d time.Duration) []byte
+func AppendPadding(dst []byte, n int) []byte
+func AppendTextValue(dst []byte, s string) []byte
+type AsyncOption func(*asyncOpts)
+type AsyncSink struct (comparable=false)
+    func (*AsyncSink) Close(ctx context.Context) error
+    func (*AsyncSink) Dropped() uint64
+    func (*AsyncSink) Flush(ctx context.Context) error
+    func (*AsyncSink) Write(r Record)
+type AttrValue interface{~string | ~int64 | ~float64 | ~bool}
+type Attrs struct (comparable=false)
+    func (Attrs) Len() int
+    func (Attrs) MarshalJSON() ([]byte, error)
+    func (Attrs) Range(fn func(key string, val any))
+const DefaultLinePrefix untyped string = "PULSE"
+func DisplayWidth(s string) int
+func DropOnFull() AsyncOption
+var ErrNilSink error
+const EventAspect untyped string = "pulse.aspect"
+const EventGraphFinished untyped string = "pulse.graph_finished"
+const EventGraphStarted untyped string = "pulse.graph_started"
+const EventNodeFinished untyped string = "pulse.node_finished"
+const EventNodeRunFinished untyped string = "pulse.node_run_finished"
+const EventNodeWaitFinished untyped string = "pulse.node_wait_finished"
+func Get[T AttrValue](a Attrs, key string) (T, bool)
+type LineOption func(*lineOpts)
+type LineRenderer func(dst []byte, r Record, color bool) []byte
+type LineSink struct (comparable=false)
+    func (*LineSink) Err() error
+    func (*LineSink) Flush() error
+    func (*LineSink) Write(r Record)
+type MemorySink struct (comparable=false)
+    func (*MemorySink) Len() int
+    func (*MemorySink) Snapshot() []Record
+    func (*MemorySink) Write(r Record)
+type MultiSink []Sink
+    func (MultiSink) Write(r Record)
+func NewAsyncSink(inner Sink, opts ...AsyncOption) *AsyncSink
+func NewLineSink(w io.Writer, opts ...LineOption) *LineSink
+func NewRecordObserver(cfg ObserveConfig) (flow.Observer, error)
+func NewTraceID() string
+type ObserveConfig struct (comparable=true)
+    field Sink Sink
+    field HostID string
+    field TraceID string
+    field Path string
+type Record struct (comparable=false)
+    field Time time.Time
+    field HostID string
+    field TraceID string
+    field Source Source
+    field Event string
+    field Duration time.Duration
+    field Status string
+    field Err error
+    field Attrs Attrs
+func Set[T AttrValue](a *Attrs, key string, val T)
+type Sink interface{Write(r Record)}
+type SlogSink struct (comparable=true)
+    field Logger *log/slog.Logger
+    func (SlogSink) Write(r Record)
+type Source string
+const SourceObserver Source = "observe"
+func WithBufSize(n int) LineOption
+func WithCapacity(n int) AsyncOption
+func WithColor(on bool) LineOption
+func WithImmediate() LineOption
+func WithPrefix(text string) LineOption
+func WithRenderer(fn LineRenderer) LineOption
+
+package yaml // github.com/Luo-root/pulse/yaml
+
+func Analyze(data []byte, opts LoadOptions) (*flow.Topology, error)
+type Document struct (comparable=false)
+    field Version int `yaml:"version"`
+    field Description string `yaml:"description"`
+    field Graphs map[string]GraphSpec `yaml:"graphs"`
+    field Seeds []SeedSpec `yaml:"seeds"`
+    field Nodes []NodeSpec `yaml:"nodes"`
+    field Observer string `yaml:"observer"`
+type GraphSpec struct (comparable=false)
+    field Description string `yaml:"description"`
+    field Seeds []SeedSpec `yaml:"seeds"`
+    field Nodes []NodeSpec `yaml:"nodes"`
+type KeySpec struct (comparable=true)
+    field Name string `yaml:"name"`
+    field Type string `yaml:"type"`
+func Load(data []byte, reg *flow.Registry, opts LoadOptions) (*flow.Graph, *SeedPlan, error)
+func LoadFile(path string, reg *flow.Registry, opts LoadOptions) (*flow.Graph, *SeedPlan, error)
+type LoadOptions struct (comparable=false)
+    field GraphID string
+    field Graph []github.com/Luo-root/pulse/flow.Option
+    field MaxRunning int
+    field ObserverFor func(path string) github.com/Luo-root/pulse/flow.Observer
+type NodeSpec struct (comparable=false)
+    field ID string `yaml:"id"`
+    field Description string `yaml:"description"`
+    field Uses string `yaml:"uses"`
+    field Graph string `yaml:"graph"`
+    field In map[string]string `yaml:"in"`
+    field Out map[string]string `yaml:"out"`
+    field Requires []KeySpec `yaml:"requires"`
+    field Provides []KeySpec `yaml:"provides"`
+    field Timeout time.Duration `yaml:"timeout"`
+    field Retry *RetrySpec `yaml:"retry"`
+type RetrySpec struct (comparable=true)
+    field Attempts int `yaml:"attempts"`
+    field Delay time.Duration `yaml:"delay"`
+type SeedFrom struct (comparable=true)
+    field Kind string `yaml:"kind"`
+    field Value any `yaml:"value,omitempty"`
+    field Env string `yaml:"env,omitempty"`
+    field Path string `yaml:"path,omitempty"`
+    field Key string `yaml:"key,omitempty"`
+type SeedPlan struct (comparable=false)
+    field Entries []SeedPlanEntry
+    func (*SeedPlan) Inputs(resolve func(SeedFrom) (any, error)) (github.com/Luo-root/pulse/flow.Inputs, error)
+type SeedPlanEntry struct (comparable=true)
+    field Name string
+    field Type string
+    field Skip bool
+    field From SeedFrom
+type SeedSpec struct (comparable=true)
+    field Key KeySpec `yaml:"key"`
+    field From SeedFrom `yaml:"from"`
+    field Skip bool `yaml:"skip"`

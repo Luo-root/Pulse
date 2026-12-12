@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	p "github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
@@ -17,23 +17,23 @@ func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
-			child, err := p.New("skip-retry-child", "")
+			child, err := pulse.New("skip-retry-child", "")
 			streamAspectsMust(t, err)
-			root, err := p.New("skip-retry-root", "")
+			root, err := pulse.New("skip-retry-root", "")
 			streamAspectsMust(t, err)
-			absent, outside := p.NewKey[flow.Stream[int]]("absent"), p.NewKey[flow.Stream[int]]("outside")
-			result := p.NewKey[int]("result")
-			streamAspectsMust(t, child.DeclareInput(flow.NewPort(absent)))
-			streamAspectsMust(t, child.DeclareOutput(flow.NewPort(result)))
-			streamAspectsMust(t, child.Add(p.NewNode("reader", "", flow.Requires(absent), nil, func(*p.RunCtx) error {
+			absent, outside := pulse.NewKey[flow.Stream[int]]("absent"), pulse.NewKey[flow.Stream[int]]("outside")
+			result := pulse.NewKey[int]("result")
+			streamAspectsMust(t, child.DeclareInput(pulse.NewPort(absent)))
+			streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(result)))
+			streamAspectsMust(t, child.Add(pulse.NewNode("reader", "", flow.Requires(absent), nil, func(*flow.RunCtx) error {
 				return errors.New("missing stream entered its reader")
 			})))
 			var calls atomic.Int32
-			streamAspectsMust(t, child.Add(p.NewNode("independent", "", nil, flow.Provides(result), func(rc *p.RunCtx) error {
+			streamAspectsMust(t, child.Add(pulse.NewNode("independent", "", nil, flow.Provides(result), func(rc *flow.RunCtx) error {
 				if calls.Add(1) == 1 {
 					return errors.New("retry scalar work")
 				}
-				return p.Set(rc, result, 42)
+				return flow.Set(rc, result, 42)
 			})))
 			binds := []flow.SubBind{flow.Out(result, result)}
 			var inputs flow.Inputs
@@ -41,21 +41,21 @@ func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
 			case "fixed-skip", "skipped-pass-through":
 				binds = append(binds, flow.FixSkip(absent))
 			case "seeded-skip":
-				streamAspectsMust(t, root.DeclareInput(flow.NewPort(absent)))
+				streamAspectsMust(t, root.DeclareInput(pulse.NewPort(absent)))
 				streamAspectsMust(t, flow.SkipSeed(&inputs, absent))
 				binds = append(binds, flow.In(absent, absent))
 			case "produced-skip":
-				streamAspectsMust(t, root.Add(p.NewNode("skip-source", "", nil, flow.Provides(absent), func(rc *p.RunCtx) error {
+				streamAspectsMust(t, root.Add(pulse.NewNode("skip-source", "", nil, flow.Provides(absent), func(rc *flow.RunCtx) error {
 					return flow.Skip(rc, absent)
 				})))
 				binds = append(binds, flow.In(absent, absent))
 			}
 			if mode == "skipped-pass-through" {
-				streamAspectsMust(t, child.DeclareOutput(flow.NewPort(absent)))
-				streamAspectsMust(t, root.DeclareOutput(flow.NewPort(outside)))
+				streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(absent)))
+				streamAspectsMust(t, root.DeclareOutput(pulse.NewPort(outside)))
 				binds = append(binds, flow.Out(absent, outside))
 			}
-			streamAspectsMust(t, root.DeclareOutput(flow.NewPort(result)))
+			streamAspectsMust(t, root.DeclareOutput(pulse.NewPort(result)))
 			streamAspectsMust(t, flow.Sub(root, "mount", "", binds, child, flow.Retry(2, 0)))
 			execution, err := root.NewExecution(ctx, inputs)
 			streamAspectsMust(t, err)
@@ -79,25 +79,25 @@ func TestSubRetryKeepsMissingStreamsNormal(t *testing.T) {
 func TestSubRetryFindsExternalReaderThroughPassThrough(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	root, err := p.New("alias-retry-root", "")
+	root, err := pulse.New("alias-retry-root", "")
 	streamAspectsMust(t, err)
-	child, err := p.New("alias-retry-child", "")
+	child, err := pulse.New("alias-retry-child", "")
 	streamAspectsMust(t, err)
-	pass, err := p.New("alias-retry-pass", "")
+	pass, err := pulse.New("alias-retry-pass", "")
 	streamAspectsMust(t, err)
-	input, alias := p.NewKey[<-chan int]("input"), p.NewKey[<-chan int]("alias")
-	result := p.NewKey[int]("result")
-	streamAspectsMust(t, root.DeclareInput(flow.NewPort(input)))
-	streamAspectsMust(t, child.DeclareInput(flow.NewPort(input)))
-	streamAspectsMust(t, child.DeclareOutput(flow.NewPort(result)))
-	streamAspectsMust(t, pass.DeclareInput(flow.NewPort(input)))
-	streamAspectsMust(t, pass.DeclareOutput(flow.NewPort(input)))
+	input, alias := pulse.NewKey[<-chan int]("input"), pulse.NewKey[<-chan int]("alias")
+	result := pulse.NewKey[int]("result")
+	streamAspectsMust(t, root.DeclareInput(pulse.NewPort(input)))
+	streamAspectsMust(t, child.DeclareInput(pulse.NewPort(input)))
+	streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(result)))
+	streamAspectsMust(t, pass.DeclareInput(pulse.NewPort(input)))
+	streamAspectsMust(t, pass.DeclareOutput(pulse.NewPort(input)))
 	streamAspectsMust(t, flow.Sub(child, "pass", "", []flow.SubBind{flow.In(input, input), flow.Out(input, alias)}, pass))
-	streamAspectsMust(t, flow.Consume(child, "reader", "", alias, func(*p.RunCtx, int) error { return nil }))
+	streamAspectsMust(t, flow.Consume(child, "reader", "", alias, func(*flow.RunCtx, int) error { return nil }))
 	var calls atomic.Int32
-	streamAspectsMust(t, child.Add(p.NewNode("scalar", "", nil, flow.Provides(result), func(rc *p.RunCtx) error {
+	streamAspectsMust(t, child.Add(pulse.NewNode("scalar", "", nil, flow.Provides(result), func(rc *flow.RunCtx) error {
 		calls.Add(1)
-		return p.Set(rc, result, 42)
+		return flow.Set(rc, result, 42)
 	})))
 	streamAspectsMust(t, flow.Sub(root, "mount", "", []flow.SubBind{flow.In(input, input), flow.Out(result, result)}, child, flow.Retry(2, 0)))
 	ch := make(chan int)
@@ -112,25 +112,25 @@ func TestSubRetryFindsExternalReaderThroughPassThrough(t *testing.T) {
 func TestSubRetryDoesNotWaitForUnusedStreamInput(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	child, err := p.New("unused-child", "")
+	child, err := pulse.New("unused-child", "")
 	streamAspectsMust(t, err)
-	root, err := p.New("unused-root", "")
+	root, err := pulse.New("unused-root", "")
 	streamAspectsMust(t, err)
-	unused, result := p.NewKey[<-chan int]("unused"), p.NewKey[int]("result")
-	streamAspectsMust(t, child.DeclareInput(flow.NewPort(unused)))
-	streamAspectsMust(t, child.DeclareOutput(flow.NewPort(result)))
+	unused, result := pulse.NewKey[<-chan int]("unused"), pulse.NewKey[int]("result")
+	streamAspectsMust(t, child.DeclareInput(pulse.NewPort(unused)))
+	streamAspectsMust(t, child.DeclareOutput(pulse.NewPort(result)))
 	var attempts atomic.Int32
-	streamAspectsMust(t, child.Add(p.NewNode("scalar", "", nil, flow.Provides(result), func(rc *p.RunCtx) error {
+	streamAspectsMust(t, child.Add(pulse.NewNode("scalar", "", nil, flow.Provides(result), func(rc *flow.RunCtx) error {
 		if attempts.Add(1) == 1 {
 			return errors.New("retry once")
 		}
-		return p.Set(rc, result, 42)
+		return flow.Set(rc, result, 42)
 	})))
 	// 此 channel 的发布依赖整个 Sub 的普通输出；它在 child 中没有实际读者。
-	streamAspectsMust(t, root.Add(p.NewNode("late-unused", "", flow.Requires(result), flow.Provides(unused), func(rc *p.RunCtx) error {
+	streamAspectsMust(t, root.Add(pulse.NewNode("late-unused", "", flow.Requires(result), flow.Provides(unused), func(rc *flow.RunCtx) error {
 		ch := make(chan int)
 		close(ch)
-		return p.Set(rc, unused, (<-chan int)(ch))
+		return flow.Set(rc, unused, (<-chan int)(ch))
 	})))
 	streamAspectsMust(t, flow.Sub(root, "mount", "", []flow.SubBind{flow.In(unused, unused), flow.Out(result, result)}, child, flow.Retry(2, 0)))
 	streamAspectsMust(t, root.Run(ctx, flow.Inputs{}))

@@ -114,8 +114,8 @@ const (
 //
 // 列序固定、组间 ` | ` 分隔、组内以空格分隔（一组 = 一类事实）：
 //
-//	PULSE | 2026/09/14 - 12:42:03.531 | completed  |   585.0µs | pulse.node_run_finished | source=observe | pulse.graph=demo pulse.node=summarize | host=pulse-web | trace=6504f73f
-//	PULSE | 2026/09/14 - 12:42:03.100 | skipped    |         - | pulse.node_wait_finished | source=observe | pulse.graph=demo pulse.node=fetch | host=pulse-web | trace=6504f73f
+//	PULSE | 2026/09/14 - 12:42:03.531 | completed  |   585.0µs | pulse.node_run_finished | source=observe | flow.graph=demo flow.node=summarize | host=pulse-web | trace=6504f73f
+//	PULSE | 2026/09/14 - 12:42:03.100 | skipped    |         - | pulse.node_wait_finished | source=observe | flow.graph=demo flow.node=fetch | host=pulse-web | trace=6504f73f
 //
 // 口径：
 //   - **固定列**：标识（dim）→ 时间 → 状态 → 耗时 → 事件。时间定宽 25 列

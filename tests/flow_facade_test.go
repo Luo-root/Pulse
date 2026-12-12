@@ -13,9 +13,19 @@ import (
 	"github.com/Luo-root/pulse"
 	coreerrors "github.com/Luo-root/pulse/core/errors"
 	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
+
+func TestLegacyErrorContract(t *testing.T) {
+	const skipped = coreerrors.ErrSkipped
+	var skip *fault.SkipError
+	err := coreerrors.NoValue("result")
+	if skipped != fault.ErrSkipped || !errors.Is(err, skipped) || !errors.As(err, &skip) {
+		t.Fatalf("旧错误入口与共享错误契约不一致: %v", err)
+	}
+}
 
 func TestFlowFacadeComposesGraph(t *testing.T) {
 	input := flow.NewKey[int]("input")

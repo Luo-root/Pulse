@@ -19,29 +19,30 @@ import (
 	"log"
 	"strings"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
 func run() error {
-	topic := flow.NewKey[string]("topic")
-	childTopic := flow.NewKey[string]("child.topic")
-	prefix := flow.NewKey[string]("child.prefix")
-	label := flow.NewKey[string]("child.label")
-	first := flow.NewKey[string]("first")
-	second := flow.NewKey[string]("second")
-	report := flow.NewKey[string]("report")
-	child, err := flow.New("labeler", "Add a topic prefix")
+	topic := pulse.NewKey[string]("topic")
+	childTopic := pulse.NewKey[string]("child.topic")
+	prefix := pulse.NewKey[string]("child.prefix")
+	label := pulse.NewKey[string]("child.label")
+	first := pulse.NewKey[string]("first")
+	second := pulse.NewKey[string]("second")
+	report := pulse.NewKey[string]("report")
+	child, err := pulse.New("labeler", "Add a topic prefix")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareInput(flow.NewPort(childTopic), flow.NewPort(prefix)); err != nil {
+	if err := child.DeclareInput(pulse.NewPort(childTopic), pulse.NewPort(prefix)); err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(flow.NewPort(label)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(label)); err != nil {
 		return err
 	}
-	if err := child.Add(flow.NewNode("label", "Build a label",
+	if err := child.Add(pulse.NewNode("label", "Build a label",
 		flow.Requires(childTopic, prefix), flow.Provides(label),
 		func(rc *flow.RunCtx) error {
 			if err := flow.WaitAll(rc, flow.Requires(childTopic, prefix)...); err != nil {
@@ -59,14 +60,14 @@ func run() error {
 		})); err != nil {
 		return err
 	}
-	parent, err := flow.New("sub-demo", "Reuse a labeling subgraph", flow.WithMaxRunning(2))
+	parent, err := pulse.New("sub-demo", "Reuse a labeling subgraph", flow.WithMaxRunning(2))
 	if err != nil {
 		return err
 	}
-	if err := parent.DeclareInput(flow.NewPort(topic)); err != nil {
+	if err := parent.DeclareInput(pulse.NewPort(topic)); err != nil {
 		return err
 	}
-	if err := parent.DeclareOutput(flow.NewPort(report)); err != nil {
+	if err := parent.DeclareOutput(pulse.NewPort(report)); err != nil {
 		return err
 	}
 	if err := flow.Sub(parent, "first", "Build the first label", []flow.SubBind{

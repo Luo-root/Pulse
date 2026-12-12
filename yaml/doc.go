@@ -1,7 +1,10 @@
-// Package yaml 把声明式工作流装成 core/flow 定义的图。
+// Package yaml 解析和装配声明式工作流。
 //
-// 拓扑归 YAML：节点必填 id / uses / requires / provides；uses 对应
-// Registry 上的具名工厂提供节点的 Run。Key 经 Registry 的名称和类型登记表解析。
+// [Analyze] 按文档中的类型标签预览接线。[Load] 和 [LoadFile] 结合注册表
+// 解析键、普通节点的 uses 和子图挂载，返回可复用的图定义与 [SeedPlan]。
+// 用 Registry.TypeTagOf 查询配置中的类型标签。每次执行前调用 [SeedPlan.Inputs]
+// 解析本轮输入，再将其交给 Graph.Run 或 Graph.NewExecution。
 //
-// 本包使用 gopkg.in/yaml.v3 解码配置，通过 [github.com/Luo-root/pulse/core/flow] 装配图。
+// 本包使用 gopkg.in/yaml.v3 解码配置，通过 [github.com/Luo-root/pulse] 构造对象，
+// 并使用 [github.com/Luo-root/pulse/flow] 的工作流类型。
 package yaml

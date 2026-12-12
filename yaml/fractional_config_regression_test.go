@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -62,10 +62,10 @@ func TestConfigurationIntegersPreserveDefaultsAndBudgets(t *testing.T) {
 			{"retry: {attempts: 2}", 2},
 		} {
 			t.Run(fmt.Sprintf("%s/%s", version, retry.fields), func(t *testing.T) {
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				calls := 0
 				failure := errors.New("business failure")
-				reg.MustRegister("fail", func(*pulse.RunCtx) error {
+				reg.MustRegister("fail", func(*flow.RunCtx) error {
 					calls++
 					return failure
 				})
@@ -89,8 +89,8 @@ func TestConfigurationIntegersPreserveDefaultsAndBudgets(t *testing.T) {
 func TestConfigurationIntegersAcceptIntRange(t *testing.T) {
 	maxInt := int(^uint(0) >> 1)
 	for _, attempts := range []int{maxInt, -maxInt - 1} {
-		reg := flow.NewRegistry()
-		reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
+		reg := pulse.NewRegistry()
+		reg.MustRegister("noop", func(*flow.RunCtx) error { return nil })
 		doc := []byte("nodes: [{id: n, uses: noop, retry: {attempts: " + strconv.Itoa(attempts) + "}}]\n")
 		opts := pulseyaml.LoadOptions{GraphID: "integer-range"}
 		if _, _, err := pulseyaml.Load(doc, reg, opts); err != nil {
@@ -103,15 +103,15 @@ func TestConfigurationIntegersAcceptIntRange(t *testing.T) {
 }
 
 func TestConfigurationIntegerChecksPreserveBusinessValues(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	payload := pulse.NewKey[any]("payload")
 	flow.MustRegisterKey(reg, payload)
 	want := map[string]any{
 		"version": 1.9,
 		"nodes":   []any{map[string]any{"retry": map[string]any{"attempts": 2.9}}},
 	}
-	reg.MustRegister("check", func(rc *pulse.RunCtx) error {
-		got, err := pulse.Get(rc, payload)
+	reg.MustRegister("check", func(rc *flow.RunCtx) error {
+		got, err := flow.Get(rc, payload)
 		if err == nil && !reflect.DeepEqual(got, want) {
 			t.Errorf("business value changed: %#v", got)
 		}

@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"sort"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // Analyze 不用宿主注册表，把 YAML 的声明装配成静态拓扑。
@@ -65,21 +66,21 @@ func newAnalysisRoot(id, description string, opts LoadOptions) (*flow.Graph, err
 
 // analysisGraph 只复制装配所需的形状；来源、依赖和 Problems 仍由核心重新计算。
 func analysisGraph(top *flow.Topology) (*flow.Graph, error) {
-	g, err := flow.New(top.Graph.ID, top.Graph.Description)
+	g, err := pulse.New(top.Graph.ID, top.Graph.Description)
 	if err != nil {
 		return nil, err
 	}
 	keys := func(shapes []flow.KeyShape) []flow.Key[any] {
 		out := make([]flow.Key[any], len(shapes))
 		for i, k := range shapes {
-			out[i] = flow.NewKey[any](k.Name)
+			out[i] = pulse.NewKey[any](k.Name)
 		}
 		return out
 	}
 	ports := func(shapes []flow.KeyShape) []flow.Port {
 		out := make([]flow.Port, len(shapes))
 		for i, k := range keys(shapes) {
-			out[i] = flow.NewPort(k)
+			out[i] = pulse.NewPort(k)
 		}
 		return out
 	}
@@ -91,7 +92,7 @@ func analysisGraph(top *flow.Topology) (*flow.Graph, error) {
 	}
 	for _, n := range top.Nodes {
 		if n.Sub == nil {
-			err = g.Add(flow.NewNode(n.ID, n.Description, flow.Requires(keys(n.Requires)...), flow.Provides(keys(n.Provides)...), func(*flow.RunCtx) error { return nil }))
+			err = g.Add(pulse.NewNode(n.ID, n.Description, flow.Requires(keys(n.Requires)...), flow.Provides(keys(n.Provides)...), func(*flow.RunCtx) error { return nil }))
 		} else {
 			child, buildErr := analysisGraph(n.Sub)
 			if buildErr != nil {
@@ -99,7 +100,7 @@ func analysisGraph(top *flow.Topology) (*flow.Graph, error) {
 			}
 			binds := make([]flow.SubBind, 0, len(n.Binds))
 			for _, b := range n.Binds {
-				parent, port := flow.NewKey[any](b.Parent), flow.NewKey[any](b.Child)
+				parent, port := pulse.NewKey[any](b.Parent), pulse.NewKey[any](b.Child)
 				switch {
 				case b.Fixed:
 					// 固定值不在 Topology 中；与 YAML seed 一样只保留固定入口的形状。
@@ -251,7 +252,7 @@ func prepareAnalysis(doc *Document) (*flow.Registry, *analysisTypes, error) {
 		}
 	}
 
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	names := make([]string, 0, len(types.parent))
 	for key := range types.parent {
 		if key.name != "" {
@@ -261,7 +262,7 @@ func prepareAnalysis(doc *Document) (*flow.Registry, *analysisTypes, error) {
 	sort.Strings(names)
 	placeholderTag := ""
 	for _, name := range names {
-		if err := flow.RegisterKey(reg, flow.NewKey[any](name)); err != nil {
+		if err := flow.RegisterKey(reg, pulse.NewKey[any](name)); err != nil {
 			return nil, nil, err
 		}
 		placeholderTag, _ = reg.TypeTagOf(name)

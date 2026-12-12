@@ -2,7 +2,7 @@
 
 This page is for developers handling assembly, startup, or runtime errors. Identify the stage before choosing to fix a definition, supply inputs, handle a business failure, or recover persistent records. Do not classify behavior solely by error text. Use `errors.Is` for public sentinels and `errors.As` for concrete types.
 
-Pulse defines its sentinels, structured errors, and `NoValue` in `github.com/Luo-root/pulse/core/errors`. Import it as `pulseerrors` when also importing the standard library's `errors` package. See the [error migration guide](./migration.md#migrate-to-the-shared-error-package) for upgrading old callers and checking type tags and encoding.
+Pulse defines its sentinels, structured errors, and `NoValue` in `github.com/Luo-root/pulse/fault`. Use `errors.Is` and `errors.As` from the standard library to examine the error chain. See the [error migration guide](./migration.md#migrate-to-the-shared-error-package) for type tags and encoding.
 
 ## Sentinels and corrective actions
 
@@ -22,11 +22,11 @@ Both ErrNextCalledTwice triggers share a sentinel; the message explains which on
 
 ## Normal skipping
 
-Get, WaitAll, and Batch.Get may return `*SkipError`, whose Keys names normally absent inputs. Its chain matches `errors.Is(err, pulseerrors.ErrSkipped)`. An ordinary node returning it finishes skipped, settles unpublished outputs as skipped, and does not fail the run.
+Get, WaitAll, and Batch.Get may return `*SkipError`, whose Keys names normally absent inputs. Its chain matches `errors.Is(err, fault.ErrSkipped)`. An ordinary node returning it finishes skipped, settles unpublished outputs as skipped, and does not fail the run.
 
 `Skip(rc, key)` skips one output only; a nil node return remains completed. NoValue declares normal absence for the whole node. Do not convert real business failures into NoValue, which loses the failure cause.
 
-A wrapped skip, or an `errors.Join` / multiple-`%w` tree whose every branch is a normal skip, remains normal arrival. A mixed tree is different: `errors.Join(pulseerrors.NoValue(), businessErr)` still fails because it contains a real failure, even though one path matches ErrSkipped. A wrapper's custom Is cannot hide failing Unwrap branches; a leaf with no underlying cause may still declare normal skipping through Is. Retry continues on the real failure without publishing its failed write set, and checkpointing does not save that failure as success or skip. Ordinary execution does not retract values already published directly before failure.
+A wrapped skip, or an `errors.Join` / multiple-`%w` tree whose every branch is a normal skip, remains normal arrival. A mixed tree is different: `errors.Join(fault.NoValue(), businessErr)` still fails because it contains a real failure, even though one path matches ErrSkipped. A wrapper's custom Is cannot hide failing Unwrap branches; a leaf with no underlying cause may still declare normal skipping through Is. Retry continues on the real failure without publishing its failed write set, and checkpointing does not save that failure as success or skip. Ordinary execution does not retract values already published directly before failure.
 
 Reliable checkpoint errors and panics remain failures even when they wrap ErrSkipped. `errors.Is` / `errors.As` only establishes a matching path, not the classification of a mixed tree or execution outcome. Use the actual execution result below for application display.
 
@@ -36,10 +36,10 @@ This display helper reads the graph outcome after Start succeeds and Wait return
 
 ```go
 import (
-    "errors"
+	"errors"
 
-    flow "github.com/Luo-root/pulse/core/flow"
-    pulseerrors "github.com/Luo-root/pulse/core/errors"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func classify(e *flow.Execution) string {
@@ -50,7 +50,7 @@ func classify(e *flow.Execution) string {
 	case flow.GraphStatusCanceled:
 		return "canceled"
 	case flow.GraphStatusFailed:
-		var checkpointErr *pulseerrors.CheckpointError
+		var checkpointErr *fault.CheckpointError
 		if errors.As(state.Err, &checkpointErr) {
 			return "checkpoint failure"
 		}
@@ -61,7 +61,7 @@ func classify(e *flow.Execution) string {
 }
 ```
 
-Normal skipping does not make the run's Wait return an error. Within a node, match `*pulseerrors.SkipError` with `errors.As` on that Get / WaitAll result when absence needs special handling; exclude `CheckpointError` first and preserve other errors. Do not apply that local absence test to the overall Wait outcome: `panic(pulseerrors.ErrSkipped)` is a failure, and an independent RPC wrapping `context.Canceled` while the execution context remains valid is also a failure. The error chain alone must not downgrade either one.
+Normal skipping does not make the run's Wait return an error. Within a node, match `*fault.SkipError` with `errors.As` on that Get / WaitAll result when absence needs special handling; exclude `CheckpointError` first and preserve other errors. Do not apply that local absence test to the overall Wait outcome: `panic(fault.ErrSkipped)` is a failure, and an independent RPC wrapping `context.Canceled` while the execution context remains valid is also a failure. The error chain alone must not downgrade either one.
 
 CheckpointError retains Operation and the original cause. Hook errors or panics stop the entire execution tree. Parent Retry or an outer aspect cannot make the execution succeed by swallowing that error. Storage may have committed without returning confirmation, so reread authoritative records instead of blindly repeating Commit or clearing history.
 

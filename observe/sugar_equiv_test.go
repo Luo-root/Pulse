@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 等价锚（#279 验收）：同一拓扑用「糖」与「手写 NewNode」各装一张图，跑出来的
@@ -35,17 +35,17 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 	sg := mustGraph(t, "equiv", flow.WithObserver(sugarObs))
 	var sugarInputs flow.Inputs
 	feedIn(t, sg, &sugarInputs, in, "doc")
-	if err := flow.FanOut(sg, "worker", "", in, []pulse.Key[string]{r1, r2},
-		func(rc *pulse.RunCtx, shard int, v string) (string, error) {
+	if err := flow.FanOut(sg, "worker", "", in, []flow.Key[string]{r1, r2},
+		func(rc *flow.RunCtx, shard int, v string) (string, error) {
 			if shard == 2 {
-				return "", coreerrors.NoValue()
+				return "", fault.NoValue()
 			}
 			return v + "!", nil
 		}); err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Join(sg, "collect", "", []pulse.Key[string]{r1, r2}, joined,
-		func(rc *pulse.RunCtx, b flow.Batch[string]) (string, error) {
+	if err := flow.Join(sg, "collect", "", []flow.Key[string]{r1, r2}, joined,
+		func(rc *flow.RunCtx, b flow.Batch[string]) (string, error) {
 			return fmt.Sprintf("%d/%d", b.Len(), len(b.Missing())), nil
 		}); err != nil {
 		t.Fatal(err)
@@ -63,26 +63,26 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 	hg := mustGraph(t, "equiv", flow.WithObserver(handObs))
 	var handInputs flow.Inputs
 	feedIn(t, hg, &handInputs, in, "doc")
-	for i, out := range []pulse.Key[string]{r1, r2} {
+	for i, out := range []flow.Key[string]{r1, r2} {
 		out, shard := out, i+1
 		if err := hg.Add(pulse.NewNode("worker-"+fmt.Sprint(shard), "", flow.Requires(in), flow.Provides(out),
-			func(rc *pulse.RunCtx) error {
-				v, err := pulse.Get(rc, in)
+			func(rc *flow.RunCtx) error {
+				v, err := flow.Get(rc, in)
 				if err != nil {
 					return err
 				}
 				if shard == 2 {
-					return coreerrors.NoValue() // 与糖里那个分支同一结论：这一次没有值
+					return fault.NoValue() // 与糖里那个分支同一结论：这一次没有值
 				}
-				return pulse.Set(rc, out, v+"!")
+				return flow.Set(rc, out, v+"!")
 			})); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if err := hg.Add(pulse.NewNode("collect", "", flow.Requires(r1, r2), flow.Provides(joined),
-		func(rc *pulse.RunCtx) error {
+		func(rc *flow.RunCtx) error {
 			n, missing := 0, 0
-			for _, k := range []pulse.Key[string]{r1, r2} {
+			for _, k := range []flow.Key[string]{r1, r2} {
 				_, ok, skipped, err := flow.TryGet(rc, k)
 				if err != nil {
 					return err
@@ -94,7 +94,7 @@ func TestSugarMatchesHandwrittenRecords(t *testing.T) {
 					missing++
 				}
 			}
-			return pulse.Set(rc, joined, fmt.Sprintf("%d/%d", n, missing))
+			return flow.Set(rc, joined, fmt.Sprintf("%d/%d", n, missing))
 		})); err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +130,10 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	b := pulse.NewKey[string]("only.b")
 
 	// addUse 两侧共用：同名的下游、同样的读法。
-	addUse := func(g *pulse.Graph, id string, k pulse.Key[string], hit *bool) {
+	addUse := func(g *flow.Graph, id string, k flow.Key[string], hit *bool) {
 		t.Helper()
-		if err := g.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *pulse.RunCtx) error {
-			v, err := pulse.Get(rc, k)
+		if err := g.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *flow.RunCtx) error {
+			v, err := flow.Get(rc, k)
 			if err != nil {
 				return err
 			}
@@ -155,7 +155,7 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	}
 	sugarUseA, sugarUseB := false, false
 	sg := mustGraph(t, "only", flow.WithObserver(sugarObs))
-	if err := sg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *pulse.RunCtx) error {
+	if err := sg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *flow.RunCtx) error {
 		return flow.Only(rc, a, "走A")
 	})); err != nil {
 		t.Fatal(err)
@@ -174,8 +174,8 @@ func TestOnlyMatchesHandwrittenRecords(t *testing.T) {
 	}
 	handUseA, handUseB := false, false
 	hg := mustGraph(t, "only", flow.WithObserver(handObs))
-	if err := hg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *pulse.RunCtx) error {
-		if err := pulse.Set(rc, a, "走A"); err != nil {
+	if err := hg.Add(pulse.NewNode("route", "", nil, flow.Provides(a, b), func(rc *flow.RunCtx) error {
+		if err := flow.Set(rc, a, "走A"); err != nil {
 			return err
 		}
 		return flow.Skip(rc, b)
@@ -230,7 +230,7 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	}
 	sugarGot := map[string][]int{}
 	sg := mustGraph(t, "st", flow.WithObserver(sugarObs))
-	if err := flow.Produce(sg, "src", "", stream, func(rc *pulse.RunCtx, send func(int) error) error {
+	if err := flow.Produce(sg, "src", "", stream, func(rc *flow.RunCtx, send func(int) error) error {
 		for _, v := range values {
 			if err := send(v); err != nil {
 				return err
@@ -244,8 +244,8 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sugarMu sync.Mutex
-	consume := func(id string, k pulse.Key[<-chan int]) error {
-		return flow.Consume(sg, id, "", k, func(rc *pulse.RunCtx, v int) error {
+	consume := func(id string, k flow.Key[<-chan int]) error {
+		return flow.Consume(sg, id, "", k, func(rc *flow.RunCtx, v int) error {
 			sugarMu.Lock()
 			sugarGot[id] = append(sugarGot[id], v)
 			sugarMu.Unlock()
@@ -270,10 +270,10 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	}
 	handGot := map[string][]int{}
 	hg := mustGraph(t, "st", flow.WithObserver(handObs))
-	if err := hg.Add(pulse.NewNode("src", "", nil, flow.Provides(stream), func(rc *pulse.RunCtx) error {
+	if err := hg.Add(pulse.NewNode("src", "", nil, flow.Provides(stream), func(rc *flow.RunCtx) error {
 		ch := make(chan int)
 		defer close(ch) // 关闭只在 defer：成功 / 出错 / 取消都走它，不会双次 close
-		if err := pulse.Set(rc, stream, ch); err != nil {
+		if err := flow.Set(rc, stream, ch); err != nil {
 			return err
 		}
 		for _, v := range values {
@@ -288,8 +288,8 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := hg.Add(pulse.NewNode("fan", "", flow.Requires(stream), flow.Provides(sA, sB),
-		func(rc *pulse.RunCtx) error {
-			src, err := pulse.Get(rc, stream)
+		func(rc *flow.RunCtx) error {
+			src, err := flow.Get(rc, stream)
 			if err != nil {
 				return err
 			}
@@ -299,8 +299,8 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 					close(ch)
 				}
 			}()
-			for i, k := range []pulse.Key[<-chan int]{sA, sB} {
-				if err := pulse.Set(rc, k, chans[i]); err != nil {
+			for i, k := range []flow.Key[<-chan int]{sA, sB} {
+				if err := flow.Set(rc, k, chans[i]); err != nil {
 					return err
 				}
 			}
@@ -327,11 +327,11 @@ func TestStreamSugarMatchesHandwrittenRecords(t *testing.T) {
 	var handMu sync.Mutex
 	for _, c := range []struct {
 		id string
-		k  pulse.Key[<-chan int]
+		k  flow.Key[<-chan int]
 	}{{"sinkA", sA}, {"sinkB", sB}} {
 		id, k := c.id, c.k
-		if err := hg.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *pulse.RunCtx) error {
-			ch, err := pulse.Get(rc, k)
+		if err := hg.Add(pulse.NewNode(id, "", flow.Requires(k), nil, func(rc *flow.RunCtx) error {
+			ch, err := flow.Get(rc, k)
 			if err != nil {
 				return err
 			}

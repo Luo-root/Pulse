@@ -6,12 +6,12 @@
 
 ## 给外部调用安装切面
 
-将以下装配函数放入现有程序。导入 `context`、`time`，以及 `github.com/Luo-root/pulse/core/flow`（别名 `flow`）。`fetch` 由宿主提供，必须在请求中使用传入的上下文。`input` 应有来源，`result` 尚未被其他节点生产。
+将以下装配函数放入现有程序。导入 `context`、`time`、`github.com/Luo-root/pulse` 和 `github.com/Luo-root/pulse/flow`。`fetch` 由宿主提供，必须在请求中使用传入的上下文。`input` 应有来源，`result` 尚未被其他节点生产。
 
 ```go
 func addFetch(g *flow.Graph, input, result flow.Key[string],
 	fetch func(context.Context, string) (string, error)) error {
-	return g.Add(flow.NewNode("fetch", "调用外部服务",
+	return g.Add(pulse.NewNode("fetch", "调用外部服务",
 		flow.Requires(input), flow.Provides(result),
 		func(rc *flow.RunCtx) error {
 			request, err := flow.Get(rc, input)

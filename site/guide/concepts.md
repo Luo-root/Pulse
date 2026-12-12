@@ -21,7 +21,7 @@ Pulse 使用四个核心对象：
 
 ## Key：有名字和类型的数据
 
-将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`。`flow.NewKey[string]("summary")` 表示名为 `summary` 的字符串数据。同名、同类型的 Key 等价。在一张图内，同名键不能混用不同类型。未初始化的零 Key 不能用作输入或端口。
+`pulse.NewKey[string]("summary")` 创建一个 `flow.Key[string]`，表示名为 `summary` 的字符串数据。同名、同类型的键等价。同一张图内同名键的类型必须一致。键的零值不能用作输入或端口。
 
 节点通过 `Requires` 声明读取权限，通过 `Provides` 声明写入权限。读取未声明的输入或写入未声明的输出会返回 `ErrUndeclared`。不同类型的声明通过 `flow.Deps` 组合。
 

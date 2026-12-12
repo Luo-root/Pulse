@@ -1,64 +1,34 @@
 # Migration
 
-This page records changes to the graph, execution, checkpoint, and stream APIs. Retain existing tests and verify the module version before upgrading.
+Check the source selected by your application, then update imports and call sites. Each release tag carries its own installation and migration notes. [Installation and versions](../guide/installation.md) · [Release history](https://github.com/Luo-root/pulse/releases)
 
-## Installing v0.5.2
+## Map public entry points
 
-For v0.5.2, use the documentation and examples from that tag.
+| Existing code | Import | Purpose |
+| --- | --- | --- |
+| `New`, `NewNode`, `NewKey`, `NewPort`, `NewRegistry` from `core/flow` | `github.com/Luo-root/pulse` | Create graphs, nodes, keys, ports, and registries |
+| `pulse.Get`, `pulse.Set`, `pulse.Graph`, `pulse.Node`, `pulse.Key`, `pulse.RunCtx` | `github.com/Luo-root/pulse/flow` | Read and write slots and name workflow types |
+| Other `core/flow` entries or the corresponding workflow API from earlier root packages | `github.com/Luo-root/pulse/flow` | Declare dependencies, supply inputs, run, read results, use streams and checkpoints |
+| `core/errors` or earlier root-package error contracts | `github.com/Luo-root/pulse/fault` | Match sentinels, inspect structured errors, and classify causes |
+| `observe`, `yaml` | Original paths | Record events and assemble declarative workflows |
 
-```sh
-go get github.com/Luo-root/pulse@v0.5.2
-go list -m github.com/Luo-root/pulse
-```
+`core/flow`, `core/errors`, and the six moved root declarations are marked `Deprecated` for one minor version and scheduled for removal in the following minor. You can migrate one file at a time. The default package name of `core/flow` is also `pulse`, so give the old import an alias if the same file imports the root package.
 
-v0.5.2 requires Go 1.26.0+. Commit your application's go.mod/go.sum; for development changes or local replacements, verify the source directory and resolved version. See the [unified production comparison](production-comparison.md) for current performance, storage and recovery measurements.
+Existing calls to `pulse.New`, `pulse.NewNode`, and `pulse.NewKey` continue to work. `pulse.NewNode` accepts key references returned by `flow.Requires`, `flow.Provides`, and `Registry.ResolveKey`. `Add`, `Validate`, and `NewExecution` are methods of `Graph`. `Start` and `Wait` are methods of `Execution`. See the [quick start](../guide/quickstart.md) for a complete program.
 
-## Upgrade from v0.5.1 to v0.5.2
-
-v0.5.2 is a compatible patch and still requires Go 1.26.0 or later. Existing v0.5.1 callers need no signature changes; update the dependency and run existing regressions. The object-model, sugar, and managed-stream sections below help callers of earlier releases or transitional development APIs; these capabilities were not first introduced by this patch.
-
-This release improves sealed-definition validation reuse, shared-child assembly traversal, multi-output permission lookup, Mermaid wiring, and checkpoint declaration enumeration. Inputs, skips, aspects, quota pools, host subscriptions, and restoration records are still checked for each run. Topology now preserves cycle and stream diagnostics in visible child views beneath an invalid ancestor binding; Validate and Start continue to reject missing bindings.
-
-Benchmark tools now verify raw hashes and counts before resume writes, check actual CLI parallelism, reject invalid matrices early, and retain stdout after recovery timeouts. Nonempty older interrupted reports without a verifiable digest are rejected. Older complete reports can be checked against their final hash, while the existing same-sampler-version restriction remains.
-
-The [unified production comparison](production-comparison.md) retains original measurement dates, versions, and failure statuses; historical data are not relabeled as v0.5.2. See the [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2) for the complete changes.
+Run `go doc github.com/Luo-root/pulse/flow Graph` in your application module to see the method signatures and documentation for `Graph`. Go limits individual method lookups on aliases. Looking up the type shows the synchronized `Add` and `Validate` contracts in the public package. [flow reference](../packages/flow/)
 
 ## Migrate to the shared error package
 
-Use `github.com/Luo-root/pulse/core/errors` for `NoValue`, `SkipError`, `CheckpointError`, `CheckpointNotStarted`, `CheckpointScopeFailure`, and the sentinels below. This guide uses `pulseerrors` to distinguish it from Go's standard `errors` package. Continue to match errors with `errors.Is` and `errors.As`.
+Use `errors.Is(err, fault.ErrSkipped)` to match the skip sentinel and `errors.As` to inspect `*fault.SkipError` or `*fault.CheckpointError`. `fault.NoValue` creates a node skip signal. See the [fault reference](../packages/fault/) for the sentinels, structured errors, and their scope.
 
-`ErrUndeclared`, `ErrConflict`, `ErrGraphStarted`, `ErrGraphNotStarted`, `ErrDuplicateSource`, `ErrNextCalledTwice`, `ErrSkipped`, `ErrStreamStopped`, `ErrDeliveryExpired`.
+The writable sentinel variables in early root packages are now constants with an `Error()` method. Define application errors separately. Encoding a sentinel directly as JSON or YAML now produces an error string instead of an empty object. This includes cases where `Snapshot().Graph.Err` or `observe.Record.Err` holds a sentinel. Define an explicit error field when exposing a fixed wire format. The built-in `SlogSink` and `LineSink` use error text.
 
-Sentinels are now constants with an `Error()` method. Remove assignments to the former root variables. Define a separate application error for your own failures and use `errors.Is` to check the identity of a sentinel returned by the engine.
+## Type tags and stored runs
 
-Marshalling a sentinel directly with `encoding/json` or `gopkg.in/yaml.v3` now yields its message as a string, where it previously yielded an empty object. This applies when a field such as `Snapshot().Graph.Err` or `observe.Record.Err` directly holds a sentinel. Define an explicit error field if your application exposes a fixed data format. The built-in `SlogSink` and `LineSink` continue to use the same error text.
-
-When `SkipError`, `CheckpointError`, `CheckpointNotStarted`, or `CheckpointScopeFailure` are registered as business key types, their tags may change, including inside containers and generic instances. In the upgraded application, call `reg.TypeTagOf(name)` for each affected key on the application's Registry. Update `requires[].type`, `provides[].type`, and `seeds[].key.type` in the root and child YAML graphs. Run `yaml.Load` with that Registry and then run your workflow tests. Roll back the YAML configuration together with the old binary.
-
-Durable applications that persist business values of these types need a separate compatibility check for old records, types, and fingerprints. That verification is tracked with the Durable migration. [#593](https://github.com/Luo-root/pulse/issues/593)
-
-## Migrate to core/flow
-
-The next minor release narrows the root package's package-level API. `github.com/Luo-root/pulse` handles basic construction and node-slot reads and writes. Use `github.com/Luo-root/pulse/core/flow` for complete workflows, including dependency declarations, ports, inputs, execution, and output reads.
-
-| Exported declarations | Names retained in the root package |
-| --- | --- |
-| 5 functions | `New`, `NewNode`, `NewKey`, `Get`, `Set` |
-| 4 type aliases | `Graph`, `Node`, `Key[T]`, `RunCtx` |
-
-Import `core/flow` as `flow`. Use `flow` for the other former root workflow names, such as `flow.Requires`, `flow.Provides`, `flow.NewPort`, `flow.Inputs`, `flow.Seed`, `flow.Execution`, `flow.ReadOutput`, and `flow.SlotStateReady`. Subgraphs, aspects, concurrency options, streams, checkpoints, the Registry, events, and views also come from `flow`. For complete workflows, replace the root import with `flow "github.com/Luo-root/pulse/core/flow"` and change the workflow qualifiers to `flow`. Use `core/errors` for the names in the previous section. Use `observe` for observation records and `yaml` for YAML assembly. [core/flow reference](../packages/core/flow/)
-
-The root aliases refer to the same core types. Existing code can keep calling `pulse.New` or `pulse.NewNode` with values of `flow.Option`, `flow.KeyRef`, or `flow.Aspect`. Use `flow.Requires`, `flow.Provides`, or `Registry.ResolveKey` to obtain valid key references. `Add`, `Validate`, and `NewExecution` are methods of `Graph`. `Start` and `Wait` are methods of `Execution`.
-
-From the Pulse repository root, use commands such as `go doc ./core/flow Graph.Add` to read method documentation for aliased types.
-
-The package name in `core/flow` is `pulse`. Short tags such as `int`, `pulse.Site`, and `pulse.Stream[int]` keep their spelling. The moved types now report `github.com/Luo-root/pulse/core/flow` through `reflect.Type.PkgPath()`, including when used through root aliases. Update type matchers that depend on the defining path. Tags for generic instances containing Pulse types may include that full path, for example an application's own `payload[pulse.Site]`.
-
-Encoders may also derive type names from the defining path. For example, `encoding/gob` with `gob.Register(flow.Site{})` generates a new name for `flow.Site` values stored in interfaces. To keep the name used by existing data, use `gob.RegisterName("github.com/Luo-root/pulse.Site", flow.Site{})` in the upgraded reader and writer. For other affected types, use the corresponding names already stored in the data. The type identity and encoding changes in this section ship in a minor release.
-
-Build the application's Registry with the upgraded code. Check affected keys with `reg.TypeTagOf(name)` and update `requires[].type`, `provides[].type`, and `seeds[].key.type` in the root and child graphs. Run `yaml.Load` with the same Registry, followed by application regression tests. `yaml.Analyze` preserves tags as written in the configuration. `yaml.Load` checks them against the registered types. Roll back the configuration together with the old binary.
-
-Before upgrading a Durable application, verify `Resume` on a copy of the old records. For example, when the type label of a key such as `Payload[pulse.Site]` changes with its definition path, the old record's definition fingerprint will differ and `Resume` will return `durable.ErrConflict`. Keep the affected records and their matching binary and configuration. The paired tests cover writing and recovering records across processes with the same code version. [Durable old-record compatibility #163](https://github.com/Luo-root/pulse-durable/issues/163)
+1. **Check YAML.** Use `reg.TypeTagOf(name)` to generate `requires[].type`, `provides[].type`, and `seeds[].key.type`. For example, `flow.Site` uses `pulse.Site`, `flow.Stream[int]` uses `pulse.Stream[int]`, and `fault.CheckpointError` uses `errors.CheckpointError`. In an application type such as `Payload[flow.Site]`, the type argument can still include `github.com/Luo-root/pulse/core/flow.Site`. The registry accepts known historical spellings for the registered type. Use one spelling throughout each key and its connected ports, then check the configuration with `yaml.Load` and the real registry. `yaml.Analyze` uses the labels present in the document.
+2. **Check reflection and encoding.** Aliases preserve assignability and method sets. `reflect.Type.PkgPath()` reports the defining package, and `reflect.Type.String()` can differ from the stable tag. If your application encodes interface values with Gob, configure the stored name explicitly. For data written under the original root name, use `gob.RegisterName("github.com/Luo-root/pulse.Site", flow.Site{})` on both the reader and writer. Gob shares one registry across a process. Registering multiple names for the same type causes a panic.
+3. **Check Durable recovery.** Use copies of stored records and the matching Durable implementation to verify `Resume`, subsequent writes, and rollback. Keep the old binary, configuration, business version, codec IDs, and codec versions. Continuing an old run preserves its recorded definition digest. A new run uses stable tags to compute its definition fingerprint. A rollback target must recognize that fingerprint. A real topology or codec change still produces `durable.ErrConflict`. Distributed tasks require workers matching the original route. [Historical record support](https://github.com/Luo-root/pulse-durable/issues/163)
 
 ## Migrate to the validation report
 
@@ -131,22 +101,22 @@ Do not add Reset to a definition or cache the last Execution as its state. Cross
 
 ## Current construction entries
 
-Place this fragment in an assembly function returning `error`, with `github.com/Luo-root/pulse/core/flow` imported as `flow`. Pass an empty string for any description you want to omit.
+Import `github.com/Luo-root/pulse` and `github.com/Luo-root/pulse/flow`. Place this fragment in an assembly function returning `error`. Pass an empty string for any description you want to omit.
 
 ```go
-request := flow.NewKey[string]("request")
-result := flow.NewKey[string]("result")
-g, err := flow.New("migration-demo", "Reusable processing flow")
+request := pulse.NewKey[string]("request")
+result := pulse.NewKey[string]("result")
+g, err := pulse.New("migration-demo", "Reusable processing flow")
 if err != nil {
 	return err
 }
-if err := g.DeclareInput(flow.NewPort(request)); err != nil {
+if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(flow.NewNode("copy", "Forward the request",
+if err := g.Add(pulse.NewNode("copy", "Forward the request",
 	flow.Requires(request), flow.Provides(result),
 	func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, request)

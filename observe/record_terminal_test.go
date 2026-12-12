@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 正常跳过覆盖两段：NoValue 在 Run 内收尾，全输入 skipped 在等待后收尾。
@@ -33,22 +33,22 @@ func TestRecordObserverNormalTerminalRecords(t *testing.T) {
 				requires = flow.Requires(a, b)
 			}
 			var sourceCalls, consumerCalls int
-			if err := g.Add(pulse.NewNode("source", "正常终态", requires, flow.Provides(out), func(rc *pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("source", "正常终态", requires, flow.Provides(out), func(rc *flow.RunCtx) error {
 				sourceCalls++
 				if mode == "no-value" {
-					return coreerrors.NoValue(out.Name())
+					return fault.NoValue(out.Name())
 				}
-				return pulse.Set(rc, out, 42)
+				return flow.Set(rc, out, 42)
 			})); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.Add(pulse.NewNode("consumer", "跳过不执行", flow.Requires(out), nil, func(*pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("consumer", "跳过不执行", flow.Requires(out), nil, func(*flow.RunCtx) error {
 				consumerCalls++
 				return nil
 			})); err != nil {
 				t.Fatal(err)
 			}
-			if err := g.DeclareOutput(flow.NewPort(out)); err != nil {
+			if err := g.DeclareOutput(pulse.NewPort(out)); err != nil {
 				t.Fatal(err)
 			}
 			e, err := g.NewExecution(context.Background(), inputs)
@@ -151,13 +151,13 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 			}
 			g := mustGraph(t, "reliable-terminal", flow.WithObserver(obs))
 			out := pulse.NewKey[int]("out")
-			if err := g.Add(pulse.NewNode("n", "可靠失败不是跳过", nil, flow.Provides(out), func(rc *pulse.RunCtx) error {
-				return pulse.Set(rc, out, 7)
+			if err := g.Add(pulse.NewNode("n", "可靠失败不是跳过", nil, flow.Provides(out), func(rc *flow.RunCtx) error {
+				return flow.Set(rc, out, 7)
 			})); err != nil {
 				t.Fatal(err)
 			}
 			hooks := recordTerminalCheckpointHooks()
-			cause := fmt.Errorf("uncertain storage: %w", coreerrors.ErrSkipped)
+			cause := fmt.Errorf("uncertain storage: %w", fault.ErrSkipped)
 			if stage == "open" {
 				hooks.OpenAttempt = func(context.Context, flow.CheckpointAttemptRequest) (flow.CheckpointAttempt, error) {
 					return flow.CheckpointAttempt{}, cause
@@ -173,8 +173,8 @@ func TestRecordObserverReliableSkippedErrorRemainsFailure(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = e.Wait()
-			var failure *coreerrors.CheckpointError
-			if !errors.As(err, &failure) || !errors.Is(err, coreerrors.ErrSkipped) {
+			var failure *fault.CheckpointError
+			if !errors.As(err, &failure) || !errors.Is(err, fault.ErrSkipped) {
 				t.Fatalf("丢失可靠失败原因: %v", err)
 			}
 			if snap := e.Snapshot(); snap.Graph.Status != flow.GraphStatusFailed {
@@ -243,7 +243,7 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				if reason == flow.NodeCanceled {
 					cause = context.Canceled
 				}
-				guard := func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
+				guard := func(*flow.RunCtx, func(*flow.RunCtx) error) error {
 					if reason == flow.NodeCanceled {
 						cancel()
 					}
@@ -253,14 +253,14 @@ func TestRecordObserverFinishedOnlyGuard(t *testing.T) {
 				if mounted {
 					target = mustGraph(t, "guard-child")
 					nodeIn, nodeOut = pulse.NewKey[int]("child.in"), pulse.NewKey[int]("child.out")
-					if err := target.DeclareInput(flow.NewPort(nodeIn)); err != nil {
+					if err := target.DeclareInput(pulse.NewPort(nodeIn)); err != nil {
 						t.Fatal(err)
 					}
-					if err := target.DeclareOutput(flow.NewPort(nodeOut)); err != nil {
+					if err := target.DeclareOutput(pulse.NewPort(nodeOut)); err != nil {
 						t.Fatal(err)
 					}
 				}
-				if err := target.Add(pulse.NewNode("guarded", "提前终止", flow.Requires(nodeIn), flow.Provides(nodeOut), func(*pulse.RunCtx) error {
+				if err := target.Add(pulse.NewNode("guarded", "提前终止", flow.Requires(nodeIn), flow.Provides(nodeOut), func(*flow.RunCtx) error {
 					bodyCalls++
 					return nil
 				}, guard)); err != nil {
@@ -340,14 +340,14 @@ func TestRecordObserverFinishedOnlySuccessBoundary(t *testing.T) {
 				}
 				g := mustGraph(t, "finished-only", flow.WithObserver(flow.MultiObserver{obs, host}))
 				out := pulse.NewKey[int]("out")
-				short := func(*pulse.RunCtx, func(*pulse.RunCtx) error) error {
+				short := func(*flow.RunCtx, func(*flow.RunCtx) error) error {
 					aspects++
 					if reason == flow.NodeSkipped {
-						return coreerrors.NoValue()
+						return fault.NoValue()
 					}
 					return nil
 				}
-				if err := g.Add(pulse.NewNode("n", "短路或恢复", nil, flow.Provides(out), func(*pulse.RunCtx) error { bodies++; return nil }, short)); err != nil {
+				if err := g.Add(pulse.NewNode("n", "短路或恢复", nil, flow.Provides(out), func(*flow.RunCtx) error { bodies++; return nil }, short)); err != nil {
 					t.Fatal(err)
 				}
 				hooks := recordTerminalCheckpointHooks()

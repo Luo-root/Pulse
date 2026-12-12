@@ -18,7 +18,7 @@ go mod init example.com/pulse-quickstart
 
 ## 1. 创建程序
 
-新建 `main.go`。程序将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，用它装配和运行工作流。
+新建 `main.go`。程序用 `pulse` 创建图、节点、键与端口，用 `flow` 声明依赖、读写节点数据和读取最终报告。
 
 ```go
 package main
@@ -29,20 +29,21 @@ import (
 	"log"
 	"strings"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
-	documents := flow.NewKey[[]string]("documents")
-	summary := flow.NewKey[string]("summary")
-	report := flow.NewKey[string]("report")
+	documents := pulse.NewKey[[]string]("documents")
+	summary := pulse.NewKey[string]("summary")
+	report := pulse.NewKey[string]("report")
 
-	g, err := flow.New("documents", "生成文档报告")
+	g, err := pulse.New("documents", "生成文档报告")
 	check(err)
-	check(g.DeclareInput(flow.NewPort(documents)))
-	check(g.DeclareOutput(flow.NewPort(report)))
+	check(g.DeclareInput(pulse.NewPort(documents)))
+	check(g.DeclareOutput(pulse.NewPort(report)))
 
-	check(g.Add(flow.NewNode("summarize", "整理文档列表",
+	check(g.Add(pulse.NewNode("summarize", "整理文档列表",
 		flow.Requires(documents), flow.Provides(summary),
 		func(rc *flow.RunCtx) error {
 			docs, err := flow.Get(rc, documents)
@@ -53,7 +54,7 @@ func main() {
 			return flow.Set(rc, summary, text)
 		})))
 
-	check(g.Add(flow.NewNode("format", "生成最终报告",
+	check(g.Add(pulse.NewNode("format", "生成最终报告",
 		flow.Requires(summary), flow.Provides(report),
 		func(rc *flow.RunCtx) error {
 			text, err := flow.Get(rc, summary)

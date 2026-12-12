@@ -33,6 +33,10 @@ jobs:
         run: go build ./...
       - name: Vet
         run: go vet ./...
+      - name: 核对公开声明、方法文档和兼容签名
+        run: |
+          go run ./scripts/genfacade.go -check
+          go run ./scripts/checkapi.go
       - name: Check Core dependencies
         run: |
           set -euo pipefail
@@ -50,18 +54,29 @@ jobs:
               return 1
             done <<< "$deps"
           }
-          errors_pkg='github.com/Luo-root/pulse/core/errors'
-          flow_pkg='github.com/Luo-root/pulse/core/flow'
-          root_imports="$(go list -f '{{join .Imports " "}}' .)"
-          if [[ " $root_imports " == *" $errors_pkg "* ]]; then
-            printf '根包直接导入了 %s，错误契约应由调用方直接使用\n' "$errors_pkg" >&2
-            exit 1
-          fi
-          check_deps . "$flow_pkg" "$errors_pkg"
-          check_deps ./core/flow "$errors_pkg"
-          check_deps ./core/errors
-          check_deps ./observe "$flow_pkg" "$errors_pkg"
-          check_deps ./yaml "$flow_pkg" "$errors_pkg" 'gopkg.in/yaml.v3'
+          root='github.com/Luo-root/pulse'
+          engine="$root/internal/engine"
+          fault="$root/fault"
+          flow="$root/flow"
+          check_deps ./fault
+          check_deps ./internal/engine "$fault"
+          check_deps ./flow "$engine" "$fault"
+          check_deps . "$flow" "$engine" "$fault"
+          check_deps ./observe "$flow" "$engine" "$fault"
+          check_deps ./yaml "$root" "$flow" "$engine" "$fault" 'gopkg.in/yaml.v3'
+          check_deps ./core/flow "$root" "$flow" "$engine" "$fault"
+          check_deps ./core/errors "$fault"
+          for pkg in . ./flow ./observe ./yaml ./core/flow; do
+            imports="$(go list -f '{{join .Imports " "}}' "$pkg")"
+            if [[ "$pkg" != . && "$pkg" != ./flow && " $imports " == *" $engine "* ]]; then
+              printf '%s 绕过公开入口直接依赖引擎\n' "$pkg" >&2
+              exit 1
+            fi
+            if [[ "$pkg" != ./yaml && " $imports " == *" $fault "* ]]; then
+              printf '%s 直接依赖了错误实现\n' "$pkg" >&2
+              exit 1
+            fi
+          done
       - name: gofmt
         run: |
           go_root="$(go env GOROOT)"
@@ -222,7 +237,7 @@ jobs:
     timeout-minutes: 15
     env:
       GOWORK: "off"
-      DURABLE_SHA: 0661635687f473b178ddc323991edab95e3c46ab # Durable 迁移根包调用后的配对提交
+      DURABLE_SHA: 7f0152a19e33cea8d42e3d740c649380d1de2aed # Durable 历史定义兼容与输入重建
     defaults:
       run:
         shell: pwsh

@@ -10,15 +10,15 @@ package main
 
 import (
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
-	var g *pulse.Graph
+	var g *flow.Graph
 	a := pulse.NewKey[string]("compilefail.a")
 	out := pulse.NewKey[string]("compilefail.out")
 
-	_ = flow.Join(g, "j", "", []pulse.Key[string]{a}, out, func(_ *pulse.RunCtx, b flow.Batch[int]) (string, error) {
+	_ = flow.Join(g, "j", "", []flow.Key[string]{a}, out, func(_ *flow.RunCtx, b flow.Batch[int]) (string, error) {
 		return "", nil
 	})
 }

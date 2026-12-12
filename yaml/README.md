@@ -6,7 +6,7 @@
 
 拓扑由 YAML 声明，宿主登记的具名工厂只提供节点执行体 `flow.RunFunc`，不返回 Node，不决定接线。本包提供 YAML 入口，没有单独的 JSON 入口。
 
-本包通过 `core/flow` 装配图，使用 `core/errors` 的共享哨兵，并用 `gopkg.in/yaml.v3` 和标准库读取配置。示例将 `core/flow` 导入为 `flow`，用于声明键、登记节点运行函数和管理注册表。
+本包用 `gopkg.in/yaml.v3` 解析配置，调用 `pulse` 的构造器和 `flow` 的装配接口，使用 `fault` 的共享错误。示例通过 `pulse.NewRegistry` 创建注册表，登记类型化键和节点运行函数。
 
 ## 安装
 
@@ -24,7 +24,8 @@ import (
 	"fmt"
 	"log"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -51,8 +52,8 @@ func main() {
 }
 
 func run() error {
-	items := flow.NewKey[[]string]("items")
-	reg := flow.NewRegistry()
+	items := pulse.NewKey[[]string]("items")
+	reg := pulse.NewRegistry()
 	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
@@ -132,7 +133,7 @@ LoadOptions 没有 context 字段。图定义不持有生命周期；执行的 c
 
 | 接口 | 契约 |
 |---|---|
-| `flow.NewRegistry()` | 创建独立的装配期注册表 |
+| `pulse.NewRegistry()` | 创建独立的装配期注册表 |
 | `flow.RegisterKey(reg, key)` | 登记 Key 的名字与真实 Go 类型；同名同类型重复登记允许，同名异类型报错 |
 | `reg.Register(name, run)` | 登记具名 `flow.RunFunc`，即 `func(*flow.RunCtx) error`；同名重复报错 |
 | `reg.TypeTagOf(name)` | 返回 `(string, bool)`，用于获取文档应使用的类型记号 |
@@ -143,7 +144,7 @@ LoadOptions 没有 context 字段。图定义不持有生命周期；执行的 c
 
 ### type 记号
 
-Load 要求 KeySpec 的 `type` 与登记键的 `reflect.Type.String()` 完全一致。它不是任意昵称，也不是 Go import alias。
+`Load` 通过 `Registry.ResolveKey` 解析 `KeySpec` 中的 `name` 和 `type`。用 `reg.TypeTagOf(name)` 查询登记键的稳定标签。已知的历史拼写可用于读取旧配置，编写新配置时请在同一键和绑定两端统一使用查询到的标签。
 
 | 登记的 Go 类型 | 常见 type 记号 |
 |---|---|
@@ -153,8 +154,11 @@ Load 要求 KeySpec 的 `type` 与登记键的 `reflect.Type.String()` 完全一
 | 当前 main 包中定义的 `Doc` | `main.Doc`，列表为 `[]main.Doc` |
 | model 包中定义的 `Doc` | `model.Doc`，列表为 `[]model.Doc` |
 | `any` | `interface {}` |
+| `flow.Site` | `pulse.Site` |
+| `flow.Stream[int]` | `pulse.Stream[int]` |
+| `fault.CheckpointError` | `errors.CheckpointError` |
 
-命名类型保留包名和类型名；类型别名沿用它指向的真实类型。包的导入别名不会改变反射记号。排查类型不符时，以 TypeTagOf 的返回值或错误中的期望值为准，不应手工猜测 `[]Doc` 一类缩写。
+导入别名不影响类型标签。包含 Pulse 类型的复合类型或泛型，当前的反射字符串可能与稳定标签不同。`Analyze` 按文档中的标签检查一致性。`Load` 还会核对登记的真实 Go 类型。 [迁移说明](../site/reference/migration.md)
 
 ## YAML 字段参考
 
@@ -197,7 +201,7 @@ GraphSpec 不再包含自己的 graphs 表；嵌套通过引用顶层 graphs 中
 
 每个节点必须在 uses 与 graph 中选择一个。子图节点至少有一条 in 或 out 绑定。requires / provides 可显式写 `[]`，便于显示没有输入或输出。
 
-当前语法没有顶层输出端口字段，也没有 `fix:` 字段。provides 声明节点可写的键，不会自动声明根图的宿主出口；需要读取宿主结果时，应在执行前用 Go 的 DeclareOutput 声明出口，并按 [ReadOutput 示例](../examples_test.go)持有 Execution 读取。
+当前语法没有顶层输出端口字段，也没有 `fix:` 字段。`provides` 声明节点可写的键。宿主需要读取结果时，应在执行前调用 `DeclareOutput` 声明出口，并保留 `Execution` 句柄读取结果。 [ReadOutput 示例](../flow/examples_test.go)
 
 ### timeout 与 retry
 
@@ -363,7 +367,7 @@ nodes:
 | 问题 | 处理 |
 |---|---|
 | Analyze 成功，Load 却说工厂不存在？ | Analyze 不依赖宿主 Registry；登记 uses 对应的 RunFunc |
-| `[]Doc` 为什么与登记表不符？ | 通过 TypeTagOf 获取真实反射类型记号，命名类型通常包含包名 |
+| `[]Doc` 为什么与登记表不符？ | 通过 TypeTagOf 获取稳定标签，命名类型通常包含包名 |
 | Load 成功，Run 仍报缺来源或缺输入？ | Load 留给根层后续装配和本轮供值；检查入口声明、Inputs 和根层 Topology.Problems |
 | YAML 的 observer 为什么没有效果？ | 这是提示字段；根观察者用 LoadOptions.Graph，子图独立出口用 ObserverFor |
 | 子图需要读取文件怎么办？ | 根层 resolver 读文件得到类型正确的值，再通过 in 传入 |
@@ -374,6 +378,6 @@ nodes:
 
 - [声明式装图指南](https://luo-root.github.io/pulse/guide/assembly)
 - [Load、SeedPlan 与文档字段](load.go)、[Analyze](analyze.go)、[子图装配](subgraph.go)
-- [Registry 与类型登记](../core/flow/key.go)、[输入转换](../core/flow/inputs.go)、[Retry / Timeout](../core/flow/aspect.go)
-- [静态子图核心契约](../core/flow/sub.go)、[宿主结果读取示例](../examples_test.go)
+- [Registry 与类型登记](../internal/engine/key.go)、[输入转换](../internal/engine/inputs.go)、[Retry / Timeout](../internal/engine/aspect.go)
+- [静态子图核心契约](../internal/engine/sub.go)、[宿主结果读取示例](../flow/examples_test.go)
 - [设计说明](../docs/design/pulse.md)中的装配部分

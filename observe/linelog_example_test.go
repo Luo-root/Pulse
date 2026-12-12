@@ -9,7 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 

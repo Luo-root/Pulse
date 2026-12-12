@@ -4,15 +4,15 @@ Pulse provides a graph execution core, with optional observation and YAML assemb
 
 ## Packages and dependencies
 
-| Import path | Responsibility | Dependencies | Reference |
+| Import path | Responsibility | Direct imports (standard library omitted) | Reference |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | Basic graph, node, and key constructors and convenience node-slot reads and writes | Standard library plus `core/flow` in the same module | [Go API documentation](https://pkg.go.dev/github.com/Luo-root/pulse) · [Current source](https://github.com/Luo-root/pulse) |
-| `github.com/Luo-root/pulse/core/flow` | Graph definition, execution, nodes and ports, subgraphs, aspects, streams, checkpoint bridge, and state views | Standard library and `core/errors` in the same module | [core/flow package reference](/en/packages/core/flow/) |
-| `github.com/Luo-root/pulse/core/errors` | Public sentinels, structured errors, and cause checks | Standard library | [core/errors package reference](/en/packages/core/errors/) · [Errors and troubleshooting](/en/reference/errors) |
-| `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured Records for text, slog, memory or asynchronous output | `core/flow`, standard library | [observe package reference](/en/packages/observe/) |
-| `github.com/Luo-root/pulse/yaml` | Assembles YAML graphs from registered Run bodies and produces input plans or static topology | `core/flow`, `core/errors`, `gopkg.in/yaml.v3`, standard library | [yaml package reference](/en/packages/yaml/) |
+| `github.com/Luo-root/pulse` | The five constructors `New`, `NewNode`, `NewKey`, `NewPort`, and `NewRegistry` | `flow`, `internal/engine` | [Quick start](/en/guide/quickstart) · [Current source](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse/flow` | Workflow types, slot access, dependency declarations, execution, streams, checkpoints, and state views | `internal/engine` | [flow reference](/en/packages/flow/) |
+| `github.com/Luo-root/pulse/fault` | Public sentinels, structured errors, and cause checks | None | [fault reference](/en/packages/fault/) · [Errors and troubleshooting](/en/reference/errors) |
+| `github.com/Luo-root/pulse/observe` | Converts Observer callbacks into structured records | `flow` | [observe reference](/en/packages/observe/) |
+| `github.com/Luo-root/pulse/yaml` | Assembles a graph, produces an input plan, or previews static topology | `pulse`, `flow`, `fault`, `gopkg.in/yaml.v3` | [yaml reference](/en/packages/yaml/) |
 
-Use `core/flow` for dependency declarations, ports, inputs, execution, and output reads in a complete workflow. The root package keeps only basic constructors and convenience node-slot reads and writes. Types from both packages interoperate. `observe` and `yaml` import `core/flow` directly and can be used independently.
+`internal/engine` implements workflow objects and execution inside the module and depends on `fault`. Applications create objects with `pulse` and use them through `flow`. For example, `pulse.New` returns a `*flow.Graph`. Call `g.Add` to assemble the graph and `g.Validate` to check it. Run `go doc github.com/Luo-root/pulse/flow Graph` to look up methods. [Migration guide](../reference/migration.md)
 
 ## Find the right reference
 

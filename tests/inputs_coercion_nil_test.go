@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	p "github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -20,9 +20,9 @@ func inputsCoercionNilOK(t *testing.T, err error) {
 	}
 }
 
-func inputsCoercionNilGraph(t *testing.T, id string) *p.Graph {
+func inputsCoercionNilGraph(t *testing.T, id string) *flow.Graph {
 	t.Helper()
-	g, err := p.New(id, "")
+	g, err := pulse.New(id, "")
 	inputsCoercionNilOK(t, err)
 	return g
 }
@@ -32,19 +32,19 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 	t.Helper()
 	for _, mode := range []string{"SeedByName", "FixByName"} {
 		t.Run(mode, func(t *testing.T) {
-			key := p.NewKey[T]("value")
-			reg := flow.NewRegistry()
+			key := pulse.NewKey[T]("value")
+			reg := pulse.NewRegistry()
 			inputsCoercionNilOK(t, flow.RegisterKey(reg, key))
 			typeTag := reflect.TypeFor[T]().String()
 			g := inputsCoercionNilGraph(t, "coercion")
-			inputsCoercionNilOK(t, g.DeclareInput(flow.NewPort(key)))
-			inputsCoercionNilOK(t, g.DeclareOutput(flow.NewPort(key)))
-			inputsCoercionNilOK(t, g.Add(p.NewNode("read", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
+			inputsCoercionNilOK(t, g.DeclareInput(pulse.NewPort(key)))
+			inputsCoercionNilOK(t, g.DeclareOutput(pulse.NewPort(key)))
+			inputsCoercionNilOK(t, g.Add(pulse.NewNode("read", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 				got, ready, skipped, err := flow.TryGet(rc, key)
 				if err != nil || !ready || skipped || !reflect.DeepEqual(got, want) {
 					return fmt.Errorf("TryGet = (%#v, %t, %t, %v), want (%#v, true, false, nil)", got, ready, skipped, err, want)
 				}
-				got, err = p.Get(rc, key)
+				got, err = flow.Get(rc, key)
 				if err != nil || !reflect.DeepEqual(got, want) {
 					return fmt.Errorf("Get = (%#v, %v), want (%#v, nil)", got, err, want)
 				}
@@ -59,8 +59,8 @@ func inputsCoercionNilValue[T any](t *testing.T, raw any, want T) {
 				bind, err := flow.FixByName(reg, key.Name(), typeTag, raw)
 				inputsCoercionNilOK(t, err)
 				parent := inputsCoercionNilGraph(t, "parent")
-				output = p.NewKey[T]("parent.value")
-				inputsCoercionNilOK(t, parent.DeclareOutput(flow.NewPort(output)))
+				output = pulse.NewKey[T]("parent.value")
+				inputsCoercionNilOK(t, parent.DeclareOutput(pulse.NewPort(output)))
 				inputsCoercionNilOK(t, flow.Sub(parent, "child", "", []flow.SubBind{bind, flow.Out(key, output)}, g))
 				g = parent
 			}
@@ -145,8 +145,8 @@ func TestInputsCoercionPreservesNilContainers(t *testing.T) {
 // typed nil 只在支持的容器形状之间保留；不能靠 nil 绕过结构、标量或长度检查。
 func inputsCoercionNilReject[T any](t *testing.T, raw any, detail string) {
 	t.Helper()
-	key := p.NewKey[T]("value")
-	reg := flow.NewRegistry()
+	key := pulse.NewKey[T]("value")
+	reg := pulse.NewRegistry()
 	inputsCoercionNilOK(t, flow.RegisterKey(reg, key))
 	for _, mode := range []string{"SeedByName", "FixByName"} {
 		t.Run(mode, func(t *testing.T) {
@@ -215,11 +215,11 @@ func TestInputsCoercionRejectsUnsupportedNilConversions(t *testing.T) {
 func TestYAMLInputMapKeyCollision(t *testing.T) {
 	for _, collision := range []bool{true, false} {
 		t.Run(fmt.Sprint("collision=", collision), func(t *testing.T) {
-			key := p.NewKey[map[int]string]("mapping")
-			reg := flow.NewRegistry()
+			key := pulse.NewKey[map[int]string]("mapping")
+			reg := pulse.NewRegistry()
 			flow.MustRegisterKey(reg, key)
-			reg.MustRegister("reader", func(rc *p.RunCtx) error {
-				got, err := p.Get(rc, key)
+			reg.MustRegister("reader", func(rc *flow.RunCtx) error {
+				got, err := flow.Get(rc, key)
 				if err != nil {
 					return err
 				}

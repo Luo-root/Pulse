@@ -7,7 +7,8 @@ import (
 	"os"
 	"time"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	goyaml "gopkg.in/yaml.v3"
 )
 
@@ -197,12 +198,12 @@ func newRootGraph(id, description string, opts LoadOptions) (*flow.Graph, error)
 	if opts.MaxRunning > 0 {
 		o = append(o, flow.WithMaxRunning(opts.MaxRunning))
 	}
-	return flow.New(id, description, o...)
+	return pulse.New(id, description, o...)
 }
 
 // newTemplateGraph 只借用根的默认声明；模板不携带宿主节点、端口或共享子图。
 func newTemplateGraph(id string, root *flow.Graph) (*flow.Graph, error) {
-	return flow.New(id, "", root.Defaults())
+	return pulse.New(id, "", root.Defaults())
 }
 
 // Load 把 YAML 文档装成 Graph + SeedPlan。

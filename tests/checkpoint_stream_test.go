@@ -13,9 +13,9 @@ import (
 	"testing/synctest"
 	"time"
 
-	p "github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func publicCheckpointStreamHooks() flow.CheckpointHooks {
@@ -76,8 +76,8 @@ func TestCheckpointStreamDeclarationIdentity(t *testing.T) {
 	checkCheckpointAggregateDeclaration[*flow.Stream[int]](t)
 
 	g := managedPublicGraph(t, "stream-alias")
-	key := p.NewKey[alias]("stream")
-	managedPublicOK(t, g.DeclareInput(flow.NewPort(key)))
+	key := pulse.NewKey[alias]("stream")
+	managedPublicOK(t, g.DeclareInput(pulse.NewPort(key)))
 	if got := g.CheckpointPorts()[0].Key.Element; got != reflect.TypeFor[int]() {
 		t.Fatalf("Stream alias element = %v, want int", got)
 	}
@@ -94,9 +94,9 @@ func TestCheckpointStreamDeclarationIdentity(t *testing.T) {
 func checkCheckpointAggregateDeclaration[T any](t *testing.T) {
 	t.Helper()
 	child := managedPublicGraph(t, "child")
-	key := p.NewKey[T]("envelope")
-	managedPublicOK(t, child.DeclareInput(flow.NewPort(key)))
-	managedPublicOK(t, child.Add(p.NewNode("reader", "", flow.Requires(key), nil, nil)))
+	key := pulse.NewKey[T]("envelope")
+	managedPublicOK(t, child.DeclareInput(pulse.NewPort(key)))
+	managedPublicOK(t, child.Add(pulse.NewNode("reader", "", flow.Requires(key), nil, nil)))
 	root := managedPublicGraph(t, "root")
 	managedPublicOK(t, flow.Sub(root, "mount", "", []flow.SubBind{flow.FixSkip(key)}, child))
 	if got := root.CheckpointPorts()[0].Key.Element; got != nil {
@@ -113,20 +113,20 @@ func checkCheckpointAggregateDeclaration[T any](t *testing.T) {
 	if err := e.Start(); err == nil || !strings.Contains(err.Error(), `"envelope"`) || !strings.Contains(err.Error(), "stream endpoint") {
 		t.Fatalf("Start for %v = %v, want key-specific rejection", reflect.TypeFor[T](), err)
 	}
-	if started || !errors.Is(e.Wait(), coreerrors.ErrGraphNotStarted) {
+	if started || !errors.Is(e.Wait(), fault.ErrGraphNotStarted) {
 		t.Fatal("rejected execution started")
 	}
-	managedPublicOK(t, root.Add(p.NewNode("after-root", "", nil, nil, nil)))
-	managedPublicOK(t, child.Add(p.NewNode("after-child", "", nil, nil, nil)))
+	managedPublicOK(t, root.Add(pulse.NewNode("after-root", "", nil, nil, nil)))
+	managedPublicOK(t, child.Add(pulse.NewNode("after-child", "", nil, nil, nil)))
 	other := managedPublicGraph(t, "other")
-	managedPublicOK(t, other.Add(p.NewNode("unrelated", "", nil, nil, nil)))
+	managedPublicOK(t, other.Add(pulse.NewNode("unrelated", "", nil, nil, nil)))
 	managedPublicOK(t, other.Validate().Err())
 }
 
 func TestCheckpointRejectsEndpointHiddenInInterface(t *testing.T) {
 	g := managedPublicGraph(t, "hidden-stream")
-	key := p.NewKey[any]("envelope")
-	managedPublicOK(t, g.DeclareInput(flow.NewPort(key)))
+	key := pulse.NewKey[any]("envelope")
+	managedPublicOK(t, g.DeclareInput(pulse.NewPort(key)))
 	var inputs flow.Inputs
 	managedPublicOK(t, flow.Seed(&inputs, key, any(struct{ Value any }{Value: flow.Stream[int]{}})))
 	e, err := g.NewExecution(t.Context(), inputs, flow.WithExecCheckpoint("root", publicCheckpointStreamHooks()))
@@ -139,9 +139,9 @@ func TestCheckpointRejectsEndpointHiddenInInterface(t *testing.T) {
 
 func TestCheckpointFourHooksStillSupportOrdinaryNodes(t *testing.T) {
 	g := managedPublicGraph(t, "ordinary-checkpoint")
-	key := p.NewKey[int]("result")
-	managedPublicOK(t, g.Add(p.NewNode("source", "旧四钩子继续合法", nil, flow.Provides(key), func(rc *p.RunCtx) error { return p.Set(rc, key, 42) })))
-	managedPublicOK(t, g.DeclareOutput(flow.NewPort(key)))
+	key := pulse.NewKey[int]("result")
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "旧四钩子继续合法", nil, flow.Provides(key), func(rc *flow.RunCtx) error { return flow.Set(rc, key, 42) })))
+	managedPublicOK(t, g.DeclareOutput(pulse.NewPort(key)))
 	hooks := publicCheckpointStreamHooks()
 	hooks.StreamHooks = nil
 	e, err := g.NewExecution(managedPublicContext(t), flow.Inputs{}, flow.WithExecCheckpoint("root", hooks))
@@ -157,9 +157,9 @@ func TestCheckpointFourHooksStillSupportOrdinaryNodes(t *testing.T) {
 
 func TestCheckpointActiveSourceContinuesFromPublicPosition(t *testing.T) {
 	g := managedPublicGraph(t, "resume-source", flow.WithMaxRunning(1))
-	key := p.NewKey[flow.Stream[int]]("stream")
+	key := pulse.NewKey[flow.Stream[int]]("stream")
 	var values []int
-	managedPublicOK(t, g.Add(p.NewNode("source", "按持久游标续读", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "按持久游标续读", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key, flow.WithBuffer(2), flow.WithStreamSource("number-log", true))
 		if err != nil {
 			return err
@@ -170,8 +170,8 @@ func TestCheckpointActiveSourceContinuesFromPublicPosition(t *testing.T) {
 		}
 		return writer.SendAt(30, 3)
 	})))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "跳过已确认前缀，收到尾部与新消息", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "跳过已确认前缀，收到尾部与新消息", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -217,16 +217,16 @@ func TestCheckpointActiveSourceContinuesFromPublicPosition(t *testing.T) {
 
 func TestCheckpointManagedIORejectsOrdinaryRetryFrame(t *testing.T) {
 	g := managedPublicGraph(t, "retry-stream")
-	key := p.NewKey[flow.Stream[int]]("stream")
-	managedPublicOK(t, g.Add(p.NewNode("source", "普通 Retry 不能换流", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	key := pulse.NewKey[flow.Stream[int]]("stream")
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "普通 Retry 不能换流", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key, flow.WithStreamSource("source", true))
 		if err != nil {
 			return err
 		}
 		return writer.Send(1)
 	}, flow.Retry(2, 0))))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "读取", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "读取", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -272,50 +272,50 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 	t.Helper()
 	root := managedPublicGraph(t, "root")
 	child := managedPublicGraph(t, "child")
-	source := p.NewKey[flow.Stream[int]]("source")
-	port := p.NewKey[flow.Stream[int]]("port")
-	out := p.NewKey[flow.Stream[int]]("out")
-	childOutput := p.NewKey[flow.Stream[int]]("child-output")
-	managedPublicOK(t, child.DeclareInput(flow.NewPort(port)))
+	source := pulse.NewKey[flow.Stream[int]]("source")
+	port := pulse.NewKey[flow.Stream[int]]("port")
+	out := pulse.NewKey[flow.Stream[int]]("out")
+	childOutput := pulse.NewKey[flow.Stream[int]]("child-output")
+	managedPublicOK(t, child.DeclareInput(pulse.NewPort(port)))
 	childOut := port
 	transparent := relay == "" || relay == "plain"
 	if relay != "" {
 		// 同一份定义在不同位置中转，两次各自重命名入口和出口。
 		passthrough := managedPublicGraph(t, "passthrough")
-		inner := p.NewKey[flow.Stream[int]]("inside")
-		between := p.NewKey[flow.Stream[int]]("between")
-		childOut = p.NewKey[flow.Stream[int]]("relayed")
-		managedPublicOK(t, passthrough.DeclareInput(flow.NewPort(inner)))
-		managedPublicOK(t, passthrough.DeclareOutput(flow.NewPort(inner)))
+		inner := pulse.NewKey[flow.Stream[int]]("inside")
+		between := pulse.NewKey[flow.Stream[int]]("between")
+		childOut = pulse.NewKey[flow.Stream[int]]("relayed")
+		managedPublicOK(t, passthrough.DeclareInput(pulse.NewPort(inner)))
+		managedPublicOK(t, passthrough.DeclareOutput(pulse.NewPort(inner)))
 		var aspects []flow.Aspect
 		if relay == "node-aspect" {
-			aspects = append(aspects, func(rc *p.RunCtx, _ func(*p.RunCtx) error) error {
+			aspects = append(aspects, func(rc *flow.RunCtx, _ func(*flow.RunCtx) error) error {
 				return flow.Skip(rc, childOut)
 			})
 		}
 		managedPublicOK(t, flow.Sub(child, "first", "", []flow.SubBind{flow.In(port, inner), flow.Out(inner, between)}, passthrough))
 		managedPublicOK(t, flow.Sub(child, "second", "", []flow.SubBind{flow.In(between, inner), flow.Out(inner, childOut)}, passthrough, aspects...))
 	}
-	managedPublicOK(t, child.DeclareOutput(flow.NewPort(childOut)))
-	managedPublicOK(t, root.DeclareOutput(flow.NewPort(out)))
+	managedPublicOK(t, child.DeclareOutput(pulse.NewPort(childOut)))
+	managedPublicOK(t, root.DeclareOutput(pulse.NewPort(out)))
 	binds := []flow.SubBind{flow.In(source, port), flow.Out(childOut, out)}
 	provides := flow.Provides[flow.Stream[int]]()
 	if confirmedFailure {
 		// 已确认失败时子图不启动，只有透传出口有父侧来源。
-		managedPublicOK(t, child.DeclareOutput(flow.NewPort(childOutput)))
-		managedPublicOK(t, root.DeclareOutput(flow.NewPort(childOutput)))
+		managedPublicOK(t, child.DeclareOutput(pulse.NewPort(childOutput)))
+		managedPublicOK(t, root.DeclareOutput(pulse.NewPort(childOutput)))
 		binds = append(binds, flow.Out(childOutput, childOutput))
 		provides = flow.Provides(childOutput)
 	}
 	childErr := errors.New("optional child failed")
 	childRuns := 0
-	managedPublicOK(t, child.Add(p.NewNode("optional", "", nil, provides, func(*p.RunCtx) error {
+	managedPublicOK(t, child.Add(pulse.NewNode("optional", "", nil, provides, func(*flow.RunCtx) error {
 		childRuns++
 		return childErr
 	})))
 
 	release := make(chan struct{})
-	managedPublicOK(t, root.Add(p.NewNode("source", "", nil, flow.Provides(source), func(rc *p.RunCtx) error {
+	managedPublicOK(t, root.Add(pulse.NewNode("source", "", nil, flow.Provides(source), func(rc *flow.RunCtx) error {
 		select {
 		case <-release:
 		case <-rc.Context().Done():
@@ -330,10 +330,10 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 		}
 		return writer.Send(42)
 	})))
-	recoverChild := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+	recoverChild := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		err := next(rc)
 		if confirmedFailure {
-			if _, ok := err.(*coreerrors.CheckpointScopeFailure); !ok {
+			if _, ok := err.(*fault.CheckpointScopeFailure); !ok {
 				return fmt.Errorf("mount returned %v, want confirmed child failure", err)
 			}
 		} else if err != childErr {
@@ -348,11 +348,11 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 		// 上游仍未打开，挂载切面也不能另开端点或将已绑定的出口写成 skipped。
 		_, openErr := flow.OpenStream(rc, out, flow.WithStreamSource("alias", true))
 		skipErr := flow.Skip(rc, out)
-		retryErr := flow.Retry(1, 0)(rc, func(attempt *p.RunCtx) error {
-			return p.Set(attempt, out, flow.Stream[int]{})
+		retryErr := flow.Retry(1, 0)(rc, func(attempt *flow.RunCtx) error {
+			return flow.Set(attempt, out, flow.Stream[int]{})
 		})
 		close(release)
-		if !errors.Is(openErr, coreerrors.ErrConflict) || !errors.Is(skipErr, coreerrors.ErrConflict) || !errors.Is(retryErr, coreerrors.ErrConflict) {
+		if !errors.Is(openErr, fault.ErrConflict) || !errors.Is(skipErr, fault.ErrConflict) || !errors.Is(retryErr, fault.ErrConflict) {
 			return fmt.Errorf("writes to bound stream: OpenStream=%v Skip=%v Retry Set=%v, want ErrConflict", openErr, skipErr, retryErr)
 		}
 		return nil
@@ -367,7 +367,7 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 			if relay != "" && relay != "legacy" {
 				return nil, req.ScopeFailureWithNestedPassThrough()
 			}
-			return nil, &coreerrors.CheckpointScopeFailure{Scope: req.Attempt}
+			return nil, &fault.CheckpointScopeFailure{Scope: req.Attempt}
 		}
 	}
 	var opens atomic.Int32
@@ -393,7 +393,7 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 	ctx := managedPublicContext(t)
 	opts := []flow.ExecOption{flow.WithExecCheckpoint("root", hooks)}
 	if relay == "inherited-aspect" {
-		opts = append(opts, flow.WithExecAspects(func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+		opts = append(opts, flow.WithExecAspects(func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			if rc.NodeID() == "second" {
 				return flow.Skip(rc, childOut)
 			}
@@ -413,7 +413,7 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 	managedPublicOK(t, e.Start())
 	delivery, err := sub.Receive(ctx)
 	if skipSource {
-		if !errors.Is(err, coreerrors.ErrSkipped) {
+		if !errors.Is(err, fault.ErrSkipped) {
 			e.Cancel()
 			t.Fatalf("Receive: %v, want ErrSkipped. Wait: %v", err, e.Wait())
 		}
@@ -425,7 +425,7 @@ func testCheckpointSubLiveOutputSource(t *testing.T, confirmedFailure, skipSourc
 		managedPublicOK(t, delivery.Ack())
 	}
 	if childSub != nil {
-		if _, err := childSub.Receive(ctx); !errors.Is(err, coreerrors.ErrSkipped) {
+		if _, err := childSub.Receive(ctx); !errors.Is(err, fault.ErrSkipped) {
 			e.Cancel()
 			t.Fatalf("child-owned output: %v, want ErrSkipped. Wait: %v", err, e.Wait())
 		}
@@ -466,20 +466,20 @@ func testCheckpointSubUnopenedStream(t *testing.T, mode string) {
 	defer cancel()
 	root := managedPublicGraph(t, "root")
 	child := managedPublicGraph(t, "child")
-	inside, outside := p.NewKey[flow.Stream[int]]("inside"), p.NewKey[flow.Stream[int]]("outside")
+	inside, outside := pulse.NewKey[flow.Stream[int]]("inside"), pulse.NewKey[flow.Stream[int]]("outside")
 	business := errors.New("failed before opening stream")
-	source := p.NewNode("source", "", nil, flow.Provides(inside), func(*p.RunCtx) error { return business })
-	managedPublicOK(t, child.DeclareOutput(flow.NewPort(inside)))
+	source := pulse.NewNode("source", "", nil, flow.Provides(inside), func(*flow.RunCtx) error { return business })
+	managedPublicOK(t, child.DeclareOutput(pulse.NewPort(inside)))
 	if mode == "nested" {
 		leaf := managedPublicGraph(t, "leaf")
 		managedPublicOK(t, leaf.Add(source))
-		managedPublicOK(t, leaf.DeclareOutput(flow.NewPort(inside)))
+		managedPublicOK(t, leaf.DeclareOutput(pulse.NewPort(inside)))
 		managedPublicOK(t, flow.Sub(child, "relay", "", []flow.SubBind{flow.Out(inside, inside)}, leaf))
 	} else {
 		managedPublicOK(t, child.Add(source))
 	}
-	managedPublicOK(t, root.DeclareOutput(flow.NewPort(outside)))
-	catch := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+	managedPublicOK(t, root.DeclareOutput(pulse.NewPort(outside)))
+	catch := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		err := next(rc)
 		if mode != "unhandled" && errors.Is(err, business) {
 			return nil
@@ -546,13 +546,13 @@ func testCheckpointSubUnopenedStream(t *testing.T, mode string) {
 		if err := e.Wait(); !errors.Is(err, storeErr) || e.Snapshot().Nodes[0].Outputs[0].State != flow.SlotStatePending {
 			t.Fatalf("failed store commit published the outlet: Wait=%v", err)
 		}
-		if err := <-received; err == nil || errors.Is(err, coreerrors.ErrSkipped) {
+		if err := <-received; err == nil || errors.Is(err, fault.ErrSkipped) {
 			t.Fatalf("failed store commit exposed a skip: Receive=%v", err)
 		}
 		return
 	}
 	confirm <- nil
-	if err := <-received; !errors.Is(err, coreerrors.ErrSkipped) {
+	if err := <-received; !errors.Is(err, fault.ErrSkipped) {
 		t.Fatalf("Receive=%v, want ErrSkipped", err)
 	}
 	managedPublicOK(t, e.Wait())
@@ -568,22 +568,22 @@ func TestCheckpointSubUnopenedStreamThroughLateRelay(t *testing.T) {
 		root := managedPublicGraph(t, "root")
 		child := managedPublicGraph(t, "child")
 		relay := managedPublicGraph(t, "relay")
-		inside := p.NewKey[flow.Stream[int]]("inside")
-		outside := p.NewKey[flow.Stream[int]]("outside")
-		feed := p.NewKey[flow.Stream[int]]("feed")
-		inlet := p.NewKey[flow.Stream[int]]("inlet")
-		port := p.NewKey[flow.Stream[int]]("port")
-		result := p.NewKey[flow.Stream[int]]("result")
+		inside := pulse.NewKey[flow.Stream[int]]("inside")
+		outside := pulse.NewKey[flow.Stream[int]]("outside")
+		feed := pulse.NewKey[flow.Stream[int]]("feed")
+		inlet := pulse.NewKey[flow.Stream[int]]("inlet")
+		port := pulse.NewKey[flow.Stream[int]]("port")
+		result := pulse.NewKey[flow.Stream[int]]("result")
 		business := errors.New("failed before opening stream")
-		managedPublicOK(t, child.Add(p.NewNode("source", "", nil, flow.Provides(inside), func(*p.RunCtx) error { return business })))
-		managedPublicOK(t, child.DeclareInput(flow.NewPort(inlet)))
-		managedPublicOK(t, child.DeclareOutput(flow.NewPort(inside), flow.NewPort(inlet)))
-		managedPublicOK(t, relay.DeclareInput(flow.NewPort(port)))
-		managedPublicOK(t, relay.DeclareOutput(flow.NewPort(port)))
-		managedPublicOK(t, root.DeclareOutput(flow.NewPort(result)))
+		managedPublicOK(t, child.Add(pulse.NewNode("source", "", nil, flow.Provides(inside), func(*flow.RunCtx) error { return business })))
+		managedPublicOK(t, child.DeclareInput(pulse.NewPort(inlet)))
+		managedPublicOK(t, child.DeclareOutput(pulse.NewPort(inside), pulse.NewPort(inlet)))
+		managedPublicOK(t, relay.DeclareInput(pulse.NewPort(port)))
+		managedPublicOK(t, relay.DeclareOutput(pulse.NewPort(port)))
+		managedPublicOK(t, root.DeclareOutput(pulse.NewPort(result)))
 		managedPublicOK(t, flow.Sub(root, "relay", "", []flow.SubBind{flow.In(outside, port), flow.Out(port, feed)}, relay))
 		managedPublicOK(t, flow.Sub(root, "mount", "", []flow.SubBind{flow.Out(inside, outside), flow.In(feed, inlet), flow.Out(inlet, result)}, child,
-			func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+			func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 				if err := next(rc); !errors.Is(err, business) {
 					return err
 				}
@@ -655,7 +655,7 @@ func TestCheckpointSubUnopenedStreamThroughLateRelay(t *testing.T) {
 		default:
 		}
 		close(confirm)
-		if err := <-received; !errors.Is(err, coreerrors.ErrSkipped) {
+		if err := <-received; !errors.Is(err, fault.ErrSkipped) {
 			t.Fatalf("Receive=%v, want ErrSkipped", err)
 		}
 		managedPublicOK(t, e.Wait())
@@ -692,21 +692,21 @@ func testCheckpointSubStreamCommitCycle(t *testing.T, mounts, failed int, restor
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	root := managedPublicGraph(t, "root")
-	owned, outputs := make([]p.Key[flow.Stream[int]], mounts), make([]p.Key[flow.Stream[int]], mounts)
+	owned, outputs := make([]flow.Key[flow.Stream[int]], mounts), make([]flow.Key[flow.Stream[int]], mounts)
 	for i := range owned {
-		owned[i] = p.NewKey[flow.Stream[int]](fmt.Sprintf("owned-%d", i))
-		outputs[i] = p.NewKey[flow.Stream[int]](fmt.Sprintf("out-%d", i))
-		managedPublicOK(t, root.DeclareOutput(flow.NewPort(outputs[i])))
+		owned[i] = pulse.NewKey[flow.Stream[int]](fmt.Sprintf("owned-%d", i))
+		outputs[i] = pulse.NewKey[flow.Stream[int]](fmt.Sprintf("out-%d", i))
+		managedPublicOK(t, root.DeclareOutput(pulse.NewPort(outputs[i])))
 	}
 	business := errors.New("child failed before opening stream")
 	var sourceRuns atomic.Int32
 	for i, own := range owned {
 		id := fmt.Sprintf("mount-%d", i)
 		child := managedPublicGraph(t, "child-"+id)
-		inlet, stream := p.NewKey[flow.Stream[int]]("inlet"), p.NewKey[flow.Stream[int]]("stream")
-		managedPublicOK(t, child.DeclareInput(flow.NewPort(inlet)))
-		managedPublicOK(t, child.DeclareOutput(flow.NewPort(inlet), flow.NewPort(stream)))
-		managedPublicOK(t, child.Add(p.NewNode("source", "", nil, flow.Provides(stream), func(rc *p.RunCtx) error {
+		inlet, stream := pulse.NewKey[flow.Stream[int]]("inlet"), pulse.NewKey[flow.Stream[int]]("stream")
+		managedPublicOK(t, child.DeclareInput(pulse.NewPort(inlet)))
+		managedPublicOK(t, child.DeclareOutput(pulse.NewPort(inlet), pulse.NewPort(stream)))
+		managedPublicOK(t, child.Add(pulse.NewNode("source", "", nil, flow.Provides(stream), func(rc *flow.RunCtx) error {
 			sourceRuns.Add(1)
 			if i < failed {
 				return business
@@ -714,9 +714,9 @@ func testCheckpointSubStreamCommitCycle(t *testing.T, mounts, failed int, restor
 			return flow.Skip(rc, stream)
 		})))
 		binds := []flow.SubBind{flow.In(owned[(i+1)%mounts], inlet), flow.Out(stream, own), flow.Out(inlet, outputs[i])}
-		managedPublicOK(t, flow.Sub(root, id, "", binds, child, func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+		managedPublicOK(t, flow.Sub(root, id, "", binds, child, func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 			err := next(rc)
-			var confirmed *coreerrors.CheckpointScopeFailure
+			var confirmed *fault.CheckpointScopeFailure
 			if errors.Is(err, business) || errors.As(err, &confirmed) {
 				return nil
 			}
@@ -763,7 +763,7 @@ func testCheckpointSubStreamCommitCycle(t *testing.T, mounts, failed int, restor
 	close(startLast)
 	err = e.Wait()
 	if wantCycle {
-		var checkpointErr *coreerrors.CheckpointError
+		var checkpointErr *fault.CheckpointError
 		if !errors.As(err, &checkpointErr) || !strings.Contains(err.Error(), "stream commit cycle") || ctx.Err() != nil || commits.Load() != 0 {
 			t.Fatalf("Wait=%v, context=%v, mount commits=%d, want a commit cycle before the deadline", err, ctx.Err(), commits.Load())
 		}
@@ -786,7 +786,7 @@ func testCheckpointSubStreamCommitCycle(t *testing.T, mounts, failed int, restor
 			t.Fatalf("mount commits=%d, want %d", commits.Load(), mounts)
 		}
 		for _, sub := range subs {
-			if _, err := sub.Receive(ctx); !errors.Is(err, coreerrors.ErrSkipped) {
+			if _, err := sub.Receive(ctx); !errors.Is(err, fault.ErrSkipped) {
 				t.Fatalf("Receive=%v, want ErrSkipped", err)
 			}
 		}

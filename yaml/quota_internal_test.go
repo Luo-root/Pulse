@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // TestLoadOptionsQuotaPrecedence 钉住 `LoadOptions` 两个额度入口的**实际**优先级
@@ -40,7 +40,7 @@ func TestLoadOptionsQuotaPrecedence(t *testing.T) {
 	}
 
 	src := pulse.NewKey[<-chan int]("quota.probe")
-	need2 := func(rc *pulse.RunCtx, send func(int) error) error { return nil }
+	need2 := func(rc *flow.RunCtx, send func(int) error) error { return nil }
 
 	for _, c := range cases {
 		for _, template := range []bool{false, true} {

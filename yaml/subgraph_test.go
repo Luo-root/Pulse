@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
@@ -42,20 +42,20 @@ nodes:
 // `sg.sink` 把父图最后那条值捞进 sink）。
 func subReg(t *testing.T, sink *string) *flow.Registry {
 	t.Helper()
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("sg.work", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("sg.topic"))
+	reg.MustRegister("sg.work", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("sg.topic"))
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, pulse.NewKey[string]("sg.summary"), "about "+v)
+		return flow.Set(rc, pulse.NewKey[string]("sg.summary"), "about "+v)
 	})
-	reg.MustRegister("sg.sink", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("sg.result"))
+	reg.MustRegister("sg.sink", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("sg.result"))
 		if err != nil {
 			return err
 		}
@@ -147,11 +147,11 @@ func TestLoadSubgraphEndToEnd(t *testing.T) {
 // 类型不匹配：两端各按 {name, type} 查表，且用**同一个** type 记号——父侧那条
 // 键登记成别的类型，装图期就报。
 func TestLoadSubgraphTypeMismatch(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[int]("sg.count")) // 父侧那条是 int
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	doc := []byte(`
 version: 1
@@ -180,11 +180,11 @@ nodes:
 
 // 名字写错：引用一张不存在的子图 / 绑定一条子图没声明的键，两条都在 Load 期报。
 func TestLoadSubgraphNamesAreChecked(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	_, _, err := pulseyaml.Load([]byte(`
 version: 1
@@ -545,12 +545,12 @@ nodes:
 		},
 	}
 
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"c.in", "c.cin", "c.cout", "c.side", "c.both", "c.nope", "c.mid_in", "c.mid_out", "c.out"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
 	flow.MustRegisterKey(reg, pulse.NewKey[int]("c.num"))
-	reg.MustRegister("f", func(rc *pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(rc *flow.RunCtx) error { return nil })
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -573,7 +573,7 @@ nodes:
 
 // 引用环：a → b → a 装不出图，Load 期拦并给出具体路径（与引擎报依赖环同形）。
 func TestLoadSubgraphCycle(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.a"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.b"))
 	_, _, err := pulseyaml.Load([]byte(`
@@ -608,11 +608,11 @@ nodes:
 // 子图的 seed 只允许 literal：env / file / context 要靠宿主 IO，而 SeedPlan
 // 是父图的产物——装图期就把话说清楚，别留到跑到一半。
 func TestLoadSubgraphSeedKindRestricted(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	_, _, err := pulseyaml.Load([]byte(`
 version: 1
@@ -639,12 +639,12 @@ nodes:
 // 子图自己 seed 了某条键、父侧又用 in 喂它：两次种同一条槽，第二次会被幂等
 // 首写静默忽略——装图期点名哪张图、哪个节点、哪条键。
 func TestLoadSubgraphSeedVsBindConflict(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	_, _, err := pulseyaml.Load([]byte(`
 version: 1
@@ -672,11 +672,11 @@ nodes:
 // 子图节点的边界由 in / out 声明，不能再用 requires / provides（重载会让
 // 「这一步吃什么」有两处说法）。
 func TestLoadSubgraphNodeRejectsRequires(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	_, _, err := pulseyaml.Load([]byte(`
 version: 1
@@ -705,16 +705,16 @@ func TestLoadSubgraphTwoInstances(t *testing.T) {
 	// DATA RACE（CI 上真撞到过——`-race` 报的是本文件这行 append）。
 	var gotMu sync.Mutex
 	var got []string
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("sg.work", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("sg.work", func(rc *flow.RunCtx) error {
 		gotMu.Lock()
 		got = append(got, rc.NodeID())
 		gotMu.Unlock()
-		return pulse.Set(rc, pulse.NewKey[string]("sg.summary"), "x")
+		return flow.Set(rc, pulse.NewKey[string]("sg.summary"), "x")
 	})
 
 	doc := []byte(`
@@ -785,20 +785,20 @@ nodes:
 func TestLoadSubgraphNested(t *testing.T) {
 	var got string
 	sink := &observe.MemorySink{}
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("sg.leaf", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("sg.topic"))
+	reg.MustRegister("sg.leaf", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("sg.topic"))
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, pulse.NewKey[string]("sg.summary"), v+"!")
+		return flow.Set(rc, pulse.NewKey[string]("sg.summary"), v+"!")
 	})
-	reg.MustRegister("sg.sink", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, pulse.NewKey[string]("sg.result"))
+	reg.MustRegister("sg.sink", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, pulse.NewKey[string]("sg.result"))
 		if err != nil {
 			return err
 		}
@@ -863,12 +863,12 @@ nodes:
 
 // 切面落在父侧那个节点上：`timeout` 就是给整张子图限时。
 func TestLoadSubgraphTimeoutLimitsWholeChild(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.topic"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.summary"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.input"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("sg.result"))
-	reg.MustRegister("sg.slow", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("sg.slow", func(rc *flow.RunCtx) error {
 		select {
 		case <-rc.Context().Done():
 			return rc.Context().Err()
@@ -917,11 +917,11 @@ nodes:
 // 引用点各来一遍，而不是按 spec 取并集——并集会把「另一处喂了」记成这一处也喂了，
 // 于是这张图要等真的跑到那一层才由引擎拒掉。
 func TestLoadChecksEveryReferenceSite(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"rs.in", "rs.a2", "rs.b2", "rs.unused", "rs.cin", "rs.cout"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	const head = `
 version: 1
@@ -986,11 +986,11 @@ nodes:
 // `SeedPlan.Inputs` 也一样。所以子图里 `skip: true` 带着 `env` / `file` /
 // `context` 不该被拒；只有**要种值**的那条才必须给得出 `literal`。
 func TestLoadSubgraphSkipSeedIgnoresFrom(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, k := range []string{"sk.in", "sk.a2", "sk.b2", "sk.cin", "sk.cout", "sk.seed"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](k))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 
 	const head = `
 version: 1
@@ -1046,7 +1046,7 @@ nodes:
 // 节点在跑——若额度被当成「每层各一份」，峰值会变成 2。
 func TestLoadMaxRunningCoversWholeTree(t *testing.T) {
 	summary := pulse.NewKey[string]("ml.summary")
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("ml.topic"))
 	flow.MustRegisterKey(reg, summary)
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("ml.input"))
@@ -1054,7 +1054,7 @@ func TestLoadMaxRunningCoversWholeTree(t *testing.T) {
 
 	var mu sync.Mutex
 	live, peak := 0, 0
-	reg.MustRegister("ml.work", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("ml.work", func(rc *flow.RunCtx) error {
 		mu.Lock()
 		live++
 		if live > peak {
@@ -1065,7 +1065,7 @@ func TestLoadMaxRunningCoversWholeTree(t *testing.T) {
 		mu.Lock()
 		live--
 		mu.Unlock()
-		return pulse.Set(rc, summary, "x")
+		return flow.Set(rc, summary, "x")
 	})
 
 	doc := []byte(`
@@ -1117,7 +1117,7 @@ nodes:
 func TestLoadAspectsReachEveryLayerOnce(t *testing.T) {
 	var mu sync.Mutex
 	hits := 0
-	counting := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+	counting := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		mu.Lock()
 		hits++
 		mu.Unlock()

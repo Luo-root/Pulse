@@ -6,12 +6,12 @@ This page is for developers calling external services, handling transient faults
 
 ## Add aspects to an external call
 
-Add this assembly function to an existing program. Import `context`, `time`, and `github.com/Luo-root/pulse/core/flow` as `flow`. The host-supplied `fetch` function must use its context for the request. Give `input` a source and leave `result` available for this node to produce.
+Add this assembly function to an existing program. Import `context`, `time`, `github.com/Luo-root/pulse`, and `github.com/Luo-root/pulse/flow`. The host-supplied `fetch` function must use its context for the request. Give `input` a source and leave `result` available for this node to produce.
 
 ```go
 func addFetch(g *flow.Graph, input, result flow.Key[string],
 	fetch func(context.Context, string) (string, error)) error {
-	return g.Add(flow.NewNode("fetch", "Call an external service",
+	return g.Add(pulse.NewNode("fetch", "Call an external service",
 		flow.Requires(input), flow.Provides(result),
 		func(rc *flow.RunCtx) error {
 			request, err := flow.Get(rc, input)
