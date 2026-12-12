@@ -73,7 +73,7 @@ type StreamSubscription[T any] struct {
 
 // SubscribeStream 为本次执行登记实时读取者。键必须与已声明的受管流根出口同名同类型。
 // 同一出口每次执行只能登记一次，订阅者参与同一条流的单读取组校验。
-// 在 NewExecution 后、Start 前调用。执行启动后优先返回 [fault.ErrGraphStarted]。
+// 在 NewExecution 后、Start 前调用。执行启动后优先返回 fault.ErrGraphStarted。
 // 登记成功后才增加本次执行的宿主读取者。
 func SubscribeStream[T any](e *Execution, key Key[Stream[T]]) (*StreamSubscription[T], error) {
 	if e == nil || e.graph == nil {

@@ -277,7 +277,7 @@ func sortedSeeds(seeds []SeedSpec) []SeedSpec {
 // mount 是「这一批声明装在哪一层」的两条坐标 + 一句「这是哪张 spec」。
 //
 //   - `id` 是这一层的**图身份**：根 = `LoadOptions.GraphID`，一层子图 =
-//     `<父 id>/<节点 id>`，它进观测的 `flow.graph`；
+//     `<父 id>/<节点 id>`，它进观测的 `pulse.graph`；
 //   - `path` 是这一层的**挂载位置**：根 = `""`，一层 = 挂载它的那个节点 id，再深 =
 //     `outer/inner`（与引擎的 `joinPath` 同一套写法），它进观测的 `pulse.path`；
 //   - `where` 是这批声明属于哪张 spec（根层为空串），只用于把报错点到位。

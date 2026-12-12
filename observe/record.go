@@ -57,7 +57,7 @@ type AttrValue interface {
 }
 
 // Attrs 是产生方自定义的标量 kv。key 约定 <组件>.<字段> 点分
-// （如 app.model、app.tool、flow.node），各组件独立 key 空间。
+// （如 app.model、app.tool、pulse.node），各组件独立 key 空间。
 //
 // 存储是**插入序小切片**：首次写入按 attrInlineCap 预留容量，常见记录
 // （≤6 条）只需**一次分配**（此前是 map 的 hmap + bucket 两次）；读取为
@@ -79,7 +79,7 @@ type attrEntry struct {
 }
 
 // attrInlineCap 是首次写入预留的条目容量：覆盖常见规模（本包折叠的节点
-// 记录带 2 条归因：`flow.graph` + `flow.node`；宿主直写时通常也就三五
+// 记录带 2 条归因：`pulse.graph` + `pulse.node`；宿主直写时通常也就三五
 // 条），使常见记录一次分配到位；超出后按切片自然扩容（仍是对数级分配，
 // 不再按条数线性增长）。
 const attrInlineCap = 6

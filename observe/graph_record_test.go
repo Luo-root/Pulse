@@ -335,8 +335,7 @@ func TestRecordObserverConcurrentGraphAttribution(t *testing.T) {
 // Run() 外掐的表同量级；归因只带图（节点维度对运行级事实没有意义）。
 // 同一张**定义**并发跑两次：两份记录靠 `pulse.execution` 分得开。
 //
-// 「一次运行」的身份是阶段 2 新增的（`Execution.ID()`）——只看 `flow.graph` 会把两轮
-// 折叠成一份（定义本来就是同一张），恢复 / 归因都指望这一对字段。
+// `pulse.graph` 对应图定义，`pulse.execution` 对应本轮 `Execution.ID()`。
 func TestRecordObserverSameGraphTwiceDistinctExecutions(t *testing.T) {
 	sink := &MemorySink{}
 	obs, err := NewRecordObserver(testObsCfg(sink))

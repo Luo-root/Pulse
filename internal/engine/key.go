@@ -461,7 +461,7 @@ type NameType struct {
 	Type string
 }
 
-// KeyRefs 把若干 NameType 解析为 [NewNode] 可用的键引用。
+// KeyRefs 把若干 NameType 解析为 pulse.NewNode 可用的键引用。
 func (r *Registry) KeyRefs(pairs []NameType) ([]KeyRef, error) {
 	out := make([]keyRef, 0, len(pairs))
 	for _, p := range pairs {
