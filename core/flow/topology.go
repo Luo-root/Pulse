@@ -69,7 +69,7 @@ func publicSource(s source) Source {
 
 // KeyShape 是键的形状：名字、类型记号、来源。
 //
-// Go 定义的 Type 用 reflect.Type.String()；pulse/yaml.Analyze 返回文档里的类型标签，
+// Go 定义的 Type 与 Registry.TypeTagOf 一致；pulse/yaml.Analyze 返回文档里的类型标签，
 // 无法推导时为空串。标签能逐字对照，但无注册表的分析不能证明它是实际 Go 类型。
 type KeyShape struct {
 	Name string
@@ -396,11 +396,7 @@ func (p *topologyTemplate) cloneLocal() Topology {
 func (g *Graph) keyShapes(refs []keyRef, sourced bool) []KeyShape {
 	out := make([]KeyShape, 0, len(refs))
 	for _, k := range refs {
-		typ := ""
-		if k.typ != nil {
-			typ = k.typ.String()
-		}
-		ks := KeyShape{Name: k.name, Type: typ}
+		ks := KeyShape{Name: k.name, Type: keyTypeTag(k.typ, false)}
 		if sourced {
 			ks.From = publicSource(g.sourceOfLocked(k))
 		}

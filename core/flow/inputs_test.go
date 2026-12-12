@@ -877,6 +877,33 @@ func TestRegisterKeyTypeTag(t *testing.T) {
 	}
 }
 
+func TestStableKeyTags(t *testing.T) {
+	registry := NewRegistry()
+	graph := coreContractGraph(t, "tags")
+	stream := NewKey[Stream[Site]]("events")
+	value := NewKey[map[string][]*coreerrors.CheckpointScopeFailure]("scopes")
+	MustRegisterKey(registry, stream)
+	MustRegisterKey(registry, value)
+	coreContractOK(t, graph.DeclareInput(NewPort(stream), NewPort(value)))
+	for _, port := range graph.Topology().Graph.InPorts {
+		want, old := "pulse.Stream[github.com/Luo-root/pulse/core/flow.Site]", "pulse.Stream[github.com/Luo-root/pulse.Site]"
+		if port.Name == "scopes" {
+			want, old = "map[string][]*errors.CheckpointScopeFailure", "map[string][]*pulse.CheckpointScopeFailure"
+		}
+		if tag, ok := registry.TypeTagOf(port.Name); !ok || tag != want || port.Type != want {
+			t.Fatalf("%s: registry=%q topology=%q want=%q", port.Name, tag, port.Type, want)
+		}
+		for _, label := range []string{old, want} {
+			if _, err := registry.ResolveKey(port.Name, label); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := registry.ResolveKey(port.Name, old+"Extra"); err == nil {
+			t.Fatal("accepted a different type")
+		}
+	}
+}
+
 func TestSeedByNameAssignable(t *testing.T) {
 	r := NewRegistry()
 	MustRegisterKey(r, NewKey[string]("demo.s"))

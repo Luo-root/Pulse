@@ -46,7 +46,7 @@ func (k keyRef) String() string {
 	if k.typ == nil {
 		return k.name
 	}
-	return k.name + ":" + k.typ.String()
+	return k.name + ":" + keyTypeTag(k.typ, false)
 }
 
 // keyRegistry 检测同名不同类型。
@@ -331,7 +331,7 @@ type RunFunc func(*RunCtx) error
 type Registry struct {
 	mu        sync.Mutex
 	factories map[string]RunFunc
-	keys      map[string]keyRef // name → keyRef；type 记号 = typ.String()
+	keys      map[string]keyRef
 }
 
 // NewRegistry 创建空注册表。
@@ -380,7 +380,7 @@ func (r *Registry) Lookup(name string) (RunFunc, bool) {
 	return f, ok
 }
 
-// RegisterKey 把 Key[T] 登记进表，YAML type 默认用 reflect.Type.String()。
+// RegisterKey 登记 Key[T]，YAML 的 type 可通过 [Registry.TypeTagOf] 查询。
 // 同名必须以同一 T 再登记，否则错误。
 func RegisterKey[T any](r *Registry, k Key[T]) error {
 	if r == nil {
@@ -424,21 +424,18 @@ func (r *Registry) ResolveKey(name, typeTag string) (KeyRef, error) {
 	if !ok {
 		return zero, fmt.Errorf("pulse: key %q not registered", name)
 	}
-	want := ""
-	if ref.typ != nil {
-		want = ref.typ.String()
-	}
+	want := keyTypeTag(ref.typ, false)
 	if typeTag == "" {
 		return zero, fmt.Errorf("pulse: key %q missing type tag (want %s)", name, want)
 	}
-	if typeTag != want {
+	if typeTag != want && typeTag != keyTypeTag(ref.typ, true) && typeTag != ref.typ.String() {
 		return zero, fmt.Errorf("pulse: key %q type %q does not match registered %q", name, typeTag, want)
 	}
 	return ref, nil
 }
 
-// TypeTagOf 返回已登记 Key 的类型记号（`reflect.Type.String()`），未登记或
-// 该 Key 没有类型信息时 ok=false。
+// TypeTagOf 返回与拓扑一致的 YAML 类型记号。Pulse 自身类型沿用稳定的
+// 历史拼写，调用方可据此生成配置。未登记或缺少类型信息时 ok=false。
 //
 // 给**宿主做诊断**用：YAML 里的 `{name, type}` 与登记表对不上时（`ResolveKey`
 // 报「type %q does not match registered %q」），宿主可以拿它把「登记表认为
@@ -454,7 +451,7 @@ func (r *Registry) TypeTagOf(name string) (string, bool) {
 	if !ok || ref.typ == nil {
 		return "", false
 	}
-	return ref.typ.String(), true
+	return keyTypeTag(ref.typ, false), true
 }
 
 // NameType 是 YAML / 装图用的 name+type 对。
