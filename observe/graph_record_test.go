@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func testObsCfg(sink *MemorySink) ObserveConfig {
@@ -16,7 +16,7 @@ func testObsCfg(sink *MemorySink) ObserveConfig {
 }
 
 // mustGraph 建图；本文件只关心观测折叠，建图失败即 Fatal。
-func mustGraph(t *testing.T, id string, opts ...flow.Option) *pulse.Graph {
+func mustGraph(t *testing.T, id string, opts ...flow.Option) *flow.Graph {
 	t.Helper()
 	g, err := pulse.New(id, "", opts...)
 	if err != nil {
@@ -43,9 +43,9 @@ func (o *recordingObserver) OnNodeFinished(_ flow.Site, _ string, _ flow.NodeFin
 
 // 外部包用不了根包的测试脚手架，所以这一次运行的输入照**真实形状**写：
 // `DeclareInput` 声明进口 + `Seed(&in, k, v)` 给值 + `g.Run(ctx, in)`。
-func feedIn[T any](t *testing.T, g *pulse.Graph, in *flow.Inputs, k pulse.Key[T], v T) {
+func feedIn[T any](t *testing.T, g *flow.Graph, in *flow.Inputs, k flow.Key[T], v T) {
 	t.Helper()
-	if err := g.DeclareInput(flow.NewPort(k)); err != nil {
+	if err := g.DeclareInput(pulse.NewPort(k)); err != nil {
 		t.Fatalf("DeclareInput(%s): %v", k.Name(), err)
 	}
 	if err := flow.Seed(in, k, v); err != nil {
@@ -54,9 +54,9 @@ func feedIn[T any](t *testing.T, g *pulse.Graph, in *flow.Inputs, k pulse.Key[T]
 }
 
 // skipIn 同形：声明这条进口，并把这一次标成**跳过**（跳过是到达，不是失败）。
-func skipIn[T any](t *testing.T, g *pulse.Graph, in *flow.Inputs, k pulse.Key[T]) {
+func skipIn[T any](t *testing.T, g *flow.Graph, in *flow.Inputs, k flow.Key[T]) {
 	t.Helper()
-	if err := g.DeclareInput(flow.NewPort(k)); err != nil {
+	if err := g.DeclareInput(pulse.NewPort(k)); err != nil {
 		t.Fatalf("DeclareInput(%s): %v", k.Name(), err)
 	}
 	if err := flow.SkipSeed(in, k); err != nil {
@@ -89,13 +89,13 @@ func TestRecordObserverSegments(t *testing.T) {
 	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *flow.RunCtx) error {
 		time.Sleep(2 * time.Millisecond)
-		v, err := pulse.Get(rc, in)
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, out, v)
+		return flow.Set(rc, out, v)
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestRecordObserverSkip(t *testing.T) {
 	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	skipIn(t, g, &inputs, a)
-	if err := g.Add(pulse.NewNode("down", "", flow.Requires(a), nil, func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("down", "", flow.Requires(a), nil, func(rc *flow.RunCtx) error {
 		t.Fatal("must not run")
 		return nil
 	})); err != nil {
@@ -185,13 +185,13 @@ func TestRecordObserverTwoNodeIdentities(t *testing.T) {
 	g := mustGraph(t, "test", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, k1, "x")
-	pass := func(req, ack pulse.Key[string]) func(*pulse.RunCtx) error {
-		return func(rc *pulse.RunCtx) error {
-			v, err := pulse.Get(rc, req)
+	pass := func(req, ack flow.Key[string]) func(*flow.RunCtx) error {
+		return func(rc *flow.RunCtx) error {
+			v, err := flow.Get(rc, req)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, ack, v)
+			return flow.Set(rc, ack, v)
 		}
 	}
 	if err := g.Add(pulse.NewNode("extract", "", flow.Requires(k1), flow.Provides(k2), pass(k1, k2))); err != nil {
@@ -236,12 +236,12 @@ func TestRecordObserverCombinedWithHostObserver(t *testing.T) {
 	g := mustGraph(t, "test", flow.WithObserver(flow.MultiObserver{obs, host}))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, in)
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, out, v)
+		return flow.Set(rc, out, v)
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -287,13 +287,13 @@ func TestRecordObserverConcurrentGraphAttribution(t *testing.T) {
 		g := mustGraph(t, graphID, flow.WithObserver(obs))
 		var inputs flow.Inputs
 		feedIn(t, g, &inputs, in, "x")
-		if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *pulse.RunCtx) error {
+		if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *flow.RunCtx) error {
 			time.Sleep(time.Millisecond)
-			v, err := pulse.Get(rc, in)
+			v, err := flow.Get(rc, in)
 			if err != nil {
 				return err
 			}
-			return pulse.Set(rc, out, v)
+			return flow.Set(rc, out, v)
 		})); err != nil {
 			t.Fatal(err)
 		}
@@ -335,8 +335,7 @@ func TestRecordObserverConcurrentGraphAttribution(t *testing.T) {
 // Run() 外掐的表同量级；归因只带图（节点维度对运行级事实没有意义）。
 // 同一张**定义**并发跑两次：两份记录靠 `pulse.execution` 分得开。
 //
-// 「一次运行」的身份是阶段 2 新增的（`Execution.ID()`）——只看 `pulse.graph` 会把两轮
-// 折叠成一份（定义本来就是同一张），恢复 / 归因都指望这一对字段。
+// `pulse.graph` 对应图定义，`pulse.execution` 对应本轮 `Execution.ID()`。
 func TestRecordObserverSameGraphTwiceDistinctExecutions(t *testing.T) {
 	sink := &MemorySink{}
 	obs, err := NewRecordObserver(testObsCfg(sink))
@@ -346,15 +345,15 @@ func TestRecordObserverSameGraphTwiceDistinctExecutions(t *testing.T) {
 	in := pulse.NewKey[string]("twice.in")
 	out := pulse.NewKey[string]("twice.out")
 	g := mustGraph(t, "twice", flow.WithObserver(obs))
-	if err := g.DeclareInput(flow.NewPort(in)); err != nil {
+	if err := g.DeclareInput(pulse.NewPort(in)); err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, in)
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, out, v)
+		return flow.Set(rc, out, v)
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -409,13 +408,13 @@ func TestRecordObserverGraphSegments(t *testing.T) {
 	g := mustGraph(t, "segment", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), flow.Provides(out), func(rc *flow.RunCtx) error {
 		time.Sleep(5 * time.Millisecond)
-		v, err := pulse.Get(rc, in)
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, out, v)
+		return flow.Set(rc, out, v)
 	})); err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +471,7 @@ func TestRecordObserverGraphFinishedFailed(t *testing.T) {
 	boom := errors.New("node boom")
 	out := pulse.NewKey[string]("obs.gfail.out")
 	g := mustGraph(t, "failgraph", flow.WithObserver(obs))
-	if err := g.Add(pulse.NewNode("bad", "", nil, flow.Provides(out), func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("bad", "", nil, flow.Provides(out), func(rc *flow.RunCtx) error {
 		time.Sleep(2 * time.Millisecond) // 让整轮耗时量得出来（毫秒以内会被计时精度取整成 0）
 		return boom
 	})); err != nil {
@@ -519,7 +518,7 @@ func TestRecordObserverGraphFinishedOnAllSkipped(t *testing.T) {
 	g := mustGraph(t, "allskip", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	skipIn(t, g, &inputs, a)
-	if err := g.Add(pulse.NewNode("down", "", flow.Requires(a), nil, func(rc *pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("down", "", flow.Requires(a), nil, func(rc *flow.RunCtx) error {
 		t.Fatal("must not run")
 		return nil
 	})); err != nil {

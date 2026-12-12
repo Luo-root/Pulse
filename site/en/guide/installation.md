@@ -74,13 +74,13 @@ Without a local replacement, inspect the public commit selected by Version. With
 
 ## Packages and import paths
 
-All packages belong to the same Go module. Use `core/flow` to assemble and run workflows and to read their outputs. The root `pulse` package provides basic constructors and convenience node-slot reads and writes. Streams and checkpoints also come from `core/flow`. Errors, observation, and YAML assembly each have their own packages.
+All packages belong to the same Go module. Import `pulse` to construct objects and `flow` to declare dependencies, access slots, control execution, and read outputs. Import error checks, observation, and YAML assembly as needed.
 
 ```go
 import (
 	"github.com/Luo-root/pulse"
-	pulseerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
@@ -90,7 +90,7 @@ Keep only the packages your program uses, because Go rejects unused imports. See
 
 ## Troubleshooting
 
-**The compiler reports mismatched constructor or `Run` arguments.** Check the selected source first. Older tags, earlier development snapshots, and this API differ. All five node sugar constructors now take `description` after `id`, with an empty string allowed. Unmerged changes require the corresponding local checkout.
+**The compiler reports missing packages or mismatched arguments.** Check the selected source and the [migration guide](../reference/migration.md). Graph and node constructors take `description` after `id`, with an empty string allowed. Use the corresponding local checkout for development changes.
 
 **The toolchain cannot be downloaded.** Use Go 1.26.0+ and check toolchain and module download access. Running Pulse requires no online service or credentials.
 

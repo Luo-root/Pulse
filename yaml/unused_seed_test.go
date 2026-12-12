@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -45,7 +45,7 @@ graphs:
 `, seed.body, site.root)
 				for _, result := range templateValidationResults(t, doc) {
 					t.Run(result.name, func(t *testing.T) {
-						if !errors.Is(result.err, coreerrors.ErrDuplicateSource) {
+						if !errors.Is(result.err, fault.ErrDuplicateSource) {
 							t.Fatalf("seed 与节点产出应包装 ErrDuplicateSource：%v", result.err)
 						}
 						for _, want := range []string{site.want, `"k"`, `node "producer"`} {
@@ -106,7 +106,7 @@ nodes: [{id: root, uses: f}]
 					if result.err == nil || !strings.Contains(result.err.Error(), tc.want) {
 						t.Fatalf("应报告 %q：%v", tc.want, result.err)
 					}
-					if errors.Is(result.err, coreerrors.ErrDuplicateSource) != tc.duplicate {
+					if errors.Is(result.err, fault.ErrDuplicateSource) != tc.duplicate {
 						t.Fatalf("来源冲突分类不符：%v", result.err)
 					}
 					if tc.name == "referenced-missing-source" && !strings.Contains(result.err.Error(), `mounted at "mount"`) {
@@ -165,7 +165,7 @@ graphs:
 				if result.err != nil {
 					t.Fatalf("Analyze 不应判断 Go literal 能否赋值：%v", result.err)
 				}
-			} else if result.err == nil || errors.Is(result.err, coreerrors.ErrDuplicateSource) {
+			} else if result.err == nil || errors.Is(result.err, fault.ErrDuplicateSource) {
 				t.Fatalf("Load 应拒绝不匹配的 literal，而非来源冲突：%v", result.err)
 			}
 		}
@@ -179,18 +179,18 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 		for _, seed := range []string{"skip", "literal", "unknown", "skip-and-unknown"} {
 			for _, unused := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/unused=%t", shape, seed, unused), func(t *testing.T) {
-					reg := flow.NewRegistry()
+					reg := pulse.NewRegistry()
 					for _, name := range []string{"flag", "routed", "out", "result", "future"} {
 						flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 					}
 					flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
 					bodyCalls := 0
-					reg.MustRegister("work", func(*pulse.RunCtx) error {
+					reg.MustRegister("work", func(*flow.RunCtx) error {
 						bodyCalls++
 						t.Error("已知 skip 的业务体不应运行")
 						return nil
 					})
-					reg.MustRegister("root", func(*pulse.RunCtx) error { return nil })
+					reg.MustRegister("root", func(*flow.RunCtx) error { return nil })
 					seeds := "    seeds: [{key: {name: flag, type: int}, skip: true}]\n"
 					switch seed {
 					case "literal":
@@ -246,7 +246,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 						if shape == "nested" {
 							wantObservers++
 						}
-						if err := g.DeclareOutput(flow.NewPort(pulse.NewKey[int]("result"))); err != nil {
+						if err := g.DeclareOutput(pulse.NewPort(pulse.NewKey[int]("result"))); err != nil {
 							t.Fatal(err)
 						}
 					}
@@ -254,7 +254,7 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 						t.Fatalf("校验宿主不得泄入结果或调用出口：bodies=%d observers=%d plan=%+v", bodyCalls, observerCalls, plan)
 					}
 					// 未被读取的未来入口仍是可选，不需要为它编造输入值。
-					if err := g.DeclareInput(flow.NewPort(pulse.NewKey[int]("future"))); err != nil {
+					if err := g.DeclareInput(pulse.NewPort(pulse.NewKey[int]("future"))); err != nil {
 						t.Fatal(err)
 					}
 					if err := g.Validate().Err(); err != nil {
@@ -291,12 +291,12 @@ func TestTemplateSeedStreamFacts(t *testing.T) {
 func TestTemplateSeedStreamRelayAspect(t *testing.T) {
 	for _, aspect := range []string{"timeout: 1s", "retry: {attempts: 1}", "timeout: -1s"} {
 		t.Run(aspect, func(t *testing.T) {
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			for _, name := range []string{"flag", "routed"} {
 				flow.MustRegisterKey(reg, pulse.NewKey[int](name))
 			}
 			flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
-			reg.MustRegister("work", func(*pulse.RunCtx) error { t.Error("装配不能执行业务体"); return nil })
+			reg.MustRegister("work", func(*flow.RunCtx) error { t.Error("装配不能执行业务体"); return nil })
 			doc := fmt.Sprintf(`
 graphs:
   template:
@@ -322,10 +322,10 @@ nodes: [{id: root, uses: work}]
 func TestTemplateSeedKeepsUnknownStreamReaders(t *testing.T) {
 	for _, seeded := range []bool{false, true} {
 		t.Run(fmt.Sprintf("seeded=%t", seeded), func(t *testing.T) {
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			flow.MustRegisterKey(reg, pulse.NewKey[int]("flag"))
 			flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
-			reg.MustRegister("f", func(*pulse.RunCtx) error { t.Error("装配不能执行工厂"); return nil })
+			reg.MustRegister("f", func(*flow.RunCtx) error { t.Error("装配不能执行工厂"); return nil })
 			seeds := ""
 			if seeded {
 				seeds = "    seeds: [{key: {name: flag, type: int}, skip: true}]\n"
@@ -348,21 +348,21 @@ func TestTemplateSeedHostIsolation(t *testing.T) {
 	for _, entry := range []string{"Load", "Analyze"} {
 		for _, templates := range []int{0, 1, 2, 3} {
 			t.Run(fmt.Sprintf("%s/templates=%d", entry, templates), func(t *testing.T) {
-				run := func(*pulse.RunCtx) error { t.Error("装配不能执行宿主或工厂"); return nil }
+				run := func(*flow.RunCtx) error { t.Error("装配不能执行宿主或工厂"); return nil }
 				child, err := pulse.New("shared-child", "")
 				if err != nil {
 					t.Fatal(err)
 				}
 				// 宿主独有键不登记在 YAML Registry，且与模板的同名节点隔离。
 				hostOnly := pulse.NewKey[int]("host.only")
-				if err := child.DeclareInput(flow.NewPort(hostOnly)); err != nil {
+				if err := child.DeclareInput(pulse.NewPort(hostOnly)); err != nil {
 					t.Fatal(err)
 				}
-				reg := flow.NewRegistry()
+				reg := pulse.NewRegistry()
 				flow.MustRegisterKey(reg, pulse.NewKey[int]("flag"))
 				reg.MustRegister("f", run)
 				calls, observerCalls := 0, 0
-				opts := pulseyaml.LoadOptions{GraphID: "seed-isolation", Graph: []flow.Option{func(g *pulse.Graph) {
+				opts := pulseyaml.LoadOptions{GraphID: "seed-isolation", Graph: []flow.Option{func(g *flow.Graph) {
 					calls++
 					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.Fix(hostOnly, 1)}, child); err != nil {
 						t.Fatal(err)
@@ -379,7 +379,7 @@ func TestTemplateSeedHostIsolation(t *testing.T) {
 						doc += fmt.Sprintf("  template%d: {seeds: [{key: {name: flag, type: int}, skip: true}], nodes: %s}\n", i, nodes)
 					}
 				}
-				var g *pulse.Graph
+				var g *flow.Graph
 				var plan *pulseyaml.SeedPlan
 				var top *flow.Topology
 				if entry == "Load" {
@@ -415,11 +415,11 @@ func templateValidationResults(t *testing.T, doc string) []struct {
 	err  error
 } {
 	t.Helper()
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"k", "out", "missing", "x", "y", "host", "result"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error {
+	reg.MustRegister("f", func(*flow.RunCtx) error {
 		t.Error("静态校验不应执行工厂")
 		return nil
 	})

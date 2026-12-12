@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -18,10 +18,10 @@ nodes:
     uses: write
     provides: [{name: stream, type: "pulse.Stream[int]"}]
 `
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[flow.Stream[int]]("stream"))
 	calls := 0
-	reg.MustRegister("write", func(*pulse.RunCtx) error {
+	reg.MustRegister("write", func(*flow.RunCtx) error {
 		calls++
 		return nil
 	})

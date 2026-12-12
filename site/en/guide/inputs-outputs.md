@@ -6,16 +6,16 @@ Port declarations describe what a graph accepts and produces. `Inputs` and `Exec
 
 ## Declare the interface and node access
 
-Import `github.com/Luo-root/pulse/core/flow` as `flow` and place this fragment inside an assembly function returning `error`. `g` is an unsealed graph, and `request` and `result` are existing `Key[string]` values.
+Import `github.com/Luo-root/pulse` and `github.com/Luo-root/pulse/flow`. Place this fragment inside an assembly function returning `error`. `g` is an unsealed graph, and `request` and `result` are existing `flow.Key[string]` values.
 
 ```go
-if err := g.DeclareInput(flow.NewPort(request)); err != nil {
+if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(flow.NewNode("format", "Format the input",
+if err := g.Add(pulse.NewNode("format", "Format the input",
 	flow.Requires(request), flow.Provides(result),
 	func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, request)

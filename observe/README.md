@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` 把 Pulse 引擎的 `Observer` 回调转换为结构化 `Record`，再交给宿主选择的 `Sink`。本页是配置、事件和出口的包参考；逐步接入方法见[图观测指南](https://luo-root.github.io/pulse/guide/observability)。
 
-本包直接依赖 `core/flow` 的事件类型和 Go 标准库。示例将 `core/flow` 导入为 `flow`，用于装配工作流和配置事件回调。
+本包直接依赖 `flow` 的事件类型和 Go 标准库。示例用 `pulse` 创建图和节点，用 `flow.WithExecObserver` 为本次执行安装观察者。
 
 ## 安装
 
@@ -24,7 +24,8 @@ import (
 	"log"
 	"os"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -42,11 +43,11 @@ func run() (err error) {
 		}
 	}()
 
-	g, err := flow.New("demo", "A single observed node")
+	g, err := pulse.New("demo", "A single observed node")
 	if err != nil {
 		return err
 	}
-	if err := g.Add(flow.NewNode("work", "Complete one step", nil, nil,
+	if err := g.Add(pulse.NewNode("work", "Complete one step", nil, nil,
 		func(*flow.RunCtx) error { return nil },
 	)); err != nil {
 		return err
@@ -117,7 +118,7 @@ func run() (err error) {
 
 `Attrs` 零值可用；通过 `observe.Set(&attrs, key, value)` 写入，通过 `observe.Get[T](attrs, key)` 读取，并检查返回的 `ok`。值域为 string、int64、float64、bool，以及底层类型属于这四类的命名类型。
 
-属性名使用 `<组件>.<字段>`，例如 `app.model`。`core/flow` 定义引擎属性的常量。首次写入决定顺序，同名覆盖保持原位置。`Range`、LineSink 和 SlogSink 按插入序输出，`MarshalJSON` 按键排序。
+属性名使用 `<组件>.<字段>`，例如 `app.model`。`flow` 定义引擎属性的常量。首次写入决定顺序，同名覆盖保持原位置。`Range`、LineSink 和 SlogSink 按插入序输出，`MarshalJSON` 按键排序。
 
 Record 不提供任意对象或业务值容器。标量类型约束不能识别字符串中的敏感内容；需要过滤、截断或限制属性数量时，由宿主 Sink 处理。
 
@@ -173,7 +174,7 @@ observedApproval := flow.NamedAspect("approval", approvalAspect)
 | 节点经历 | 产生的节点记录 |
 |---|---|
 | 全部输入跳过，未进入业务体 | 一条 `skipped` 的等待结束记录 |
-| 业务体进入 Run 后返回 `core/errors` 的 `NoValue()` | 等待结束记录 + `skipped` 的执行结束记录 |
+| 业务体进入 Run 后返回 `fault` 的 `NoValue()` | 等待结束记录 + `skipped` 的执行结束记录 |
 | 切面在 next 前失败或取消 | 一条无计时的 node_finished，保留完整图、执行、路径和节点归因 |
 | 切面在 next 前成功或正常跳过 | 不伪造等待或执行记录 |
 | 检查点恢复的 completed / skipped 节点 | 不伪造业务计时记录；恢复事实由 Durable 事件报告 |
@@ -297,7 +298,7 @@ Flush / Err 的 panic 不会把已经交给 inner.Write 的记录计为 Dropped�
 
 这些原语保证相应片段与内置版式逐字节一致。DisplayWidth 使用常见 Unicode 区段的近似表，罕用宽字符或 emoji 与实际终端可能存在宽度差异。
 
-非 ASCII 文本的引号修正会改变冻结编码面的输出字节，必须随 minor 发布；解析日志或比较固定输出的调用方应按[迁移说明](../site/reference/migration.md#文本日志的-unicode-与-utf-8-引号规则)更新预期。普通中文与可打印 emoji 保持原样。
+普通中文与可打印 emoji 保持原样。解析日志或比较固定输出时，可查阅[文本编码迁移说明](../site/reference/migration.md#文本日志的-unicode-与-utf-8-引号规则)。
 
 渲染器在 Sink 的内部锁内调用，必须避免回调该 Sink 的 Write / Flush / Err，也不应阻塞。`Get[T]` 的 ok 位用于区分缺属性与真实零值。Attrs 分隔符由宿主版式添加；使用 AppendAttrsExcept 时，按实际追加长度判定是否为空，不能仅看 Attrs.Len()。单列标量可复用字符串原语或 `strconv.AppendInt` / `AppendFloat(..., 'g', -1, 64)` / `AppendBool`，保持与属性段同形。
 
@@ -323,5 +324,5 @@ go test -run '^Example_hostRenderer$' ./observe
 - [图观测指南](https://luo-root.github.io/pulse/guide/observability)
 - [`ObserveConfig`](config.go)、[`Record / Attrs / Sink`](record.go)、[事件适配器](graph_record.go)
 - [LineSink 与编码原语](linelog.go)、[SlogSink / MemorySink](sink.go)、[AsyncSink](async.go)
-- [执行快照](../core/flow/snapshot.go)、[Observer 与 Site](../core/flow/observer.go)
+- [执行快照](../internal/engine/snapshot.go)、[Observer 与 Site](../internal/engine/observer.go)
 - [设计说明](../docs/design/pulse.md)中的观测部分

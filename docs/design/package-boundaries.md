@@ -1,85 +1,62 @@
-# Pulse 包边界、错误契约与迁移提案
+# 包边界与对象模型
 
-> `core/flow` 实现图引擎，`core/errors` 定义公开错误契约，根包 `pulse` 提供基础构造与节点槽位读写。实施与验收见 [#593](https://github.com/Luo-root/pulse/issues/593)。
+从 [flow 的完整用例](../../flow/README.md) 可以跑通一次计算。本文解释公开名称归属、实现位置和扩展边界。[执行模型](pulse.md) 讨论一次运行中的数据、错误和取消。[检查点](checkpoint.md) 讨论跨进程恢复。[系统分工](workflow-foundation.md) 讨论宿主、Pulse 与 Durable 如何协作。
 
-## 1. 目标与现状
+## 读代码的起点
 
-让调用方从 `core/flow` 组装和运行工作流，同时保留 `pulse` 的基础构造与节点槽位读写入口。每项运行约束由掌握状态的一层维护，同一种失败从不同入口返回时可用同一判据识别。提案范围为包结构、错误职责和迁移门槛。调度、重试、检查点和流协议的行为变更由对应缺陷单独跟踪。
+一张图可以同时服务多次请求。节点声明要读写哪些键，引擎根据这些声明推导依赖。每次请求都创建独立执行，持有这次的输入、槽、取消域和结果。因此，改接线时从 `Graph` 看起，排查一次运行时从 `Execution` 看起。
 
-根包提供基础构造器和节点槽位读写，完整的装配和执行由 `core/flow` 提供。`core/flow` 成组持有定义、执行和拓扑，因为执行器直接读取 `Node` 的输入、输出和执行函数，`RunCtx` 和切面同时接触执行状态、写集和检查点。正常跳过与取消分类共用多分支遍历，各自保留适用的单原因链判据。
+| 开发任务 | 对外入口 | 规则的维护位置 |
+| --- | --- | --- |
+| 创建图、节点、键、端口或注册表 | `pulse.New`、`NewNode`、`NewKey`、`NewPort`、`NewRegistry` | [根包](../../pulse.go) 声明签名，引擎在类型定义处初始化私有字段 |
+| 声明输入和依赖 | `flow.Requires`、`Provides`、`Deps`、`Seed`、`Registry` | [键与端口](../../internal/engine/key.go)、[本次输入](../../internal/engine/inputs.go) |
+| 装配、校验和复用子图 | `Graph.Add`、`DeclareInput`、`DeclareOutput`、`Validate`、`flow.Sub` | [图](../../internal/engine/graph.go)、[校验计划](../../internal/engine/validation_plan.go)、[挂载](../../internal/engine/sub.go) |
+| 创建执行、启动、取消和收尾 | `Graph.NewExecution`、`Execution.Start`、`Cancel`、`Wait` | [执行](../../internal/engine/execution.go)、[节点调度](../../internal/engine/execution_run.go) |
+| 节点读写和失败重试 | `flow.Get`、`Set`、`Skip`、`Retry`、`Timeout` | [节点](../../internal/engine/node.go)、[槽与尝试写集](../../internal/engine/slot.go)、[切面](../../internal/engine/aspect.go) |
+| 消费消息或观察终态 | `Stream.Receive`、`Delivery.Ack`、`flow.HandleMessage` | [受管流](../../internal/engine/managed_stream.go)、[交付](../../internal/engine/managed_delivery.go)、[消息处理](../../internal/engine/stream_process.go) |
+| 观察结构、状态和结果 | `Graph.Topology`、`Execution.Snapshot`、`flow.ReadOutput` | [静态拓扑](../../internal/engine/topology.go)、[运行视图](../../internal/engine/snapshot.go) |
+| 记录事件、解析配置、匹配错误 | `observe`、`yaml`、`fault` | [记录和输出](../../observe/README.md)、[声明式装配](../../yaml/README.md)、[错误契约](../../fault/README.md) |
 
-## 2. 包的所有权
+## 依赖方向
 
-| 包 | 所有权与公开入口 |
-| --- | --- |
-| `pulse` | 转发 `New`、`NewNode`、`NewKey`、`Get` 和 `Set`，提供 `Graph`、`Node`、`Key[T]` 和 `RunCtx` 类型别名。 |
-| `core/flow` | 持有 `Graph`、`Execution`、节点与运行上下文、键与端口、依赖声明、输入和结果读取、子图、流、检查点桥、事件与状态视图。 |
-| `core/errors` | 九个哨兵，`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure`，以及 `NoValue`、`OnlySkipCauses`、`OnlyCancellationCauses` 和 `AllBranches`。依赖限于标准库。 |
-| `observe` | 消费执行事件，生成记录，管理 Sink、输出和呈现。观测入口继续由 `observe` 提供。 |
-| `yaml` | 解析配置、定位条目、调用引擎入口装配图，通过 `core/errors` 取用公共哨兵。 |
-| `pulse-durable` | 负责 Store、Codec、持久身份和恢复协调，通过 Core 检查点桥接入。 |
+箭头从导入方指向其直接依赖。图中列出正式包的模块内依赖，YAML 还使用 `gopkg.in/yaml.v3`。
 
-```text
-pulse-durable → core/flow, core/errors
-observe       → core/flow
-yaml          → core/flow, core/errors
-pulse         → core/flow
-core/flow     → core/errors
+```mermaid
+flowchart LR
+    yaml --> pulse
+    yaml --> flow
+    yaml --> fault
+    observe --> flow
+    pulse --> flow
+    pulse --> engine[internal/engine]
+    flow --> engine
+    engine --> fault
 ```
 
-箭头表示导入方向，图中省略标准库及 YAML 的解析依赖。CI 检查根包、`core/flow` 和 `core/errors` 的传递依赖，并按图中的导入关系约束核心模块。 [CI 检查](../../.github/CI.md)
+`Graph.NewExecution` 返回 `*Execution`，`Execution.Graph` 又返回 `*Graph`。节点读写、挂载、流和检查点还共享槽位与写集。把这组实现放在同一 Go 包，可以在类型所在处维护私有约束，也能避免相互导入。包内按状态归属拆文件，应用经公开包访问。
 
-`Graph` 和 `Execution` 共处 `core/flow`。定义创建执行时复用冻结校验结果，执行调用定义的校验、端口及子图约束。引擎的包内测试随实现放在 `core/flow`，公开用法和兼容性回归放在根包及 `tests/`。 [core/flow 包参考](../../core/flow/README.md)
+根包只提供五个正式构造器。调用方用 `pulse.NewKey[int]` 创建键，类型写成 `flow.Key[int]`。同一个键直接传给 `flow.Requires` 和 `flow.Get`。别名具有相同的类型身份和方法集，接收者调用直接使用引擎实现。`Graph.NewExecution` 依赖已装配的图，属于图的方法。`observe.NewLineSink` 负责记录输出，归观测包。
 
-## 3. 公开 API 与兼容规则
+`fault` 只依赖标准库。调用点为错误补充操作上下文并保留错误链。`errors.Is` 判断是否包含某个原因，`errors.As` 取得结构化信息。引擎结合全部原因及当前取消域决定是否跳过、重试或锁存可靠失败。存储错误的分类由 Durable 维护。
 
-- `core/...` 是 Go 可外部导入的包。新增导出符号前记录其调用方、职责和兼容承诺，方法集和接口一并纳入审查。运行时可变状态和锁由所属包封装。门面用函数转发构造入口，保持零值、参数推断及操作副作用。
-- Go 方法无法声明额外类型参数。独立的泛型函数承担按操作推断类型的职责。`flow.KeyRef` 是内部键引用的公开别名，供 `NewNode`、`Requires`、`Provides` 和 Registry 等入口传递。`ExecOption` 使用私有配置类型。外部模块应验证这些调用组合及零值边界。
-- 类型别名保留源码的赋值和方法集。`core/flow` 保留 `package pulse`，常见短标签可继续使用。定义包改变会影响 `reflect.Type.PkgPath()` 以及某些类型的 `String()`，包括含 Pulse 类型实参的泛型标签。Registry 继续精确校验登记类型，升级和回退时用各自应用的登记表验证配置。 [迁移说明](../../site/reference/migration.md)
-- 归属包维护公开契约。根包承担基础构造和节点槽位读写，依赖声明、端口、输入、执行和结果读取等工作流 API 由 `core/flow` 提供。错误哨兵、结构化错误和判据归 `core/errors`。从根包移走已公开的名称按 minor 处理。 [迁移说明](../../site/reference/migration.md)
-- Durable 的 Codec、持久记录指纹和双向恢复随 Durable 重构验收。相关阶段和试验见 [#593](https://github.com/Luo-root/pulse/issues/593)。
+## 状态的所有者
 
-## 4. 错误的职责
-
-| 问题 | 判据所有者 |
-| --- | --- |
-| 同一个公开错误怎样构造、携带原因和匹配 | `core/errors` 维护公开哨兵和结构化错误。调用边界用 `%w` 补充操作或位置。 |
-| 跳过和取消的原因是否满足各自判据 | `core/errors` 的 `OnlySkipCauses` 与 `OnlyCancellationCauses` 复用 `AllBranches`。跳过在叶子处匹配，取消在单原因链上沿用 `errors.Is`。 |
-| 图或节点如何结束、是否重试、能否再发出持久确认 | 执行器结合当前上下文、锁存首错和可靠协议作判断。`finishReason` 等依赖执行状态的规则由执行器持有。 |
-| 正常 EOF、精确停止信号和检查点桥接受条件 | 协议所有者维护其精确判据。读取接口用精确 `io.EOF` 表示正常结束，用错误链保留生产失败的 EOF 原因。检查点桥按请求作用域、信号形状和成果条件接收失败信号。 |
-| 保存记录、配置或 IO 失败 | 所属适配器负责上下文和本包专用类型。引擎错误通过 `%w` 传播时继续可识别。 |
-
-执行器先判断检查点失败、panic 和已经归因的业务失败，再在适用路径调用原因判据。调用自定义错误方法发生的 panic 由执行器在 `inspectNodeError` 边界隔离。`observe.ErrNilSink` 和 Durable 的存储错误由各自的包管理。
-
-## 方案取舍
-
-| 方案 | 收益与成本 |
-| --- | --- |
-| 根包继续拥有引擎，提取独立算法和错误契约 | 保留公开类型身份，迁移成本最低。引擎与公开入口仍在同一个包内，职责主要由文件组织和测试约束。兼容性试验失败时可采用这条路径。 |
-| 根包门面加 `core/flow` | 让引擎与日常入口分开，同时保留跨类型共享的锁和状态。`core/flow` 成为可导入的公开路径，须承担方法集、导出符号和类型身份的维护成本。 |
-| 根包门面加 `internal` 引擎包 | 可以限制第三方直接导入引擎包。根包别名仍可能让定义包出现在反射结果和编解码名称里，类型身份验证依然适用。 |
-
-## 5. 实施顺序和回退条件
-
-| 阶段 | 交付 | 进入下一阶段的证据 |
+| 对象 | 生命周期 | 持有的状态 |
 | --- | --- | --- |
-| 0. 记录基线 | 固定 Core 和 Durable 版本，记录根包 API、典型调用、反射类型标记、旧恢复样本和热点基准。 | 可重复运行的外部消费模块与恢复样本。独立存在的历史失败单列，供对照。 |
-| 1. 建立共享错误契约 | 迁移公开错误及共用判据，根包保留兼容入口。 | 外部模块验证新旧名称、错误链和变量语义。YAML 实际装配验证类型标签的升级方式。 |
-| 2. 试验门面 | 在独立分支验证 `core/flow` 与根包的类型别名、普通和泛型转发。用实际组合验证私有类型签名和零值。 | 外部模块编译、方法集、类型标签、YAML 配置与性能对照有结果。持久记录的迁移在 Durable 阶段验证。 |
-| 3. 成组迁移 | 按可以独立合并的差异迁移定义、执行与相关测试。白盒测试跟随私有实现，公开行为从独立消费模块验证。 | 每个 PR 可单独回退。根包保留单一实现的入口，静态拓扑、流、重试、取消、观测和检查点回归通过。 |
-| 4. 验证流与检查点 | 先验证 Pulse 的流和检查点协议，随后在 Durable 重构时验收持久记录。 | Pulse 的流和可靠操作回归通过。Durable 对迁移过的类型验证基线写入、候选恢复及反方向。 |
-| 5. 验证适配器并同步文档 | 联测 `observe` 与 `yaml`，同步依赖规则、注释、示例和指南。版本差异记入迁移或发布说明。 | 两种语言的文档和示例与源码一致，适配器用法回归通过。 |
-| 6. 复跑迁移基准 | 用相同工作负载复跑基线，统计包含根门面的生产代码净变化。 | 对照完成状态、耗时、分配和恢复结果，逐项记录实际删除的重复逻辑。 |
+| `Graph`、`Node`、`Key` | 从声明到最后一次使用 | 节点、端口、默认策略和封口后的只读计划 |
+| `Inputs` | 一次装配输入 | 本次入口的值或显式跳过 |
+| `Execution` | 从创建到 `Wait` 收尾 | 槽、节点进度、子执行、取消和终态 |
+| `RunCtx` | 一次节点回调或派生作用域 | 访问权限、有效上下文、当前尝试的写入目标 |
+| `Stream`、`Delivery` | 一个读取组或一次交付 | 消息、序列、确认与停止状态 |
+| `Site` | 一个执行位置 | 定义 ID、执行 ID 和挂载路径 |
 
-宿主错误归因、嵌套刷新、消息确认、观测扇出与 YAML seed 分别由 [#589](https://github.com/Luo-root/pulse/issues/589)、[#590](https://github.com/Luo-root/pulse/issues/590)、[#591](https://github.com/Luo-root/pulse/issues/591)、[#592](https://github.com/Luo-root/pulse/issues/592) 和 [#539](https://github.com/Luo-root/pulse/issues/539) 跟踪。布局迁移的验证以对应阶段的已合入行为为准，行为修复用自己的复现和验收提交。
+管理状态的对象负责它的转换。复用节点闭包时，闭包捕获的计数器、缓存等仍由应用同步。槽传递 Go 值，指针、切片底层数组和 map 可能共享。冻结定义只保护图的内部结构。
 
-## 6. 实施 PR 的验收清单
+## 维护公开契约
 
-- [ ] 记录包的允许导入边、新增导出符号、调用方和保留的白盒及公开回归。
-- [ ] `go build ./...`、`go vet ./...`、全量竞态测试、示例检查及站点构建按改动范围通过。
-- [ ] 从外部模块编译构造器、方法、泛型、错误匹配和适配器使用样例。源码可编译与反射及编码兼容分别出具结果。
-- [ ] 涉及公开类型或检查点边界时运行适用的配对 CI。Durable 迁移阶段读取旧记录，并用持久后端验证进程退出后的双向恢复。记录各阶段实际覆盖的组合。
-- [ ] 按同一工作量比较执行、校验和受管流热点的耗时与分配。出现退化时记录量级、归因和取舍。
-- [ ] PR 描述写明可独立回退的路径及回退后已有数据的读取方式。同步更新相关注释、指南和依赖约定，确认本阶段实际达成的边界。
+1. 在类型定义处改实现和注释，在所属包补充相应行为测试。公开方法的签名及说明从定义处同步。运行 `go generate .` 更新 `flow` 与兼容包。
+2. 使用 `go doc ./flow Graph` 按类型查阅方法。Go 对别名的单方法查询有限制，完整索引也可在 [API 清单](../../testdata/api.golden) 中检索。
+3. 运行 `go run ./scripts/genfacade.go -check` 和 `go run ./scripts/checkapi.go`。前者检查转发及文档同步，后者读取编译器导出数据并核对旧入口。只有经过评审的公开变化才运行 `go run ./scripts/checkapi.go -update`，逐项检查清单差异。
+4. 从[仓外调用测试](../../tests/flow_facade_test.go)检查旧代码可组合性，运行 `go test -race -count=1 ./...`。修改包说明时同步中英文 README，站点构建从它们生成参考页。
 
-公开 `core/...` 路径按源码和包文档维护。类型身份变化、调用方验收与后续阶段在提案中跟踪。 [#593](https://github.com/Luo-root/pulse/issues/593)
+旧路径、反射差异、类型标签与历史数据回退步骤集中在[迁移指南](../../site/reference/migration.md)。具体实施记录与基准见 [#593](https://github.com/Luo-root/pulse/issues/593)。

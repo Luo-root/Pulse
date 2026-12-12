@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
@@ -27,10 +27,10 @@ func TestRecordObserverAutomaticallyRecordsRetry(t *testing.T) {
 			g := mustGraph(t, "auto-aspect")
 			cause := errors.New("first attempt")
 			calls := 0
-			if err := g.Add(pulse.NewNode("n", "原有Retry用法", nil, nil, func(*pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("n", "原有Retry用法", nil, nil, func(*flow.RunCtx) error {
 				calls++
 				if skip {
-					return coreerrors.NoValue()
+					return fault.NoValue()
 				}
 				if calls == 1 {
 					return cause
@@ -125,7 +125,7 @@ func TestRecordObserverAspectSinkPanicAndReentrantSnapshot(t *testing.T) {
 	}
 	g := mustGraph(t, "sink-isolation")
 	calls := 0
-	if err := g.Add(pulse.NewNode("n", "坏出口不能改变业务", nil, nil, func(*pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("n", "坏出口不能改变业务", nil, nil, func(*flow.RunCtx) error {
 		calls++
 		if calls == 1 {
 			return errors.New("retry me")
@@ -155,8 +155,8 @@ func TestRecordObserverAspectTimeoutAndNamedRecords(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := mustGraph(t, "timeout-record")
-	custom := flow.NamedAspect("gate", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
-	if err := g.Add(pulse.NewNode("n", "具名包装与真实截止", nil, nil, func(rc *pulse.RunCtx) error {
+	custom := flow.NamedAspect("gate", func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { return next(rc) })
+	if err := g.Add(pulse.NewNode("n", "具名包装与真实截止", nil, nil, func(rc *flow.RunCtx) error {
 		<-rc.Context().Done()
 		return rc.Context().Err()
 	}, custom, flow.Timeout(time.Millisecond))); err != nil {
@@ -210,10 +210,10 @@ func TestRecordObserverCleanupDoesNotCancelRPCFailure(t *testing.T) {
 					g := mustGraph(t, "rpc-cleanup-record")
 					aspect := flow.Retry(1, 0)
 					if named {
-						aspect = flow.NamedAspect("rpc", func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error { return next(rc) })
+						aspect = flow.NamedAspect("rpc", func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error { return next(rc) })
 					}
 					failure := fmt.Errorf("independent RPC: %w", cause)
-					if err := g.Add(pulse.NewNode("n", "清理后仍记录真实RPC失败", nil, nil, func(rc *pulse.RunCtx) error {
+					if err := g.Add(pulse.NewNode("n", "清理后仍记录真实RPC失败", nil, nil, func(rc *flow.RunCtx) error {
 						if cleanup {
 							defer rc.Cancel()
 						}

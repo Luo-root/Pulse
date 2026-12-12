@@ -62,6 +62,6 @@
 
 核心无第三方运行依赖。Durable 单向依赖 Pulse。Durable 的本机 `Run/Resume` 与 main 分支实验性 [distributed 模块](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md)的 `Submit/Worker` 复用同一检查点桥；后者以 PostgreSQL 提供整工作流领取、租约、fencing 与故障接管，尚未发布。不提供工作流内节点的跨机器派发；持久等待与内置唤醒服务仍是后续能力。
 
-完整设计依据与历史决策见[设计理念原稿](https://github.com/Luo-root/pulse/blob/main/docs/design/philosophy.md)、[对象模型](https://github.com/Luo-root/pulse/blob/main/docs/design/object-model.md)和[两仓职责](https://github.com/Luo-root/pulse/blob/main/docs/design/workflow-foundation.md)。
+实现与取舍见[包边界和对象模型](https://github.com/Luo-root/pulse/blob/main/docs/design/package-boundaries.md)及[两仓职责](https://github.com/Luo-root/pulse/blob/main/docs/design/workflow-foundation.md)。
 
 下一步：[生命周期参考](../reference/lifecycle.md)或[检查点桥](../reference/checkpoint.md)。

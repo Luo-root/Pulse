@@ -62,6 +62,6 @@ Snapshots sample individual entries rather than capture an atomic whole-graph in
 
 The core has no third-party runtime dependencies. Durable depends on Pulse. Durable's local `Run/Resume` and `Submit/Worker` in the experimental [distributed module](https://github.com/Luo-root/pulse-durable/blob/main/distributed/README.md) on main use the same checkpoint bridge. The latter provides PostgreSQL-backed whole-workflow claiming, leases, fencing, and failover and has not been released. It does not dispatch individual workflow nodes across machines. Durable waits and a built-in wake-up service remain future capabilities.
 
-For full rationale and historical decisions, see the [original philosophy](https://github.com/Luo-root/pulse/blob/main/docs/design/philosophy.md), [object model](https://github.com/Luo-root/pulse/blob/main/docs/design/object-model.md), and [cross-repository responsibilities](https://github.com/Luo-root/pulse/blob/main/docs/design/workflow-foundation.md).
+For implementation details, see [package boundaries and the object model](https://github.com/Luo-root/pulse/blob/main/docs/design/package-boundaries.md) and [cross-repository responsibilities](https://github.com/Luo-root/pulse/blob/main/docs/design/workflow-foundation.md).
 
 Next: [Lifecycle reference](../reference/lifecycle.md) or the [checkpoint bridge](../reference/checkpoint.md).

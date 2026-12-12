@@ -6,16 +6,16 @@
 
 ## 声明接口与节点读写
 
-将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`，把以下片段放在返回 `error` 的装配函数内。`g` 是尚未封闭的图，`request` 和 `result` 是已有的 `Key[string]`。
+导入 `github.com/Luo-root/pulse` 和 `github.com/Luo-root/pulse/flow`，把以下片段放在返回 `error` 的装配函数内。`g` 是尚未封闭的图，`request` 和 `result` 是已有的 `flow.Key[string]`。
 
 ```go
-if err := g.DeclareInput(flow.NewPort(request)); err != nil {
+if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(flow.NewNode("format", "格式化输入",
+if err := g.Add(pulse.NewNode("format", "格式化输入",
 	flow.Requires(request), flow.Provides(result),
 	func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, request)

@@ -7,19 +7,19 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
 // 类型与工厂都有宿主登记时，结构性错误应由共用 assembler / 核心判据报同一句。
 // 每条配置只放一个待测结构错误，避免把类型标签诊断的顺序混成图校验契约。
 func TestAnalyzeAndLoadShareStructuralErrors(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"a", "b", "c", "typo"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 	cases := []struct {
 		name string
 		doc  string
@@ -150,15 +150,15 @@ graphs:
   child: {nodes: [{id: leaf, uses: f, provides: [{name: a, type: string}]}]}
 nodes: [{id: step, graph: child, in: {a: b}, out: {a: c}}]
 `
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"a", "b", "c"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 	opts := pulseyaml.LoadOptions{GraphID: "source-conflict"}
 	_, analyzeErr := pulseyaml.Analyze([]byte(doc), opts)
 	_, _, loadErr := pulseyaml.Load([]byte(doc), reg, opts)
-	if !errors.Is(analyzeErr, coreerrors.ErrDuplicateSource) || !errors.Is(loadErr, coreerrors.ErrDuplicateSource) {
+	if !errors.Is(analyzeErr, fault.ErrDuplicateSource) || !errors.Is(loadErr, fault.ErrDuplicateSource) {
 		t.Fatalf("Analyze = %v, Load = %v, want ErrDuplicateSource from both", analyzeErr, loadErr)
 	}
 	if analyzeErr.Error() != loadErr.Error() || !strings.Contains(loadErr.Error(), `node "step": graph "child" provides "a" inside`) {
@@ -169,7 +169,7 @@ nodes: [{id: step, graph: child, in: {a: b}, out: {a: c}}]
 func TestAnalyzeGraphIDRequired(t *testing.T) {
 	data := []byte("nodes: [{id: n, uses: f}]")
 	_, ae := pulseyaml.Analyze(data, pulseyaml.LoadOptions{})
-	_, _, le := pulseyaml.Load(data, flow.NewRegistry(), pulseyaml.LoadOptions{})
+	_, _, le := pulseyaml.Load(data, pulse.NewRegistry(), pulseyaml.LoadOptions{})
 	if ae == nil || le == nil || ae.Error() != le.Error() || !strings.Contains(ae.Error(), "graph id is required") {
 		t.Fatalf("图身份判据应一致：Analyze=%v Load=%v", ae, le)
 	}
@@ -186,11 +186,11 @@ nodes:
   - {id: n1, uses: f, requires: [{name: a, type: string}], provides: [{name: b, type: string}]}
   - {id: n2, uses: f, requires: [{name: b, type: string}], provides: [{name: a, type: string}]}
 `
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	for _, name := range []string{"template.in", "missing", "a", "b"} {
 		flow.MustRegisterKey(reg, pulse.NewKey[string](name))
 	}
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 	opts := pulseyaml.LoadOptions{GraphID: "root"}
 	top, err := pulseyaml.Analyze([]byte(doc), opts)
 	if err != nil {
@@ -267,8 +267,8 @@ func TestAnalyzeHostBindingTypeLabels(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				child, in, out := analysisHostPassThrough(t, nested, "inside")
 				left, right := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
-				opts := pulseyaml.LoadOptions{GraphID: "host-labels", Graph: []flow.Option{func(g *pulse.Graph) {
-					if err := g.DeclareInput(flow.NewPort(left)); err != nil {
+				opts := pulseyaml.LoadOptions{GraphID: "host-labels", Graph: []flow.Option{func(g *flow.Graph) {
+					if err := g.DeclareInput(pulse.NewPort(left)); err != nil {
 						t.Fatal(err)
 					}
 					if err := flow.Sub(g, "host", "", []flow.SubBind{flow.In(left, in), flow.Out(out, right)}, child); err != nil {
@@ -335,7 +335,7 @@ seeds:
 nodes:
   - {id: yaml, uses: f, requires: [{name: right.a, type: example.A}, {name: right.b, type: example.B}]}
 `
-			opts := pulseyaml.LoadOptions{GraphID: "host-scopes", Graph: []flow.Option{func(g *pulse.Graph) {
+			opts := pulseyaml.LoadOptions{GraphID: "host-scopes", Graph: []flow.Option{func(g *flow.Graph) {
 				if fixed {
 					bind := flow.Fix(in, 7)
 					if mode == "fixed-skip" {
@@ -392,8 +392,8 @@ func TestAnalyzeUnusedHostBindingLabels(t *testing.T) {
 			child, in, out := analysisHostPassThrough(t, false, "inside")
 			left, right := pulse.NewKey[int]("left"), pulse.NewKey[int]("right")
 			// 根身份与模板名相同也不能混用两棵校验树的标签。
-			opts := pulseyaml.LoadOptions{GraphID: "unused", Graph: []flow.Option{func(g *pulse.Graph) {
-				if err := g.DeclareInput(flow.NewPort(left)); err != nil {
+			opts := pulseyaml.LoadOptions{GraphID: "unused", Graph: []flow.Option{func(g *flow.Graph) {
+				if err := g.DeclareInput(pulse.NewPort(left)); err != nil {
 					t.Fatal(err)
 				}
 				if err := flow.Sub(g, "host", "", []flow.SubBind{flow.In(left, in), flow.Out(out, right)}, child); err != nil {
@@ -423,7 +423,7 @@ nodes: [{id: yaml, uses: f}]
 	}
 }
 
-func analysisHostPassThrough(t *testing.T, nested bool, name string) (*pulse.Graph, pulse.Key[int], pulse.Key[int]) {
+func analysisHostPassThrough(t *testing.T, nested bool, name string) (*flow.Graph, flow.Key[int], flow.Key[int]) {
 	t.Helper()
 	must := func(err error) {
 		t.Helper()
@@ -434,24 +434,24 @@ func analysisHostPassThrough(t *testing.T, nested bool, name string) (*pulse.Gra
 	child, err := pulse.New("same-host-id", "")
 	must(err)
 	inside := pulse.NewKey[int](name)
-	must(child.DeclareInput(flow.NewPort(inside)))
-	must(child.DeclareOutput(flow.NewPort(inside)))
+	must(child.DeclareInput(pulse.NewPort(inside)))
+	must(child.DeclareOutput(pulse.NewPort(inside)))
 	if !nested {
 		return child, inside, inside
 	}
 	mid, err := pulse.New("same-host-id", "")
 	must(err)
 	in, out := pulse.NewKey[int]("mid.in"), pulse.NewKey[int]("mid.out")
-	must(mid.DeclareInput(flow.NewPort(in)))
-	must(mid.DeclareOutput(flow.NewPort(out)))
+	must(mid.DeclareInput(pulse.NewPort(in)))
+	must(mid.DeclareOutput(pulse.NewPort(out)))
 	must(flow.Sub(mid, "inner", "", []flow.SubBind{flow.In(in, inside), flow.Out(inside, out)}, child))
 	return mid, in, out
 }
 
 func TestAnalyzeRequiresExplicitTypeTags(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("a"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 	for _, doc := range []string{
 		"nodes: [{id: n, uses: f, requires: [{name: a}]}]",
 		"nodes: [{id: n, uses: f, provides: [{name: a}]}]",

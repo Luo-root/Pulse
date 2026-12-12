@@ -30,7 +30,7 @@ Performance, SQLite, and recovery data are available in the [unified production 
 | `flow.Observer` | Lifecycle callbacks | `flow.WithObserver` or `flow.WithExecObserver` |
 | `flow.CheckpointHooks` | Synchronous reliable confirmation and recovery bridge | `flow.WithExecCheckpoint`, usually integrated by Durable |
 
-Complete workflow examples import `github.com/Luo-root/pulse/core/flow` as `flow`. The root package keeps only basic constructors and convenience node-slot reads and writes. Record adaptation and YAML assembly live in `pulse/observe` and `pulse/yaml`, which import `core/flow` directly. The independent Durable layer owns storage, codecs, persistent RunIDs, and run ownership.
+`pulse` creates objects, `flow` provides workflow types and operations, and `fault` defines error contracts. `observe` records events and `yaml` assembles declarative graphs. Durable owns storage, codecs, persistent RunIDs, and run ownership.
 
 ## Inspection and troubleshooting order
 
@@ -42,7 +42,7 @@ First confirm the version, then identify the stage: definition assembly, per-run
 - Real failure or cancellation: preserve the cause, wait for every node to terminate, then decide the business follow-up.
 - Uncertain reliable confirmation: stop publication and recover from authoritative persistent records.
 
-Follow [package documentation](../packages/index.md) for complete public symbol types. This reference does not replace historical design documents. Design background is available in the repository's [current core design](https://github.com/Luo-root/pulse/blob/main/docs/design/pulse.md) and [object model](https://github.com/Luo-root/pulse/blob/main/docs/design/object-model.md).
+For public types, see the [package documentation](../packages/index.md). For the design rationale, see [execution design](https://github.com/Luo-root/pulse/blob/main/docs/design/pulse.md) and [package boundaries and the object model](https://github.com/Luo-root/pulse/blob/main/docs/design/package-boundaries.md).
 
 ## Next steps
 

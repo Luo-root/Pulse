@@ -5,8 +5,9 @@ import (
 	"sort"
 	"strings"
 
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 声明式装配里的「一步 = 一张子图」（#295、#313 阶段 1）。
@@ -211,7 +212,7 @@ func subBinds(n NodeSpec, graphName string, child GraphSpec, reg *flow.Registry)
 			// 父侧 in 和子图生产者会给同一键提供两个来源。保留与 DeclareInput 相同的哨兵。
 			return nil, fmt.Errorf("node %q: graph %q provides %q inside, so the binding cannot also feed it with in: — "+
 				"a key has exactly one source, and the parent's seed would hit %w the first time this step runs",
-				n.ID, graphName, childKey, coreerrors.ErrDuplicateSource)
+				n.ID, graphName, childKey, fault.ErrDuplicateSource)
 		}
 		if seeded[childKey] {
 			return nil, fmt.Errorf("node %q: graph %q seeds %q and the binding also feeds it with in: — "+
@@ -371,7 +372,7 @@ func (a *assembler) addNodes(g *flow.Graph, specs []NodeSpec, m mount) error {
 			if err != nil {
 				return fmt.Errorf("pulse/yaml: %snode %q provides: %w", at(m.where), n.ID, err)
 			}
-			if err := g.Add(flow.NewNode(n.ID, n.Description, requires, provides, run, aspects...)); err != nil {
+			if err := g.Add(pulse.NewNode(n.ID, n.Description, requires, provides, run, aspects...)); err != nil {
 				return fmt.Errorf("pulse/yaml: %snode %q: %w", at(m.where), n.ID, err)
 			}
 
@@ -473,7 +474,7 @@ func (a *assembler) buildChild(n NodeSpec, cm mount) (*flow.Graph, error) {
 	}
 	// 两遍的子图都继承根选项：逐层重声明会把共享额度池拆开，也会重复叠加图级切面。
 	// 校验树只省去 ObserverFor，额度和切面由完整树按真实挂载关系推导。
-	child, err := flow.New(cm.id, spec.Description, opts...)
+	child, err := pulse.New(cm.id, spec.Description, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -609,7 +610,7 @@ func templateTopology(g *flow.Graph, seeded []flow.SubBind, ports []flow.Port, u
 		return g.Topology(), nil
 	}
 	// 默认声明已在 g 上，空宿主不重放也不重复声明它们。
-	host, err := flow.New(g.ID(), "")
+	host, err := pulse.New(g.ID(), "")
 	if err != nil {
 		return nil, err
 	}

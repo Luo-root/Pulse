@@ -1,64 +1,34 @@
-# 版本迁移
+# 迁移指南
 
-本页面记录图定义、执行、检查点和流式 API 的变更。升级前请保留现有测试，并核对模块版本。
+先确认应用使用的源码，再更新导入和调用。已发布版本的安装说明及历史变更可在对应标签下查阅。 [安装与版本](../guide/installation.md) · [发布记录](https://github.com/Luo-root/pulse/releases)
 
-## 安装 v0.5.2
+## 对照公开入口
 
-使用 v0.5.2 的应用应查阅该标签的文档和示例。
+| 现有代码 | 迁移目标 | 用途 |
+| --- | --- | --- |
+| `core/flow` 中的 `New`、`NewNode`、`NewKey`、`NewPort`、`NewRegistry` | `github.com/Luo-root/pulse` | 创建图、节点、键、端口和注册表 |
+| `pulse.Get`、`pulse.Set`、`pulse.Graph`、`pulse.Node`、`pulse.Key`、`pulse.RunCtx` | `github.com/Luo-root/pulse/flow` | 节点读写与公开类型 |
+| `core/flow` 的其他入口，或更早根包里的同名工作流 API | `github.com/Luo-root/pulse/flow` | 依赖声明、输入、运行、结果、流和检查点 |
+| `core/errors` 或更早根包里的错误契约 | `github.com/Luo-root/pulse/fault` | 哨兵、错误类型和原因判据 |
+| `observe`、`yaml` | 原导入路径 | 观测记录与声明式装配 |
 
-```sh
-go get github.com/Luo-root/pulse@v0.5.2
-go list -m github.com/Luo-root/pulse
-```
+`core/flow`、`core/errors` 以及根包移出的六项声明标记为 `Deprecated`，过渡期为一个 minor 版本，计划在下一个 minor 删除。过渡期可以按文件迁移。旧 `core/flow` 的默认包名也是 `pulse`，同一文件中同时使用新旧导入时，请为旧包指定别名。
 
-v0.5.2 需要 Go 1.26.0+。将应用的 go.mod/go.sum 纳入版本管理；开发改动使用 main 或本地替换时，请核对实际源码目录和解析出的版本。当前性能、存储和恢复测量见[统一生产性能对比](production-comparison.md)。
+原有 `pulse.New`、`pulse.NewNode`、`pulse.NewKey` 调用可以继续使用。`flow.Requires`、`flow.Provides` 和 `Registry.ResolveKey` 返回的键引用都可以传给 `pulse.NewNode`。`Add`、`Validate`、`NewExecution` 是 `Graph` 的方法。`Start` 和 `Wait` 是 `Execution` 的方法。完整示例见[快速开始](../guide/quickstart.md)。
 
-## 从 v0.5.1 升级到 v0.5.2
-
-v0.5.2 是兼容性 patch，最低 Go 版本仍为 1.26.0。已有 v0.5.1 调用方不需要修改签名；更新依赖后运行现有回归即可。后续对象模型、语法糖和受管流章节供更早版本或过渡开发 API 的调用方查阅，不表示这些能力在本次 patch 首次引入。
-
-本次改进封口定义的静态验证复用、共享子图的装配遍历、多输出权限查询、Mermaid 接线和检查点声明枚举；本轮输入、skip、切面、额度池、宿主订阅及恢复记录仍逐次检查。Topology 修复祖先漏绑时仍可见子视图的环与流问题诊断，Validate／Start 仍拒绝漏绑。
-
-基准工具现在在 resume 写入前核验 raw 摘要及计数、核对 CLI 实际并发、提前拒绝无效矩阵，并在恢复超时后保留 stdout。缺少可核验摘要的非空旧中断报告会被拒绝；旧完整报告可按最终 hash 核验，原有采样器同版本限制继续生效。
-
-[统一生产性能对比](production-comparison.md)保留原始测量日期、版本与失败状态；本次没有把历史数据重标为 v0.5.2。完整改动见 [v0.5.2 Release](https://github.com/Luo-root/pulse/releases/tag/v0.5.2)。
+在应用模块内用 `go doc github.com/Luo-root/pulse/flow Graph` 查看 `Graph` 的方法签名和说明。Go 对别名的单方法查询有限制，查询类型名可以直接读到随公开包同步的 `Add` 和 `Validate` 契约。 [flow 包参考](../packages/flow/)
 
 ## 迁移至共享错误包
 
-将 `NoValue`、`SkipError`、`CheckpointError`、`CheckpointNotStarted`、`CheckpointScopeFailure` 和下列哨兵的引用移到 `github.com/Luo-root/pulse/core/errors`。本文用 `pulseerrors` 区分它和 Go 标准库的 `errors`。匹配仍用 `errors.Is` 和 `errors.As`。
+用 `errors.Is(err, fault.ErrSkipped)` 匹配跳过哨兵，用 `errors.As` 提取 `*fault.SkipError` 或 `*fault.CheckpointError`。`fault.NoValue` 创建节点级跳过信号。完整的哨兵、结构化错误及其适用范围见 [fault 包参考](../packages/fault/)。
 
-`ErrUndeclared`、`ErrConflict`、`ErrGraphStarted`、`ErrGraphNotStarted`、`ErrDuplicateSource`、`ErrNextCalledTwice`、`ErrSkipped`、`ErrStreamStopped`、`ErrDeliveryExpired`。
+早期根包的可赋值哨兵现为带 `Error()` 方法的常量。应用业务错误应独立定义。直接把哨兵编码为 JSON 或 YAML 时，结果从空对象变为错误字符串，影响例如直接编码的 `Snapshot().Graph.Err` 和 `observe.Record.Err`。需要固定格式时请显式定义应用的错误字段。内置 `SlogSink` 和 `LineSink` 使用错误文本。
 
-哨兵现在是带 `Error()` 方法的常量。给旧根包变量赋值的代码需要移除该赋值。使用自行定义的业务错误表达应用自己的失败，用 `errors.Is` 检查引擎返回的哨兵身份。
+## 类型标签与历史记录
 
-用 `encoding/json` 或 `gopkg.in/yaml.v3` 直接编码哨兵时，结果从空对象变为错误字符串。例如 `Snapshot().Graph.Err` 或 `observe.Record.Err` 直接持有哨兵时会体现这一变化。应用若对外提供固定的数据格式，请显式定义错误字段。内置 `SlogSink` 和 `LineSink` 继续使用相同的错误文本。
-
-将 `SkipError`、`CheckpointError`、`CheckpointNotStarted` 或 `CheckpointScopeFailure` 注册为业务键类型时，直接类型及包含它们的容器或泛型实例可能有新的类型标签。升级时使用应用实际创建的 Registry，逐键调用 `reg.TypeTagOf(name)`，更新 YAML 根图和子图的 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。用同一 Registry 运行 `yaml.Load`，再执行现有工作流测试。回退时将旧配置与旧二进制一同恢复。
-
-使用这些类型持久化业务数据的 Durable 应用需要单独验证旧记录、类型和指纹的兼容性。该验收由 Durable 的迁移跟踪。 [#593](https://github.com/Luo-root/pulse/issues/593)
-
-## 迁移至 core/flow
-
-下一次 minor 收窄根包的包级名称。`github.com/Luo-root/pulse` 负责基础构造和节点槽位读写，完整工作流直接使用 `github.com/Luo-root/pulse/core/flow`，包括声明节点依赖与端口、准备输入、管理执行和读取结果。
-
-| 导出声明 | 根包保留的名称 |
-| --- | --- |
-| 5 个函数 | `New`、`NewNode`、`NewKey`、`Get`、`Set` |
-| 4 个类型别名 | `Graph`、`Node`、`Key[T]`、`RunCtx` |
-
-将 `core/flow` 导入为 `flow`。旧根包的其他工作流名称都从 `flow` 取用，例如 `flow.Requires`、`flow.Provides`、`flow.NewPort`、`flow.Inputs`、`flow.Seed`、`flow.Execution`、`flow.ReadOutput` 和 `flow.SlotStateReady`。子图、切面、并发选项、流、检查点、Registry、事件和视图也由 `flow` 提供。完整工作流可以把原来的根包导入路径替换为 `flow "github.com/Luo-root/pulse/core/flow"`，并把工作流名称的限定符改为 `flow`。上节列出的错误名称从 `core/errors` 取用。观测记录和 YAML 装配分别从 `observe` 与 `yaml` 取用。 [core/flow 包参考](../packages/core/flow/)
-
-根包别名与核心类型相同。已有代码可以继续用 `pulse.New` 或 `pulse.NewNode`，并传入 `flow.Option`、`flow.KeyRef` 或 `flow.Aspect` 的值。用 `flow.Requires`、`flow.Provides` 或 `Registry.ResolveKey` 获得有效的键引用。`Add`、`Validate` 和 `NewExecution` 仍是 `Graph` 方法，`Start` 和 `Wait` 仍是 `Execution` 方法。
-
-从 Pulse 仓库根目录运行 `go doc ./core/flow Graph.Add` 等命令，查看别名所指类型的方法文档。
-
-`core/flow` 的包名为 `pulse`。普通类型标签如 `int`、`pulse.Site` 和 `pulse.Stream[int]` 保持原有拼写。搬迁的定义类型现在通过 `reflect.Type.PkgPath()` 返回 `github.com/Luo-root/pulse/core/flow`，使用根包别名时也是如此。依赖定义路径做类型匹配的代码需要更新。包含 Pulse 类型的泛型实例可能在标签中显示完整定义路径，例如应用自己的 `payload[pulse.Site]`。
-
-编码器也可能从定义路径生成类型名。例如 `encoding/gob` 用 `gob.Register(flow.Site{})` 为接口里的 `flow.Site` 值生成新名称。已有数据使用旧名称时，在升级后的读写端改用 `gob.RegisterName("github.com/Luo-root/pulse.Site", flow.Site{})`，以沿用旧数据中的注册名。其他受影响的类型按各自已写入的名称注册。本节的类型身份和编码兼容变化随 minor 版本发布。
-
-用升级后的应用构建实际的 Registry，调用 `reg.TypeTagOf(name)` 核对受影响的键，并更新根图和子图中的 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。用同一 Registry 运行 `yaml.Load` 并执行应用回归。`yaml.Analyze` 按配置原样保留标签，类型匹配由 `yaml.Load` 检查。回退时一并恢复旧配置和旧二进制。
-
-Durable 应用升级前应在旧记录的副本上验证 `Resume`。例如，业务键 `Payload[pulse.Site]` 的类型标签随定义路径变化时，旧记录的定义指纹将不匹配，`Resume` 返回 `durable.ErrConflict`。请保留受影响的记录及对应的旧二进制和配置。本次配对联测覆盖由同一代码版本写入的记录跨进程恢复。 [Durable 旧记录兼容性 #163](https://github.com/Luo-root/pulse-durable/issues/163)
+1. **检查 YAML。** 使用 `reg.TypeTagOf(name)` 生成 `requires[].type`、`provides[].type` 和 `seeds[].key.type`。例如 `flow.Site` 的标签为 `pulse.Site`，`flow.Stream[int]` 为 `pulse.Stream[int]`，`fault.CheckpointError` 为 `errors.CheckpointError`。应用泛型 `Payload[flow.Site]` 的类型参数仍可含 `github.com/Luo-root/pulse/core/flow.Site`。登记表按键的真实类型识别已知旧拼写。给同一个键和相连端口统一使用同一标签，再通过 `yaml.Load` 核对实际登记表。`yaml.Analyze` 使用文档中的标签做静态分析。
+2. **检查反射和编码。** 方法和赋值沿用同一类型身份。`reflect.Type.PkgPath()` 指向类型的定义包，`reflect.Type.String()` 也可能与稳定标签不同。若宿主使用 Gob 对接口值编码，按实际落盘的名字显式注册。例如，旧数据中使用了根包名时，读写端使用 `gob.RegisterName("github.com/Luo-root/pulse.Site", flow.Site{})`。Gob 的注册表由进程共享，同一类型登记多个名字会 panic。
+3. **检查 Durable 恢复。** 在记录副本上用配对的 Durable 验证 `Resume`、续写和回退。保留旧二进制、配置、业务版本、Codec ID 和版本。旧运行续写时保留原定义摘要。新建运行使用稳定标签计算定义指纹，回退目标须能识别这份指纹。真实拓扑或 Codec 变化仍会触发 `durable.ErrConflict`。分布式任务按原路由匹配 Worker。 [历史记录兼容范围](https://github.com/Luo-root/pulse-durable/issues/163)
 
 ## 迁移至校验报告
 
@@ -131,22 +101,22 @@ Sub 无整体输入门，全入口 skip 仍创建 child，独立自产分支可�
 
 ## 当前入口写法
 
-以下片段放在返回 `error` 的装配函数内，将 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`。说明字段可以传入空字符串。
+导入 `github.com/Luo-root/pulse` 和 `github.com/Luo-root/pulse/flow`，把以下片段放在返回 `error` 的装配函数内。说明字段可以传入空字符串。
 
 ```go
-request := flow.NewKey[string]("request")
-result := flow.NewKey[string]("result")
-g, err := flow.New("migration-demo", "可复用处理流程")
+request := pulse.NewKey[string]("request")
+result := pulse.NewKey[string]("result")
+g, err := pulse.New("migration-demo", "可复用处理流程")
 if err != nil {
 	return err
 }
-if err := g.DeclareInput(flow.NewPort(request)); err != nil {
+if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
 	return err
 }
-if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 	return err
 }
-if err := g.Add(flow.NewNode("copy", "转送请求",
+if err := g.Add(pulse.NewNode("copy", "转送请求",
 	flow.Requires(request), flow.Provides(result),
 	func(rc *flow.RunCtx) error {
 		value, err := flow.Get(rc, request)

@@ -4,7 +4,7 @@
 
 `github.com/Luo-root/pulse/observe` converts the Pulse engine's `Observer` callbacks into structured `Record`s and sends them to a host-selected `Sink`. This page is a package reference for configuration, events and sinks. For a step-by-step integration, see the [graph observation guide](https://luo-root.github.io/pulse/en/guide/observability).
 
-This package depends directly on `core/flow` event types and the Go standard library. The example imports `core/flow` as `flow` to assemble a workflow and set its observer.
+This package depends directly on `flow` event types and the Go standard library. The example uses `pulse` to create a graph and node, then `flow.WithExecObserver` to set an observer for this execution.
 
 ## Installation
 
@@ -24,7 +24,8 @@ import (
 	"log"
 	"os"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
@@ -42,11 +43,11 @@ func run() (err error) {
 		}
 	}()
 
-	g, err := flow.New("demo", "A single observed node")
+	g, err := pulse.New("demo", "A single observed node")
 	if err != nil {
 		return err
 	}
-	if err := g.Add(flow.NewNode("work", "Complete one step", nil, nil,
+	if err := g.Add(pulse.NewNode("work", "Complete one step", nil, nil,
 		func(*flow.RunCtx) error { return nil },
 	)); err != nil {
 		return err
@@ -117,7 +118,7 @@ A child without its own observer inherits the parent's effective observer. Each 
 
 The zero value of Attrs is usable. Write with `observe.Set(&attrs, key, value)` and read with `observe.Get[T](attrs, key)`, checking the returned `ok`. Values are string, int64, float64, bool, or named types with one of those underlying types.
 
-Attribute names follow `<component>.<field>`, such as `app.model`. The `core/flow` package defines constants for engine attributes. First insertion determines order, and replacing a value retains its position. Range, LineSink and SlogSink preserve insertion order. MarshalJSON sorts by key.
+Attribute names follow `<component>.<field>`, such as `app.model`. The `flow` package defines constants for engine attributes. First insertion determines order, and replacing a value retains its position. Range, LineSink and SlogSink preserve insertion order. MarshalJSON sorts by key.
 
 Record has no arbitrary-object or business-value container. Scalar constraints cannot detect sensitive content inside a string. Filtering, truncation and attribute-count limits belong in a host Sink when needed.
 
@@ -173,7 +174,7 @@ The wrapper reports only this invocation's started/finished. Business facts such
 | Node path | Node records |
 |---|---|
 | All inputs skip; the body never runs | One waiting-finished record with status `skipped` |
-| The body enters Run and returns `NoValue()` from `core/errors` | Waiting-finished record + execution-finished record with status `skipped` |
+| The body enters Run and returns `NoValue()` from `fault` | Waiting-finished record + execution-finished record with status `skipped` |
 | An Aspect fails or cancels before next | One untimed node_finished, with graph, execution, path and node attribution |
 | An Aspect succeeds or normally skips before next | No invented waiting or execution records |
 | A checkpoint-restored completed / skipped node | No invented business timing records; Durable events describe restoration |
@@ -297,7 +298,7 @@ The six exported primitives use the same encoding rules as the built-in layout:
 
 The corresponding fragments are byte-identical to the built-in layout. DisplayWidth uses an approximate table of common Unicode ranges; uncommon wide characters or emoji may differ from the actual terminal.
 
-The non-ASCII quoting correction changes output bytes on the frozen encoding surface and requires a minor release. Text-log parsers and fixed-output assertions should follow the [migration notes](../site/en/reference/migration.md#unicode-and-utf-8-quoting-in-text-logs). Ordinary Chinese text and printable emoji retain their original output.
+Ordinary Chinese text and printable emoji retain their original output. For text-log parsers and fixed-output assertions, see the [migration notes](../site/en/reference/migration.md#unicode-and-utf-8-quoting-in-text-logs).
 
 The renderer runs under the Sink's internal lock. Do not call that Sink's Write / Flush / Err from it or block for long. Check Get[T]'s ok to distinguish a missing attribute from a real zero value. The host layout supplies Attrs separators. With AppendAttrsExcept, use the actual appended length to detect an empty group; Attrs.Len alone is insufficient. Individual scalar columns can use the text primitive or strconv.AppendInt / AppendFloat(..., 'g', -1, 64) / AppendBool to match attribute encoding.
 
@@ -323,5 +324,5 @@ go test -run '^Example_hostRenderer$' ./observe
 - [Graph observation guide](https://luo-root.github.io/pulse/en/guide/observability)
 - [`ObserveConfig`](config.go), [`Record / Attrs / Sink`](record.go), [event adapter](graph_record.go)
 - [LineSink and encoding primitives](linelog.go), [SlogSink / MemorySink](sink.go), [AsyncSink](async.go)
-- [Execution snapshots](../core/flow/snapshot.go), [Observer and Site](../core/flow/observer.go)
+- [Execution snapshots](../internal/engine/snapshot.go), [Observer and Site](../internal/engine/observer.go)
 - The observation sections in the [design document](../docs/design/pulse.md)

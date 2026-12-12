@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 节点正常返回与整轮取消分别判断；这也是中英文取消指南的可执行依据。
@@ -19,7 +19,7 @@ func TestCompletedBodyRetainsHostCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := g.Add(pulse.NewNode("work", "取消宿主后正常返回", nil, nil, func(*pulse.RunCtx) error {
+	if err := g.Add(pulse.NewNode("work", "取消宿主后正常返回", nil, nil, func(*flow.RunCtx) error {
 		cancel()
 		return nil
 	})); err != nil {
@@ -66,11 +66,11 @@ func TestRetryChecksCancellationAfterBackoff(t *testing.T) {
 				t.Fatal(err)
 			}
 			innerCalls, bodyCalls := 0, 0
-			inner := func(rc *pulse.RunCtx, next func(*pulse.RunCtx) error) error {
+			inner := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 				innerCalls++
 				return next(rc)
 			}
-			if err := g.Add(pulse.NewNode("work", "首次执行失败", nil, nil, func(*pulse.RunCtx) error {
+			if err := g.Add(pulse.NewNode("work", "首次执行失败", nil, nil, func(*flow.RunCtx) error {
 				bodyCalls++
 				if bodyCalls == 1 {
 					return firstFailure

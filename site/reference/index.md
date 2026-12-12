@@ -30,7 +30,7 @@
 | `flow.Observer` | 生命周期回调 | `flow.WithObserver` 或 `flow.WithExecObserver` |
 | `flow.CheckpointHooks` | 同步可靠确认与恢复桥接 | `flow.WithExecCheckpoint`，通常由 Durable 集成 |
 
-完整工作流示例从 `github.com/Luo-root/pulse/core/flow` 导入为 `flow`。根包只保留基础构造器与节点槽位读写便捷入口。记录适配与 YAML 装配分别位于 `pulse/observe` 与 `pulse/yaml`，这两个包直接依赖 `core/flow`。存储、Codec、持久 RunID 和运行所有权由独立 Durable 层负责。
+`pulse` 创建对象，`flow` 提供工作流类型与操作，`fault` 定义错误契约。`observe` 记录执行事件，`yaml` 负责声明式装配。存储、Codec、持久 RunID 和运行所有权由独立的 Durable 实现。
 
 ## 查阅和排错顺序
 
@@ -42,7 +42,7 @@
 - 真实运行失败或取消：保留原因，等待所有节点结束，再决定业务后续操作。
 - 可靠确认结果不确定：停止本次发布，从持久层权威记录恢复。
 
-公开符号的完整类型说明可通过[包文档](../packages/index.md)继续查阅。本参考不重新定义历史设计文档；需要设计背景时可阅读仓库中的[当前核心设计](https://github.com/Luo-root/pulse/blob/main/docs/design/pulse.md)和[对象模型设计](https://github.com/Luo-root/pulse/blob/main/docs/design/object-model.md)。
+公开类型的说明见[包文档](../packages/index.md)。设计依据见[执行设计](https://github.com/Luo-root/pulse/blob/main/docs/design/pulse.md)和[包边界与对象模型](https://github.com/Luo-root/pulse/blob/main/docs/design/package-boundaries.md)。
 
 ## 下一步
 

@@ -6,8 +6,7 @@ import (
 	"testing"
 	"testing/synctest"
 
-	p "github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestHostStreamDistinguishesProducerEOF(t *testing.T) {
@@ -24,7 +23,7 @@ func TestHostStreamDistinguishesProducerEOF(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				g, key, ctx := hostStreamGraph(t)
 				finish := make(chan struct{})
-				managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(rc *p.RunCtx, _ *flow.StreamWriter[int]) error {
+				managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(rc *flow.RunCtx, _ *flow.StreamWriter[int]) error {
 					select {
 					case <-finish:
 						return tc.produce

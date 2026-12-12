@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func readOutputMust(t *testing.T, err error) {
@@ -38,7 +38,7 @@ func readOutputReceive[T any](t *testing.T, channel <-chan T) T {
 	}
 }
 
-func readOutputNow[T any](t *testing.T, execution *flow.Execution, key pulse.Key[T]) (T, flow.SlotState, error) {
+func readOutputNow[T any](t *testing.T, execution *flow.Execution, key flow.Key[T]) (T, flow.SlotState, error) {
 	t.Helper()
 	type result struct {
 		value T
@@ -61,7 +61,7 @@ func readOutputWait(t *testing.T, execution *flow.Execution) error {
 	return readOutputReceive(t, results)
 }
 
-func readOutputWant[T any](t *testing.T, execution *flow.Execution, key pulse.Key[T], want T, state flow.SlotState) {
+func readOutputWant[T any](t *testing.T, execution *flow.Execution, key flow.Key[T], want T, state flow.SlotState) {
 	t.Helper()
 	value, gotState, err := readOutputNow(t, execution, key)
 	if err != nil || gotState != state || !reflect.DeepEqual(value, want) {
@@ -69,13 +69,13 @@ func readOutputWant[T any](t *testing.T, execution *flow.Execution, key pulse.Ke
 	}
 }
 
-func readOutputLifecycleError(t *testing.T, execution *flow.Execution, key pulse.Key[int]) {
+func readOutputLifecycleError(t *testing.T, execution *flow.Execution, key flow.Key[int]) {
 	t.Helper()
 	value, state, err := readOutputNow(t, execution, key)
 	if err == nil || state != "" || value != 0 {
 		t.Fatalf("ReadOutput(%q) = (%#v, %q, %v), want zero value, empty state and error", key.Name(), value, state, err)
 	}
-	if errors.Is(err, coreerrors.ErrGraphNotStarted) || errors.Is(err, coreerrors.ErrUndeclared) {
+	if errors.Is(err, fault.ErrGraphNotStarted) || errors.Is(err, fault.ErrUndeclared) {
 		t.Fatalf("contract/lifecycle error must be plain, got %v", err)
 	}
 }
@@ -89,9 +89,9 @@ func TestReadOutputLifecycle(t *testing.T) {
 		Finished: func(flow.Site, string, flow.NodeFinishReason, error) { close(finished) },
 	}))
 	readOutputMust(t, err)
-	readOutputMust(t, graph.DeclareOutput(flow.NewPort(output)))
-	readOutputMust(t, graph.Add(pulse.NewNode("write", "", nil, flow.Provides(output), func(rc *pulse.RunCtx) error {
-		if err := pulse.Set(rc, output, 23); err != nil {
+	readOutputMust(t, graph.DeclareOutput(pulse.NewPort(output)))
+	readOutputMust(t, graph.Add(pulse.NewNode("write", "", nil, flow.Provides(output), func(rc *flow.RunCtx) error {
+		if err := flow.Set(rc, output, 23); err != nil {
 			return err
 		}
 		close(written)
@@ -133,19 +133,19 @@ func TestReadOutputStates(t *testing.T) {
 	empty := pulse.NewKey[string]("empty")
 	graph, err := pulse.New("read-output-states", "")
 	readOutputMust(t, err)
-	readOutputMust(t, graph.DeclareInput(flow.NewPort(optional)))
-	readOutputMust(t, graph.DeclareOutput(flow.NewPort(zero), flow.NewPort(explicit), flow.NewPort(automatic),
-		flow.NewPort(noValue), flow.NewPort(allSkipped), flow.NewPort(optional), flow.NewPort(empty)))
-	for _, node := range []*pulse.Node{
-		pulse.NewNode("source", "", nil, flow.Provides(zero, explicit, automatic), func(rc *pulse.RunCtx) error {
-			if err := pulse.Set(rc, zero, 0); err != nil {
+	readOutputMust(t, graph.DeclareInput(pulse.NewPort(optional)))
+	readOutputMust(t, graph.DeclareOutput(pulse.NewPort(zero), pulse.NewPort(explicit), pulse.NewPort(automatic),
+		pulse.NewPort(noValue), pulse.NewPort(allSkipped), pulse.NewPort(optional), pulse.NewPort(empty)))
+	for _, node := range []*flow.Node{
+		pulse.NewNode("source", "", nil, flow.Provides(zero, explicit, automatic), func(rc *flow.RunCtx) error {
+			if err := flow.Set(rc, zero, 0); err != nil {
 				return err
 			}
 			return flow.Skip(rc, explicit)
 		}),
-		pulse.NewNode("empty", "", nil, flow.Provides(empty), func(rc *pulse.RunCtx) error { return pulse.Set(rc, empty, "") }),
-		pulse.NewNode("no-value", "", nil, flow.Provides(noValue), func(*pulse.RunCtx) error { return coreerrors.NoValue() }),
-		pulse.NewNode("all-skipped", "", flow.Requires(explicit), flow.Provides(allSkipped), func(*pulse.RunCtx) error {
+		pulse.NewNode("empty", "", nil, flow.Provides(empty), func(rc *flow.RunCtx) error { return flow.Set(rc, empty, "") }),
+		pulse.NewNode("no-value", "", nil, flow.Provides(noValue), func(*flow.RunCtx) error { return fault.NoValue() }),
+		pulse.NewNode("all-skipped", "", flow.Requires(explicit), flow.Provides(allSkipped), func(*flow.RunCtx) error {
 			return errors.New("all-skipped node must not enter Run")
 		}),
 	} {
@@ -157,7 +157,7 @@ func TestReadOutputStates(t *testing.T) {
 	readOutputMust(t, readOutputWait(t, execution))
 	readOutputWant(t, execution, zero, 0, flow.SlotStateReady)
 	readOutputWant(t, execution, empty, "", flow.SlotStateReady)
-	for _, key := range []pulse.Key[int]{explicit, automatic, noValue, allSkipped} {
+	for _, key := range []flow.Key[int]{explicit, automatic, noValue, allSkipped} {
 		readOutputWant(t, execution, key, 0, flow.SlotStateSkipped)
 	}
 	readOutputWant(t, execution, optional, 0, flow.SlotStatePending)

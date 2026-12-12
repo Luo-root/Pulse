@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func ExampleNew() {
@@ -14,13 +14,13 @@ func ExampleNew() {
 	if err != nil {
 		panic(err)
 	}
-	if err := graph.Add(pulse.NewNode("produce", "生成值", nil, flow.Provides(resultKey), func(rc *pulse.RunCtx) error {
-		return pulse.Set(rc, resultKey, 42)
+	if err := graph.Add(pulse.NewNode("produce", "生成值", nil, flow.Provides(resultKey), func(rc *flow.RunCtx) error {
+		return flow.Set(rc, resultKey, 42)
 	})); err != nil {
 		panic(err)
 	}
-	if err := graph.Add(pulse.NewNode("consume", "读取值", flow.Requires(resultKey), nil, func(rc *pulse.RunCtx) error {
-		value, err := pulse.Get(rc, resultKey)
+	if err := graph.Add(pulse.NewNode("consume", "读取值", flow.Requires(resultKey), nil, func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, resultKey)
 		if err != nil {
 			return err
 		}

@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	p "github.com/Luo-root/pulse"
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func managedPublicOK(t *testing.T, err error) {
@@ -24,9 +24,9 @@ func managedPublicOK(t *testing.T, err error) {
 	}
 }
 
-func managedPublicGraph(t *testing.T, id string, opts ...flow.Option) *p.Graph {
+func managedPublicGraph(t *testing.T, id string, opts ...flow.Option) *flow.Graph {
 	t.Helper()
-	g, err := p.New(id, "", opts...)
+	g, err := pulse.New(id, "", opts...)
 	managedPublicOK(t, err)
 	return g
 }
@@ -42,9 +42,9 @@ func TestManagedNewNodePipeline(t *testing.T) {
 	for _, limit := range []int{0, 1} {
 		t.Run(fmt.Sprint(limit), func(t *testing.T) {
 			g := managedPublicGraph(t, "pipeline", flow.WithMaxRunning(limit))
-			input, output := p.NewKey[flow.Stream[int]]("input"), p.NewKey[flow.Stream[int]]("output")
+			input, output := pulse.NewKey[flow.Stream[int]]("input"), pulse.NewKey[flow.Stream[int]]("output")
 			var got []int
-			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(input), func(rc *p.RunCtx) error {
+			managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(input), func(rc *flow.RunCtx) error {
 				writer, err := flow.OpenStream(rc, input)
 				if err != nil {
 					return err
@@ -56,8 +56,8 @@ func TestManagedNewNodePipeline(t *testing.T) {
 				}
 				return nil
 			})))
-			managedPublicOK(t, g.Add(p.NewNode("map", "", flow.Requires(input), flow.Provides(output), func(rc *p.RunCtx) error {
-				stream, err := p.Get(rc, input)
+			managedPublicOK(t, g.Add(pulse.NewNode("map", "", flow.Requires(input), flow.Provides(output), func(rc *flow.RunCtx) error {
+				stream, err := flow.Get(rc, input)
 				if err != nil {
 					return err
 				}
@@ -81,8 +81,8 @@ func TestManagedNewNodePipeline(t *testing.T) {
 					}
 				}
 			})))
-			managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(output), nil, func(rc *p.RunCtx) error {
-				stream, err := p.Get(rc, output)
+			managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(output), nil, func(rc *flow.RunCtx) error {
+				stream, err := flow.Get(rc, output)
 				if err != nil {
 					return err
 				}
@@ -112,17 +112,17 @@ func TestManagedRuntimeAliasReaderGroups(t *testing.T) {
 	for _, independent := range []bool{false, true} {
 		t.Run(fmt.Sprint(independent), func(t *testing.T) {
 			g := managedPublicGraph(t, "runtime-alias")
-			original, alias := p.NewKey[flow.Stream[int]]("original"), p.NewKey[flow.Stream[int]]("alias")
-			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(original, alias), func(rc *p.RunCtx) error {
+			original, alias := pulse.NewKey[flow.Stream[int]]("original"), pulse.NewKey[flow.Stream[int]]("alias")
+			managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(original, alias), func(rc *flow.RunCtx) error {
 				writer, err := flow.OpenStream(rc, original)
 				if err != nil {
 					return err
 				}
-				stream, err := p.Get(rc, original)
+				stream, err := flow.Get(rc, original)
 				if err != nil {
 					return err
 				}
-				if err := p.Set(rc, alias, stream); err != nil {
+				if err := flow.Set(rc, alias, stream); err != nil {
 					return err
 				}
 				for value := 1; value <= 3; value++ {
@@ -134,13 +134,13 @@ func TestManagedRuntimeAliasReaderGroups(t *testing.T) {
 			})))
 			var got []int
 			if independent {
-				managedPublicOK(t, flow.ConsumeStream(g, "first", "", original, func(*p.RunCtx, int) error { return nil }))
-				managedPublicOK(t, flow.ConsumeStream(g, "second", "", alias, func(*p.RunCtx, int) error { return nil }))
+				managedPublicOK(t, flow.ConsumeStream(g, "first", "", original, func(*flow.RunCtx, int) error { return nil }))
+				managedPublicOK(t, flow.ConsumeStream(g, "second", "", alias, func(*flow.RunCtx, int) error { return nil }))
 			} else {
-				managedPublicOK(t, g.Add(p.NewNode("reader", "", flow.Requires(original, alias), nil, func(rc *p.RunCtx) error {
+				managedPublicOK(t, g.Add(pulse.NewNode("reader", "", flow.Requires(original, alias), nil, func(rc *flow.RunCtx) error {
 					keys := flow.Keys(original, alias)
 					for {
-						stream, err := p.Get(rc, keys[len(got)%len(keys)])
+						stream, err := flow.Get(rc, keys[len(got)%len(keys)])
 						if err != nil {
 							return err
 						}
@@ -183,18 +183,18 @@ func TestManagedEmptyIsReadyAndUnopenedIsSkipped(t *testing.T) {
 	for _, opened := range []bool{false, true} {
 		t.Run(fmt.Sprint(opened), func(t *testing.T) {
 			g := managedPublicGraph(t, "empty")
-			key := p.NewKey[flow.Stream[int]]("messages")
+			key := pulse.NewKey[flow.Stream[int]]("messages")
 			var entered atomic.Int32
-			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+			managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 				if opened {
 					_, err := flow.OpenStream(rc, key)
 					return err
 				}
 				return nil
 			})))
-			managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
+			managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 				entered.Add(1)
-				stream, err := p.Get(rc, key)
+				stream, err := flow.Get(rc, key)
 				if err != nil {
 					return err
 				}
@@ -223,11 +223,11 @@ func TestManagedEmptyIsReadyAndUnopenedIsSkipped(t *testing.T) {
 
 func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 	g := managedPublicGraph(t, "producer-eof")
-	key := p.NewKey[flow.Stream[int]]("stream")
+	key := pulse.NewKey[flow.Stream[int]]("stream")
 	readerReady := make(chan struct{})
 	endpoint := make(chan flow.Stream[int], 1)
 	readErr := make(chan error, 1)
-	managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(rc *p.RunCtx, _ *flow.StreamWriter[int]) error {
+	managedPublicOK(t, flow.ProduceStream(g, "source", "", key, func(rc *flow.RunCtx, _ *flow.StreamWriter[int]) error {
 		select {
 		case <-readerReady:
 			return io.EOF
@@ -235,8 +235,8 @@ func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 			return rc.Context().Err()
 		}
 	}))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -273,12 +273,12 @@ func TestManagedProducerEOFIsNotNormalReceiveEOF(t *testing.T) {
 
 func TestManagedFullChainFailureNeverLooksLikeEOF(t *testing.T) {
 	g := managedPublicGraph(t, "late-failure")
-	key := p.NewKey[flow.Stream[int]]("messages")
+	key := pulse.NewKey[flow.Stream[int]]("messages")
 	bodyReturned, release := make(chan struct{}), make(chan struct{})
 	observed := make(chan error, 1)
 	endpoint := make(chan flow.Stream[int], 1)
 	late := errors.New("failure after source body returned")
-	aspect := func(rc *p.RunCtx, next func(*p.RunCtx) error) error {
+	aspect := func(rc *flow.RunCtx, next func(*flow.RunCtx) error) error {
 		if err := next(rc); err != nil {
 			return err
 		}
@@ -290,12 +290,12 @@ func TestManagedFullChainFailureNeverLooksLikeEOF(t *testing.T) {
 			return rc.Context().Err()
 		}
 	}
-	managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		_, err := flow.OpenStream(rc, key)
 		return err
 	}, aspect)))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -340,8 +340,8 @@ func TestManagedFullChainFailureNeverLooksLikeEOF(t *testing.T) {
 
 func TestManagedMessagesSelectWithOneQuota(t *testing.T) {
 	g := managedPublicGraph(t, "select", flow.WithMaxRunning(1))
-	key := p.NewKey[flow.Stream[int]]("messages")
-	managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	key := pulse.NewKey[flow.Stream[int]]("messages")
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key)
 		if err != nil {
 			return err
@@ -354,8 +354,8 @@ func TestManagedMessagesSelectWithOneQuota(t *testing.T) {
 		return nil
 	})))
 	var values []int
-	managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -393,23 +393,23 @@ func TestManagedMessagesSelectWithOneQuota(t *testing.T) {
 
 func TestManagedExplicitStopIsNormal(t *testing.T) {
 	g := managedPublicGraph(t, "stopped", flow.WithMaxRunning(1))
-	key := p.NewKey[flow.Stream[int]]("messages")
+	key := pulse.NewKey[flow.Stream[int]]("messages")
 	endpoint := make(chan flow.Stream[int], 1)
-	managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key)
 		if err != nil {
 			return err
 		}
 		for i := 0; ; i++ {
-			if err := writer.Send(i); errors.Is(err, coreerrors.ErrStreamStopped) {
+			if err := writer.Send(i); errors.Is(err, fault.ErrStreamStopped) {
 				return nil
 			} else if err != nil {
 				return err
 			}
 		}
 	})))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -429,8 +429,8 @@ func TestManagedReaderCannotSilentlyAbandonStream(t *testing.T) {
 	for _, waitProduction := range []bool{false, true} {
 		t.Run(fmt.Sprint(waitProduction), func(t *testing.T) {
 			g := managedPublicGraph(t, "abandoned")
-			key := p.NewKey[flow.Stream[int]]("messages")
-			managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+			key := pulse.NewKey[flow.Stream[int]]("messages")
+			managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 				writer, err := flow.OpenStream(rc, key)
 				if err != nil {
 					return err
@@ -443,9 +443,9 @@ func TestManagedReaderCannotSilentlyAbandonStream(t *testing.T) {
 				}
 				return nil
 			})))
-			managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), nil, func(rc *p.RunCtx) error {
+			managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), nil, func(rc *flow.RunCtx) error {
 				if waitProduction {
-					stream, err := p.Get(rc, key)
+					stream, err := flow.Get(rc, key)
 					if err != nil {
 						return err
 					}
@@ -469,10 +469,10 @@ func TestManagedReaderCannotSilentlyAbandonStream(t *testing.T) {
 
 func TestManagedFanOutWorkerExitHandsDeliveryToRemainingWorker(t *testing.T) {
 	g := managedPublicGraph(t, "handoff", flow.WithMaxRunning(1))
-	key := p.NewKey[flow.Stream[int]]("messages")
-	outs := flow.Keys(p.NewKey[int]("first"), p.NewKey[int]("second"))
-	managedPublicOK(t, g.DeclareOutput(flow.NewPort(outs[1])))
-	managedPublicOK(t, g.Add(p.NewNode("source", "", nil, flow.Provides(key), func(rc *p.RunCtx) error {
+	key := pulse.NewKey[flow.Stream[int]]("messages")
+	outs := flow.Keys(pulse.NewKey[int]("first"), pulse.NewKey[int]("second"))
+	managedPublicOK(t, g.DeclareOutput(pulse.NewPort(outs[1])))
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "", nil, flow.Provides(key), func(rc *flow.RunCtx) error {
 		writer, err := flow.OpenStream(rc, key, flow.WithBuffer(2))
 		if err != nil {
 			return err
@@ -484,7 +484,7 @@ func TestManagedFanOutWorkerExitHandsDeliveryToRemainingWorker(t *testing.T) {
 	})))
 	firstTaken := make(chan struct{})
 	old := make(chan flow.Delivery[int], 1)
-	managedPublicOK(t, flow.FanOut(g, "workers", "", key, outs, func(rc *p.RunCtx, shard int, stream flow.Stream[int]) (int, error) {
+	managedPublicOK(t, flow.FanOut(g, "workers", "", key, outs, func(rc *flow.RunCtx, shard int, stream flow.Stream[int]) (int, error) {
 		if shard == 1 {
 			delivery, err := stream.Receive(rc)
 			if err != nil {
@@ -526,20 +526,20 @@ func TestManagedFanOutWorkerExitHandsDeliveryToRemainingWorker(t *testing.T) {
 	if got, _, err := flow.ReadOutput(e, outs[1]); err != nil || got != 3 {
 		t.Fatalf("remaining worker result = (%d, %v)", got, err)
 	}
-	if err := (<-old).Ack(); !errors.Is(err, coreerrors.ErrDeliveryExpired) {
+	if err := (<-old).Ack(); !errors.Is(err, fault.ErrDeliveryExpired) {
 		t.Fatalf("exited worker still confirms handed-off message: %v", err)
 	}
 }
 
 func TestManagedDefinitionRunsSeparately(t *testing.T) {
 	g := managedPublicGraph(t, "reusable")
-	seed := p.NewKey[int]("seed")
-	key := p.NewKey[flow.Stream[int]]("messages")
-	result := p.NewKey[int]("sum")
-	managedPublicOK(t, g.DeclareInput(flow.NewPort(seed)))
-	managedPublicOK(t, g.DeclareOutput(flow.NewPort(result)))
-	managedPublicOK(t, g.Add(p.NewNode("source", "", flow.Requires(seed), flow.Provides(key), func(rc *p.RunCtx) error {
-		value, err := p.Get(rc, seed)
+	seed := pulse.NewKey[int]("seed")
+	key := pulse.NewKey[flow.Stream[int]]("messages")
+	result := pulse.NewKey[int]("sum")
+	managedPublicOK(t, g.DeclareInput(pulse.NewPort(seed)))
+	managedPublicOK(t, g.DeclareOutput(pulse.NewPort(result)))
+	managedPublicOK(t, g.Add(pulse.NewNode("source", "", flow.Requires(seed), flow.Provides(key), func(rc *flow.RunCtx) error {
+		value, err := flow.Get(rc, seed)
 		if err != nil {
 			return err
 		}
@@ -554,8 +554,8 @@ func TestManagedDefinitionRunsSeparately(t *testing.T) {
 		}
 		return nil
 	})))
-	managedPublicOK(t, g.Add(p.NewNode("sink", "", flow.Requires(key), flow.Provides(result), func(rc *p.RunCtx) error {
-		stream, err := p.Get(rc, key)
+	managedPublicOK(t, g.Add(pulse.NewNode("sink", "", flow.Requires(key), flow.Provides(result), func(rc *flow.RunCtx) error {
+		stream, err := flow.Get(rc, key)
 		if err != nil {
 			return err
 		}
@@ -563,7 +563,7 @@ func TestManagedDefinitionRunsSeparately(t *testing.T) {
 		for {
 			delivery, err := stream.Receive(rc)
 			if err == io.EOF {
-				return p.Set(rc, result, sum)
+				return flow.Set(rc, result, sum)
 			}
 			if err != nil {
 				return err

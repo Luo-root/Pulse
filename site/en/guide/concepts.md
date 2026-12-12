@@ -21,7 +21,7 @@ Execution isolation does not copy business objects. Captured counters and client
 
 ## Keys: named, typed data
 
-Import `github.com/Luo-root/pulse/core/flow` as `flow`. `flow.NewKey[string]("summary")` identifies a string named `summary`. Keys with the same name and type are equivalent. A graph cannot mix different types for one key name. An uninitialized zero Key cannot serve as an input or port.
+`pulse.NewKey[string]("summary")` creates a `flow.Key[string]` for a string named `summary`. Keys with the same name and type are equivalent. Within a graph, each key name must have one type. The zero value of a key cannot serve as an input or port.
 
 A node declares read permissions with `Requires` and write permissions with `Provides`. Reading an undeclared input or writing an undeclared output returns `ErrUndeclared`. Use `flow.Deps` to combine declarations of different types.
 

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -19,34 +19,34 @@ func TestLoadLinearThreeNodes(t *testing.T) {
 	docs := pulse.NewKey[string]("demo.context_docs")
 	out := pulse.NewKey[string]("demo.final_text")
 
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, in)
 	flow.MustRegisterKey(reg, q)
 	flow.MustRegisterKey(reg, docs)
 	flow.MustRegisterKey(reg, out)
 
-	reg.MustRegister("demo.extract_text", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, in)
+	reg.MustRegister("demo.extract_text", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, q, strings.TrimSpace(v))
+		return flow.Set(rc, q, strings.TrimSpace(v))
 	})
-	reg.MustRegister("demo.retrieve", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, q)
+	reg.MustRegister("demo.retrieve", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, q)
 		if err != nil {
 			return err
 		}
-		return pulse.Set(rc, docs, "doc:"+v)
+		return flow.Set(rc, docs, "doc:"+v)
 	})
 	var final string
-	reg.MustRegister("demo.answer", func(rc *pulse.RunCtx) error {
-		d, err := pulse.Get(rc, docs)
+	reg.MustRegister("demo.answer", func(rc *flow.RunCtx) error {
+		d, err := flow.Get(rc, docs)
 		if err != nil {
 			return err
 		}
 		final = "ans:" + d
-		return pulse.Set(rc, out, final)
+		return flow.Set(rc, out, final)
 	})
 
 	doc := []byte(`
@@ -89,9 +89,9 @@ nodes:
 }
 
 func TestLoadTypeMismatch(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("demo.q"))
-	reg.MustRegister("n", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("n", func(*flow.RunCtx) error { return nil })
 	doc := []byte(`
 nodes:
   - id: n
@@ -106,7 +106,7 @@ nodes:
 }
 
 func TestLoadMissingUses(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	doc := []byte(`
 nodes:
   - id: n
@@ -120,7 +120,7 @@ nodes:
 }
 
 func TestLoadUnknownFactory(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	doc := []byte(`
 nodes:
   - id: n
@@ -136,11 +136,11 @@ nodes:
 
 func TestLoadTimeoutRetryOrderCompiles(t *testing.T) {
 	// 只验证 timeout+retry 能装上并跑通空图节点（无边）。
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	out := pulse.NewKey[string]("demo.out")
 	flow.MustRegisterKey(reg, out)
-	reg.MustRegister("ok", func(rc *pulse.RunCtx) error {
-		return pulse.Set(rc, out, "x")
+	reg.MustRegister("ok", func(rc *flow.RunCtx) error {
+		return flow.Set(rc, out, "x")
 	})
 	doc := []byte(`
 nodes:
@@ -162,13 +162,13 @@ nodes:
 }
 
 func TestApplyResolveAndSkip(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	a := pulse.NewKey[string]("demo.a")
 	b := pulse.NewKey[string]("demo.b")
 	flow.MustRegisterKey(reg, a)
 	flow.MustRegisterKey(reg, b)
-	reg.MustRegister("pass", func(rc *pulse.RunCtx) error {
-		if _, err := pulse.Get(rc, a); err != nil {
+	reg.MustRegister("pass", func(rc *flow.RunCtx) error {
+		if _, err := flow.Get(rc, a); err != nil {
 			return err
 		}
 		// b 被 SkipSeed：下游不应依赖它；本节点只读 a
@@ -205,11 +205,11 @@ nodes:
 }
 
 func TestLoadFileAndBadVersion(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	out := pulse.NewKey[string]("demo.out")
 	flow.MustRegisterKey(reg, out)
-	reg.MustRegister("ok", func(rc *pulse.RunCtx) error {
-		return pulse.Set(rc, out, "x")
+	reg.MustRegister("ok", func(rc *flow.RunCtx) error {
+		return flow.Set(rc, out, "x")
 	})
 	dir := t.TempDir()
 	path := dir + "/g.yaml"
@@ -240,18 +240,18 @@ nodes:
 }
 
 func TestLoadYAMLTimeoutFires(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	in := pulse.NewKey[string]("demo.wait")
 	out := pulse.NewKey[string]("demo.out")
 	flow.MustRegisterKey(reg, in)
 	flow.MustRegisterKey(reg, out)
-	reg.MustRegister("blocked", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("blocked", func(rc *flow.RunCtx) error {
 		t.Fatal("should not run")
 		return nil
 	})
 	// demo.wait 有来源（Start 的来源校验要求每个 Requires 都有来源），但它迟迟
 	// 不写：n 会真的**在等**，这条用例测的就是 YAML 声明的 timeout 能不能打断等待段。
-	reg.MustRegister("late", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("late", func(rc *flow.RunCtx) error {
 		<-rc.Context().Done()
 		return rc.Context().Err()
 	})
@@ -281,11 +281,11 @@ nodes:
 }
 
 func TestLoadAddRejectsDuplicateProvide(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	k := pulse.NewKey[string]("demo.dup")
 	flow.MustRegisterKey(reg, k)
-	reg.MustRegister("a", func(*pulse.RunCtx) error { return nil })
-	reg.MustRegister("b", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("a", func(*flow.RunCtx) error { return nil })
+	reg.MustRegister("b", func(*flow.RunCtx) error { return nil })
 	doc := []byte(`
 nodes:
   - id: n1
@@ -304,7 +304,7 @@ nodes:
 }
 
 func TestLoadGraphIDRequired(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	doc := []byte(`
 nodes:
   - id: n
@@ -321,19 +321,19 @@ nodes:
 // 字面量列表 seed：YAML 解出的 []any 由 SeedByName 对齐成登记的 []string，
 // 开箱即用（不需要 resolve）。
 func TestApplyLiteralListSeed(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	in := pulse.NewKey[[]string]("demo.in")
 	count := pulse.NewKey[int]("demo.count")
 	flow.MustRegisterKey(reg, in)
 	flow.MustRegisterKey(reg, count)
 	got := -1
-	reg.MustRegister("count", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, in) // 写入的不是 []string 就会在这里报错
+	reg.MustRegister("count", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, in) // 写入的不是 []string 就会在这里报错
 		if err != nil {
 			return err
 		}
 		got = len(v)
-		return pulse.Set(rc, count, got)
+		return flow.Set(rc, count, got)
 	})
 	doc := []byte(`
 version: 1
@@ -366,13 +366,13 @@ nodes:
 // 取值应由宿主的 resolve 回调给出。
 func TestApplyLiteralStructElementNeedsResolve(t *testing.T) {
 	type doc0 struct{ Name string }
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	docs := pulse.NewKey[[]doc0]("demo.docs")
 	out := pulse.NewKey[string]("demo.out")
 	flow.MustRegisterKey(reg, docs)
 	flow.MustRegisterKey(reg, out)
-	reg.MustRegister("noop", func(rc *pulse.RunCtx) error {
-		return pulse.Set(rc, out, "x")
+	reg.MustRegister("noop", func(rc *flow.RunCtx) error {
+		return flow.Set(rc, out, "x")
 	})
 	tag := reflect.TypeOf([]doc0{}).String()
 	doc := []byte(fmt.Sprintf(`
@@ -408,17 +408,17 @@ func TestLoadProductRunsTwice(t *testing.T) {
 	ctx := context.Background()
 	in := pulse.NewKey[string]("tw.in")
 	out := pulse.NewKey[string]("tw.out")
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, in)
 	flow.MustRegisterKey(reg, out)
 	var seen []string
-	reg.MustRegister("tw.echo", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, in)
+	reg.MustRegister("tw.echo", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, in)
 		if err != nil {
 			return err
 		}
 		seen = append(seen, v)
-		return pulse.Set(rc, out, v+"!")
+		return flow.Set(rc, out, v+"!")
 	})
 	doc := []byte(`
 version: 1

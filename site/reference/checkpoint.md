@@ -23,7 +23,7 @@ Durable 提供检查点 Run/Resume、本机 filestore，以及受管流的存储
 
 ## 公开桥接入口
 
-检查点类型与选项由 `github.com/Luo-root/pulse/core/flow` 提供，下文将其导入为 `flow`。结构化检查点错误从 `github.com/Luo-root/pulse/core/errors` 导入，下文使用别名 `pulseerrors`。
+检查点类型与选项由 `github.com/Luo-root/pulse/flow` 提供。结构化检查点错误由 `github.com/Luo-root/pulse/fault` 定义。
 
 | 入口 | 用途 |
 |---|---|
@@ -49,7 +49,7 @@ type CheckpointHooks struct {
 
 四个钩子必须全部提供，并使用非空根 scope。它们在引擎锁外同步调用，可以并发，必须线程安全。OpenAttempt 返回持久 Scope、Index 与 Exhausted，active 完整节点根 attempt 还可带下文的 Values 子集；FailAttempt 先确认真实失败，才允许下一次尝试；OpenChild 核对实际子图及输入并返回该作用域的恢复成果；Commit 确认完整节点链成果。
 
-桥在完整校验历史、可靠确认作用域的最终业务失败后，从 `OpenChild` 直接返回 `&pulseerrors.CheckpointScopeFailure{Scope: request.Attempt}` 或 `request.ScopeFailureWithNestedPassThrough()` 生成的信号，同时返回空成果。Core 在安装恢复计划前把 `*CheckpointScopeFailure` 交给父完整链，父 Retry 可按剩余预算推进，父切面也可接住它。信号须匹配本次非空 Attempt。包装、错 Scope、同时返回成果或从其他钩子返回这些信号均属于可靠失败。集成层在根作用域的解码、恢复事件与 Start 前返回已确认失败。恢复不还原原业务错误文本或身份。
+桥在完整校验历史、可靠确认作用域的最终业务失败后，从 `OpenChild` 直接返回 `&fault.CheckpointScopeFailure{Scope: request.Attempt}` 或 `request.ScopeFailureWithNestedPassThrough()` 生成的信号，同时返回空成果。Core 在安装恢复计划前把 `*CheckpointScopeFailure` 交给父完整链，父 Retry 可按剩余预算推进，父切面也可接住它。信号须匹配本次非空 Attempt。包装、错 Scope、同时返回成果或从其他钩子返回这些信号均属于可靠失败。集成层在根作用域的解码、恢复事件与 Start 前返回已确认失败。恢复不还原原业务错误文本或身份。
 
 挂载切面接住该失败并正常返回时，直接透传的实时流仍随父侧来源到达。集成层若能在内层挂载尚未创建持久作用域时校验并读取流引用，可用 `ScopeFailureWithNestedPassThrough()` 启用嵌套透传。每个中间挂载都须没有生效的切面，且 `In` / `Out` 接线须回到本次已绑定的父侧来源。挂载成果按来源保存流描述符或跳过状态。
 

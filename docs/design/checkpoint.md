@@ -1,6 +1,6 @@
-# 检查点桥接与子图恢复（方案 A）
+# 检查点桥接与子图恢复
 
-本文描述 Pulse 的检查点桥契约。Core 提供完整节点链和增量流检查点桥；Durable 提供 Store/Codec、Run/Resume、子图恢复，以及文件、SQLite 和 PostgreSQL 存储。持久等待与分布式运行管理属于后续设计。
+本文描述 Pulse 的检查点桥契约。`flow` 提供节点和受管流的检查点协议，`internal/engine` 执行校验与提交，`fault` 提供错误分类。Durable 负责 Store、Codec、Run、Resume 和子图恢复。宿主与执行层的分工见[系统分工](workflow-foundation.md)。
 
 ## 谁使用这个入口
 
@@ -36,11 +36,11 @@ Core 先核验整批输出与发布目标，再同步调用 Commit；只有存�
 | `OpenChild` | 按当前最深尝试打开子图，核对固定输入与稳定 Bindings 来源并取得恢复计划，In 可仍 pending |
 | `Commit` | 保存完整节点终态和全部 ready/skipped 输出，再允许 Core 发布 |
 
-完整类型定义及 godoc 见 `checkpoint.go`。声明与载荷容器均复制，真实业务对象不深拷贝；宿主负责同步和所有权。钩子须并发安全、同步编码并确认，不得修改业务对象或异步保存引用后提前返回成功。
+用 `go doc ./flow CheckpointHooks` 和 `go doc ./flow CheckpointStreamHooks` 查询回调签名。引擎复制声明与载荷容器，业务对象由宿主管理同步和所有权。钩子须并发安全、同步编码并在确认后返回成功。
 
 钩子运行在 assemblyMu、Graph.mu、Execution.mu 之外。恢复的类型/状态检查不调用 Codec 或任何业务方法。
 
-## A 怎样认回子进度
+## 按尝试恢复子图进度
 
 父图 P2 是“处理文档”，子图依次为 C1 下载、C2 提取、C3 摘要。
 
@@ -90,7 +90,7 @@ Start 在校验与封口同一临界区按实际定义再次核验计划，全�
 
 合法恢复节点跳过切面、业务体及 Commit；输出先装好才允许业务 goroutine 进入。GraphStarted 之后仅迁移终态并发一次 Finished，不伪造 Waiting/Running、未创建的 Child 或子图生命周期。现有 observe 不把单独 Finished 当作真实业务耗时；Durable 通过自身 EventRestored/记录查询提供恢复事实。Snapshot 仍不含值，不作为恢复协议。
 
-## 受管流增量桥（#370）
+## 受管流增量桥
 
 `CheckpointHooks.StreamHooks` 是可选扩展，普通四钩子配置继续合法；受管 `Key[Stream[T]]` 需要六项完整钩子，普通值中的 channel 禁令不放宽。钩子仍在引擎锁外同步调用，须线程安全，错误与 panic 走整树可靠失败锁存。
 

@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // #294：`pulse.path` 的**取值面在装配期**（每一层按自己的挂载路径收）、**出口写记录**
@@ -22,8 +22,8 @@ func TestPathWrittenOnEveryRecord(t *testing.T) {
 	g := mustGraph(t, "P", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *pulse.RunCtx) error {
-		_, err := pulse.Get(rc, in)
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *flow.RunCtx) error {
+		_, err := flow.Get(rc, in)
 		return err
 	})); err != nil {
 		t.Fatal(err)
@@ -56,8 +56,8 @@ func TestPathEmptyIsNotWritten(t *testing.T) {
 	g := mustGraph(t, "P", flow.WithObserver(obs))
 	var inputs flow.Inputs
 	feedIn(t, g, &inputs, in, "x")
-	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *pulse.RunCtx) error {
-		_, err := pulse.Get(rc, in)
+	if err := g.Add(pulse.NewNode("n", "", flow.Requires(in), nil, func(rc *flow.RunCtx) error {
+		_, err := flow.Get(rc, in)
 		return err
 	})); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 	// 同一个模板，两个实例：子图在装配期各建一张，出口按**挂载路径**各建一个
 	// （静态组合由宿主在装配期给 `ObserveConfig.Path`），图 id 照旧走
 	// `<父图 id>/<节点 id>`。
-	build := func(path, graphID string) *pulse.Graph {
+	build := func(path, graphID string) *flow.Graph {
 		childObs, err := NewRecordObserver(ObserveConfig{
 			Sink: sink, HostID: "h", TraceID: "tr-f", Path: path,
 		})
@@ -101,19 +101,19 @@ func TestPathSeparatesTwoInstances(t *testing.T) {
 			t.Fatal(err)
 		}
 		child := mustGraph(t, graphID, flow.WithObserver(childObs))
-		if err := child.DeclareInput(flow.NewPort(cin)); err != nil {
+		if err := child.DeclareInput(pulse.NewPort(cin)); err != nil {
 			t.Fatalf("DeclareInput = %v", err)
 		}
-		if err := child.DeclareOutput(flow.NewPort(cout)); err != nil {
+		if err := child.DeclareOutput(pulse.NewPort(cout)); err != nil {
 			t.Fatalf("DeclareOutput = %v", err)
 		}
 		if err := child.Add(pulse.NewNode("inner", "", flow.Requires(cin), flow.Provides(cout),
-			func(rc *pulse.RunCtx) error {
-				v, err := pulse.Get(rc, cin)
+			func(rc *flow.RunCtx) error {
+				v, err := flow.Get(rc, cin)
 				if err != nil {
 					return err
 				}
-				return pulse.Set(rc, cout, v)
+				return flow.Set(rc, cout, v)
 			})); err != nil {
 			t.Fatal(err)
 		}

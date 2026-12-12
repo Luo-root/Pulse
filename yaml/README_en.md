@@ -6,7 +6,7 @@
 
 YAML declares the topology. Host-registered named factories supply only a node's `flow.RunFunc`; they do not return a Node or decide its wiring. This package provides YAML entry points, with no separate JSON entry point.
 
-This package assembles graphs through `core/flow` and uses the shared sentinels from `core/errors`. It reads configuration with `gopkg.in/yaml.v3` and the standard library. The example imports `core/flow` as `flow` to declare keys, register node functions, and work with the registry.
+This package parses configuration with `gopkg.in/yaml.v3`, assembles graphs with `pulse` constructors and `flow` operations, and uses shared errors from `fault`. The example calls `pulse.NewRegistry` to create a registry for typed keys and node functions.
 
 ## Installation
 
@@ -24,7 +24,8 @@ import (
 	"fmt"
 	"log"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -51,8 +52,8 @@ func main() {
 }
 
 func run() error {
-	items := flow.NewKey[[]string]("items")
-	reg := flow.NewRegistry()
+	items := pulse.NewKey[[]string]("items")
+	reg := pulse.NewRegistry()
 	if err := flow.RegisterKey(reg, items); err != nil {
 		return err
 	}
@@ -132,7 +133,7 @@ LoadOptions has no context field. A graph definition has no lifecycle. Run / New
 
 | Interface | Contract |
 |---|---|
-| `flow.NewRegistry()` | Creates an independent assembly-time registry |
+| `pulse.NewRegistry()` | Creates an independent assembly-time registry |
 | `flow.RegisterKey(reg, key)` | Registers a Key name and actual Go type; repeating the same name and type is allowed, a different type is rejected |
 | `reg.Register(name, run)` | Registers a named flow.RunFunc, shaped as func(*flow.RunCtx) error; duplicate names are rejected |
 | `reg.TypeTagOf(name)` | Returns (string, bool), supplying the type tag to use in the document |
@@ -143,7 +144,7 @@ A "factory" here is a named Run body, not a constructor returning Node. Load fin
 
 ### Type tags
 
-Load requires KeySpec.type to exactly match the registered key's reflect.Type.String(). It is not an arbitrary nickname or a Go import alias.
+`Load` resolves the `name` and `type` in a `KeySpec` using `Registry.ResolveKey`. Call `reg.TypeTagOf(name)` to get the stable label for a registered key. Known historical spellings are accepted for existing configurations. Use the returned label consistently for each key and both ends of a binding in new configurations.
 
 | Registered Go type | Typical type tag |
 |---|---|
@@ -153,8 +154,11 @@ Load requires KeySpec.type to exactly match the registered key's reflect.Type.St
 | `Doc` defined in the current main package | `main.Doc`, or `[]main.Doc` for a list |
 | `Doc` defined in package model | `model.Doc`, or `[]model.Doc` for a list |
 | `any` | `interface {}` |
+| `flow.Site` | `pulse.Site` |
+| `flow.Stream[int]` | `pulse.Stream[int]` |
+| `fault.CheckpointError` | `errors.CheckpointError` |
 
-Named types retain their package and type names. A type alias uses the actual type it denotes, and import aliases do not change reflection tags. When diagnosing a mismatch, use TypeTagOf or the expected tag in the error instead of guessing abbreviations such as `[]Doc`.
+Import aliases do not affect type tags. For a composite or generic type containing a Pulse type, the current reflection string may differ from the stable tag. `Analyze` checks the labels in the document for consistency. `Load` also checks the registered Go types. [Migration guide](../site/en/reference/migration.md)
 
 ## YAML field reference
 
@@ -197,7 +201,7 @@ GraphSpec has no further graphs table. Nesting references names in the top-level
 
 Every node must choose exactly one of uses and graph. A graph node needs at least one in or out bind. Explicit [] for requires / provides makes an empty input or output set visible.
 
-The current syntax has no top-level output-port field or `fix:` field. Provides declares the keys a node may write; it does not automatically declare a root host outlet. To read a host result, declare the outlet with Go's DeclareOutput before execution and retain an Execution as shown in the [ReadOutput example](../examples_test.go).
+The current syntax has no top-level output-port field or `fix:` field. `provides` declares the keys a node may write. To read a host result, declare the outlet with `DeclareOutput` before execution and retain the `Execution` handle. [ReadOutput example](../flow/examples_test.go)
 
 ### timeout and retry
 
@@ -363,7 +367,7 @@ Each whole-child retry attempt receives a new child Execution. Failed-attempt ou
 | Question | Action |
 |---|---|
 | Analyze succeeds, but Load reports an unknown factory? | Analyze does not use the host Registry; register the RunFunc named by uses |
-| Why does []Doc mismatch the registry? | Obtain the reflection tag from TypeTagOf; named types typically include a package name |
+| Why does `[]Doc` mismatch the registry? | Query the stable tag using TypeTagOf. Named types typically include a package name. |
 | Load succeeds, but Run reports a missing source or input? | Load allows later root assembly and per-run input supply; check inlet declarations, Inputs and root Topology.Problems |
 | Why does YAML observer have no effect? | It is a hint; configure the root observer with LoadOptions.Graph and separate child sinks with ObserverFor |
 | How can a child read an external file? | Resolve a correctly typed root value, then pass it with in |
@@ -374,6 +378,6 @@ Each whole-child retry attempt receives a new child Execution. Failed-attempt ou
 
 - [Declarative assembly guide](https://luo-root.github.io/pulse/en/guide/assembly)
 - [Load, SeedPlan and document fields](load.go), [Analyze](analyze.go), [subgraph assembly](subgraph.go)
-- [Registry and type registration](../core/flow/key.go), [input conversion](../core/flow/inputs.go), [Retry / Timeout](../core/flow/aspect.go)
-- [Core static subgraph contract](../core/flow/sub.go), [host result example](../examples_test.go)
+- [Registry and type registration](../internal/engine/key.go), [input conversion](../internal/engine/inputs.go), [Retry / Timeout](../internal/engine/aspect.go)
+- [Core static subgraph contract](../internal/engine/sub.go), [host result example](../flow/examples_test.go)
 - The assembly sections in the [design document](../docs/design/pulse.md)

@@ -17,25 +17,26 @@ import (
 	"log"
 	"strings"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func run() error {
-	request := flow.NewKey[string]("request")
-	left := flow.NewKey[string]("left")
-	right := flow.NewKey[string]("right")
-	report := flow.NewKey[string]("report")
-	g, err := flow.New("branch-demo", "Select and collect a route")
+	request := pulse.NewKey[string]("request")
+	left := pulse.NewKey[string]("left")
+	right := pulse.NewKey[string]("right")
+	report := pulse.NewKey[string]("report")
+	g, err := pulse.New("branch-demo", "Select and collect a route")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareInput(flow.NewPort(request)); err != nil {
+	if err := g.DeclareInput(pulse.NewPort(request)); err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(flow.NewPort(report)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
 		return err
 	}
-	if err := g.Add(flow.NewNode("route", "Select a processing route",
+	if err := g.Add(pulse.NewNode("route", "Select a processing route",
 		flow.Requires(request), flow.Provides(left, right),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, request)
@@ -154,13 +155,13 @@ Use `Only` in place of `Set` for that branch; do not write other outputs first. 
 
 `FanOut` takes `g, id, description, in, outs, fn, aspects...` in that order. At assembly time, it creates `id-1` through `id-N` nodes from the output count. Shard numbers start at 1. All instances share the supplied `description`, which may be empty, and remain distinguished by their IDs. Every instance reads the complete ordinary input value and chooses its work by shard number. It does not automatically divide a slice into pieces.
 
-Import `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. Place this fragment in an assembly function returning `error`, with existing `g`, `docs` (`Key[[]string]`), and `r1`, `r2` (`Key[string]`).
+Also import `github.com/Luo-root/pulse/fault`. Place this fragment in an assembly function returning `error`, with existing `g`, `docs` (`flow.Key[[]string]`), and `r1`, `r2` (`flow.Key[string]`).
 
 ```go
 if err := flow.FanOut(g, "worker", "Process document shards", docs, flow.Keys(r1, r2),
 	func(rc *flow.RunCtx, shard int, values []string) (string, error) {
 		if shard > len(values) {
-			return "", pulseerrors.NoValue()
+			return "", fault.NoValue()
 		}
 		return strings.ToUpper(values[shard-1]), nil
 	}); err != nil {

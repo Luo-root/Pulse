@@ -7,18 +7,18 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
 // Analyze 只看固定输入的结构；null 与不能赋给 int 的字面量都不走 SeedByName 的
 // 真实值转换。Load 仍在挂载点按宿主登记的 Go 类型检查它们。
 func TestAnalyzeDoesNotCheckLiteralAssignability(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[int]("fixed"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("output"))
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("parent"))
-	reg.MustRegister("f", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("f", func(*flow.RunCtx) error { return nil })
 	for _, value := range []string{"null", "wrong", "[1, 2]", "{field: value}"} {
 		t.Run(value, func(t *testing.T) {
 			doc := `
@@ -102,12 +102,12 @@ nodes:
     uses: read
     requires: [{name: input, type: string}]
 `
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	key := pulse.NewKey[string]("input")
 	flow.MustRegisterKey(reg, key)
 	var seen []string
-	reg.MustRegister("read", func(rc *pulse.RunCtx) error {
-		v, err := pulse.Get(rc, key)
+	reg.MustRegister("read", func(rc *flow.RunCtx) error {
+		v, err := flow.Get(rc, key)
 		if err == nil {
 			seen = append(seen, v)
 		}

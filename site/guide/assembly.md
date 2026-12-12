@@ -16,7 +16,8 @@ import (
 	"fmt"
 	"log"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/yaml"
 )
 
@@ -50,12 +51,12 @@ nodes:
 `
 
 func run() error {
-	topic := flow.NewKey[string]("topic")
-	childTopic := flow.NewKey[string]("child.topic")
-	prefix := flow.NewKey[string]("child.prefix")
-	summary := flow.NewKey[string]("child.summary")
-	report := flow.NewKey[string]("report")
-	reg := flow.NewRegistry()
+	topic := pulse.NewKey[string]("topic")
+	childTopic := pulse.NewKey[string]("child.topic")
+	prefix := pulse.NewKey[string]("child.prefix")
+	summary := pulse.NewKey[string]("child.summary")
+	report := pulse.NewKey[string]("report")
+	reg := pulse.NewRegistry()
 	for _, key := range flow.Keys(topic, childTopic, prefix, summary, report) {
 		if err := flow.RegisterKey(reg, key); err != nil {
 			return err
@@ -83,7 +84,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(flow.NewPort(report)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(report)); err != nil {
 		return err
 	}
 	if err := g.Validate().Err(); err != nil {
@@ -158,7 +159,9 @@ report=about Pulse state=ready
 
 `version` 和各层节点的 `retry.attempts` 填写数值时，必须是本机 Go `int` 范围内的 YAML 整数；`1.9`、`1.0`、`2e0`、数字字符串和越界值都会报错。省略或 `null` 按未设置处理；version 的 0 / 1、attempts <= 0 按一次尝试的规则不变。业务 `from.value` 不受配置整数限制。
 
-`type` 是注册键的 `reflect.Type.String()`，不是任意类型别名。使用 `Registry.TypeTagOf` 可以查询期望标签；同名跨类型、缺标签、未注册键与未注册 uses 都会报错。YAML 没有独立流 runner 或专用流糖语法。登记同一 `Key[flow.Stream[T]]`，工厂只返回 Run，在 Run 内用 OpenStream、Receive、HandleMessage 等 core API；Requires/Provides 仍由 YAML 显式声明，子图 in/out 复用实时绑定契约。不能把 channel 藏进工厂后声称拓扑已声明齐全，Analyze 也不会执行工厂推断它。
+`type` 使用 `Registry.TypeTagOf` 返回的稳定标签，例如 `flow.Stream[int]` 在 YAML 中写作 `pulse.Stream[int]`。同名跨类型、缺标签、未注册键与未注册 `uses` 都会报错。
+
+受管流也用同一注册表。登记 `flow.Key[flow.Stream[T]]` 后，在节点运行函数内使用 `flow.OpenStream`、`Stream.Receive` 和 `flow.HandleMessage`。YAML 显式声明 `requires` 和 `provides`，子图 `in` 和 `out` 使用实时绑定。`Analyze` 只检查文档中的声明。
 
 ## 外部输入由宿主解析
 

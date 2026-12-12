@@ -6,21 +6,21 @@ import (
 	"slices"
 	"testing"
 
-	coreerrors "github.com/Luo-root/pulse/core/errors"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/fault"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestErrorSentinelsMatchThroughWrapping(t *testing.T) {
 	for _, sentinel := range []error{
-		coreerrors.ErrSkipped,
-		coreerrors.ErrUndeclared,
-		coreerrors.ErrConflict,
-		coreerrors.ErrGraphStarted,
-		coreerrors.ErrGraphNotStarted,
-		coreerrors.ErrDuplicateSource,
-		coreerrors.ErrNextCalledTwice,
-		coreerrors.ErrStreamStopped,
-		coreerrors.ErrDeliveryExpired,
+		fault.ErrSkipped,
+		fault.ErrUndeclared,
+		fault.ErrConflict,
+		fault.ErrGraphStarted,
+		fault.ErrGraphNotStarted,
+		fault.ErrDuplicateSource,
+		fault.ErrNextCalledTwice,
+		fault.ErrStreamStopped,
+		fault.ErrDeliveryExpired,
 	} {
 		if !errors.Is(fmt.Errorf("wrapped: %w", sentinel), sentinel) {
 			t.Errorf("wrapped error should match %v", sentinel)
@@ -33,26 +33,26 @@ func TestErrorSentinelsMatchThroughWrapping(t *testing.T) {
 
 func TestPublicErrorTypesPreserveCauses(t *testing.T) {
 	keys := []string{"first", "second"}
-	err := coreerrors.NoValue(keys...)
+	err := fault.NoValue(keys...)
 	keys[0] = "modified"
-	var skip *coreerrors.SkipError
+	var skip *fault.SkipError
 	if !errors.As(err, &skip) || !slices.Equal(skip.Keys, []string{"first", "second"}) ||
-		!errors.Is(err, coreerrors.ErrSkipped) || err.Error() != "pulse: skipped [first, second]" {
+		!errors.Is(err, fault.ErrSkipped) || err.Error() != "pulse: skipped [first, second]" {
 		t.Fatalf("NoValue returned %v", err)
 	}
 
 	cause := errors.New("write failed")
-	err = fmt.Errorf("bridge: %w", &coreerrors.CheckpointError{Operation: "commit", Err: cause})
-	var checkpoint *coreerrors.CheckpointError
+	err = fmt.Errorf("bridge: %w", &fault.CheckpointError{Operation: "commit", Err: cause})
+	var checkpoint *fault.CheckpointError
 	if !errors.As(err, &checkpoint) || checkpoint.Operation != "commit" || !errors.Is(err, cause) {
 		t.Fatalf("checkpoint error lost operation or cause: %v", err)
 	}
-	var notStarted *coreerrors.CheckpointNotStarted
-	if !errors.As(fmt.Errorf("open: %w", &coreerrors.CheckpointNotStarted{}), &notStarted) || notStarted == nil {
+	var notStarted *fault.CheckpointNotStarted
+	if !errors.As(fmt.Errorf("open: %w", &fault.CheckpointNotStarted{}), &notStarted) || notStarted == nil {
 		t.Fatal("wrapped CheckpointNotStarted lost its public type")
 	}
 	err = (flow.CheckpointChild{Attempt: "child"}).ScopeFailureWithNestedPassThrough()
-	var scope *coreerrors.CheckpointScopeFailure
+	var scope *fault.CheckpointScopeFailure
 	if !errors.As(err, &scope) || scope.Scope != "child" {
 		t.Fatalf("nested scope failure lost its public cause: %v", err)
 	}

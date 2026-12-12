@@ -152,6 +152,8 @@ func TestDocsExampleScanIncludesCIGuideButNotGeneratedDocs(test *testing.T) {
 		guide,
 		"site/packages/observe/index.md",
 		"site/en/packages/yaml/index.md",
+		"site/packages/flow/index.md",
+		"site/en/packages/fault/index.md",
 		"site/packages/core/flow/index.md",
 		"site/en/packages/core/errors/index.md",
 		"site/node_modules/example/README.md",
@@ -372,7 +374,7 @@ func TestDocsExampleGateNegativeControls(t *testing.T) {
 	}
 }
 
-// pulseQualifier 匹配文档示例采用的包名和 core/flow 导入别名。
+// pulseQualifier 匹配示例里的 pulse 和 flow 包名。
 const pulseQualifier = `((?:pulse|flow)\.)?`
 
 // ctorCall 支持显式类型参数；名字必须完整匹配，不能把 NewKey 当作 New。

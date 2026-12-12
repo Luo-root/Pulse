@@ -1,9 +1,8 @@
-// Package observe 是 pulse 的图观测组件：把图引擎的 Observer 回调折成
-// 结构化 Record，写进宿主选的 Sink。
+// Package observe 把工作流事件转换为结构化的 [Record]，写入宿主指定的 [Sink]。
 //
 // # 与图执行核心的关系
 //
-// NewRecordObserver 返回 core/flow 定义的 Observer，将节点的等待和执行分别记录为
+// [NewRecordObserver] 返回 flow.Observer，将节点的等待和执行分别记录为
 // `pulse.node_wait_finished` 和 `pulse.node_run_finished`。切面在 next 前失败或取消时另发
 // `pulse.node_finished`，未测量的 Duration 留零；正常跳过的 Err 为 nil。
 // 内置 Retry/Timeout 与显式 NamedAspect 另经可选 AspectObserver 输出 `pulse.aspect`，
@@ -25,7 +24,7 @@
 //     obs, err := observe.NewRecordObserver(observe.ObserveConfig{
 //     Sink: sink, HostID: "host-1", TraceID: observe.NewTraceID(),
 //     })
-//     g, _ := flow.New("demo", "演示图", flow.WithObserver(obs))
+//     g, _ := pulse.New("demo", "演示图", flow.WithObserver(obs))
 //     // ... 装图、Seed、Run
 //
 // 需要接宿主既有 logger、或要 JSON 喂采集器时换 SlogSink（同一批字段、

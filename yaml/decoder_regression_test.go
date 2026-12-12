@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 	pulseyaml "github.com/Luo-root/pulse/yaml"
 )
 
@@ -61,9 +61,9 @@ func TestDecoderRejectsExtraDocuments(t *testing.T) {
 
 func assertDecoderRejects(t *testing.T, doc, want string) {
 	t.Helper()
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	flow.MustRegisterKey(reg, pulse.NewKey[string]("input"))
-	reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
+	reg.MustRegister("noop", func(*flow.RunCtx) error { return nil })
 	opts := pulseyaml.LoadOptions{GraphID: "decoder"}
 	g, plan, le := pulseyaml.Load([]byte(doc), reg, opts)
 	top, ae := pulseyaml.Analyze([]byte(doc), opts)
@@ -80,8 +80,8 @@ func assertDecoderRejects(t *testing.T, doc, want string) {
 
 func TestDecoderAcceptsSingleDocumentEndings(t *testing.T) {
 	const first = "version: 1\nnodes: [{id: first, uses: noop}]\n"
-	reg := flow.NewRegistry()
-	reg.MustRegister("noop", func(*pulse.RunCtx) error { return nil })
+	reg := pulse.NewRegistry()
+	reg.MustRegister("noop", func(*flow.RunCtx) error { return nil })
 	for _, tail := range []string{"", "\n  \n", "# final comment\n", "...\n", "...\n# final comment\n\n"} {
 		t.Run(fmt.Sprintf("%q", tail), func(t *testing.T) {
 			opts := pulseyaml.LoadOptions{GraphID: "single"}
@@ -101,7 +101,7 @@ func TestDecoderAcceptsSingleDocumentEndings(t *testing.T) {
 }
 
 func TestDecoderPreservesSeedValuesAndKinds(t *testing.T) {
-	reg := flow.NewRegistry()
+	reg := pulse.NewRegistry()
 	payload := pulse.NewKey[any]("payload")
 	custom := pulse.NewKey[string]("custom")
 	flow.MustRegisterKey(reg, payload)
@@ -112,16 +112,16 @@ func TestDecoderPreservesSeedValuesAndKinds(t *testing.T) {
 		"items":   []any{map[string]any{"custom-field": true}},
 	}
 	calls := 0
-	reg.MustRegister("check", func(rc *pulse.RunCtx) error {
+	reg.MustRegister("check", func(rc *flow.RunCtx) error {
 		calls++
-		v, err := pulse.Get(rc, payload)
+		v, err := flow.Get(rc, payload)
 		if err != nil {
 			return err
 		}
 		if !reflect.DeepEqual(v, want) {
 			t.Errorf("业务值不应被限制或改写：%#v", v)
 		}
-		v2, err := pulse.Get(rc, custom)
+		v2, err := flow.Get(rc, custom)
 		if err == nil && v2 != "resolved" {
 			t.Errorf("自定义来源的值 = %q", v2)
 		}
@@ -184,10 +184,10 @@ func TestDecoderPreservesAspectDefaults(t *testing.T) {
 		{"negative-delay", "retry: {attempts: 2, delay: -1s},", 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			reg := flow.NewRegistry()
+			reg := pulse.NewRegistry()
 			attempts := 0
 			failure := errors.New("body failed")
-			reg.MustRegister("fail", func(rc *pulse.RunCtx) error {
+			reg.MustRegister("fail", func(rc *flow.RunCtx) error {
 				attempts++
 				if _, deadline := rc.Context().Deadline(); deadline != tc.deadline {
 					t.Errorf("deadline=%v，want %v", deadline, tc.deadline)

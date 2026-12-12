@@ -4,13 +4,12 @@ import (
 	"strings"
 	"testing"
 
-	p "github.com/Luo-root/pulse"
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func TestHostStreamDefinitionCanBeValidatedBeforeSubscription(t *testing.T) {
 	g, key, ctx := hostStreamGraph(t)
-	streamAspectsMust(t, flow.ProduceStream(g, "source", "", key, func(_ *p.RunCtx, writer *flow.StreamWriter[int]) error {
+	streamAspectsMust(t, flow.ProduceStream(g, "source", "", key, func(_ *flow.RunCtx, writer *flow.StreamWriter[int]) error {
 		return writer.Send(42)
 	}))
 	streamAspectsMust(t, g.Validate().Err())

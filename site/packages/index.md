@@ -4,15 +4,15 @@ Pulse 提供图执行核心，以及可按需引入的观测和 YAML 装配包�
 
 ## 包与依赖
 
-| 导入路径 | 职责 | 依赖 | 参考入口 |
+| 导入路径 | 职责 | 直接依赖（省略标准库） | 参考入口 |
 |---|---|---|---|
-| `github.com/Luo-root/pulse` | 图、节点、键的基础构造器，以及节点槽位读写的便捷入口 | 标准库、同模块的 `core/flow` | [Go API 文档](https://pkg.go.dev/github.com/Luo-root/pulse) · [当前源码](https://github.com/Luo-root/pulse) |
-| `github.com/Luo-root/pulse/core/flow` | 图定义、执行、节点与端口、子图、切面、流、检查点桥和状态视图 | 标准库、同模块的 `core/errors` | [core/flow 包参考](/packages/core/flow/) |
-| `github.com/Luo-root/pulse/core/errors` | 公开哨兵、结构化错误及错误链判据 | 标准库 | [core/errors 包参考](/packages/core/errors/) · [错误与排查](/reference/errors) |
-| `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化 Record，输出文本、slog、内存或异步记录 | `core/flow`、标准库 | [observe 包参考](/packages/observe/) |
-| `github.com/Luo-root/pulse/yaml` | 按登记的 Run 执行体装配 YAML 图，生成输入计划或静态拓扑 | `core/flow`、`core/errors`、`gopkg.in/yaml.v3`、标准库 | [yaml 包参考](/packages/yaml/) |
+| `github.com/Luo-root/pulse` | `New`、`NewNode`、`NewKey`、`NewPort`、`NewRegistry` 五个构造器 | `flow`、`internal/engine` | [快速开始](/guide/quickstart) · [当前源码](https://github.com/Luo-root/pulse) |
+| `github.com/Luo-root/pulse/flow` | 工作流类型、节点读写、依赖声明、执行、流、检查点和状态视图 | `internal/engine` | [flow 包参考](/packages/flow/) |
+| `github.com/Luo-root/pulse/fault` | 公开哨兵、结构化错误及错误链判据 | 无 | [fault 包参考](/packages/fault/) · [错误与排查](/reference/errors) |
+| `github.com/Luo-root/pulse/observe` | 将 Observer 回调转换为结构化记录 | `flow` | [observe 包参考](/packages/observe/) |
+| `github.com/Luo-root/pulse/yaml` | 根据配置装配图、生成输入计划或预览静态拓扑 | `pulse`、`flow`、`fault`、`gopkg.in/yaml.v3` | [yaml 包参考](/packages/yaml/) |
 
-完整工作流通过 `core/flow` 声明依赖和端口、准备输入、执行及读取结果。根包提供基础构造器与节点槽位读写便捷入口，两包类型可直接互通。`observe` 和 `yaml` 各自直接接入 `core/flow`，可独立使用。
+`internal/engine` 在模块内实现对象与执行逻辑，依赖 `fault`。应用通过 `pulse` 创建对象，通过 `flow` 使用它们。例如 `pulse.New` 返回 `*flow.Graph`。调用 `g.Add` 组装图，调用 `g.Validate` 检查定义。查看方法说明可运行 `go doc github.com/Luo-root/pulse/flow Graph`。 [旧入口迁移](../reference/migration.md)
 
 ## 按问题查阅
 

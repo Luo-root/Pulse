@@ -47,23 +47,24 @@ import (
 	"fmt"
 	"log"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func main() {
-	input := flow.NewKey[int]("input")
-	output := flow.NewKey[int]("output")
-	g, err := flow.New("double", "Double the input")
+	input := pulse.NewKey[int]("input")
+	output := pulse.NewKey[int]("output")
+	g, err := pulse.New("double", "Double the input")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareInput(flow.NewPort(input)); err != nil {
+	if err := g.DeclareInput(pulse.NewPort(input)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.DeclareOutput(flow.NewPort(output)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(output)); err != nil {
 		log.Fatal(err)
 	}
-	if err := g.Add(flow.NewNode("double", "Compute twice the value",
+	if err := g.Add(pulse.NewNode("double", "Compute twice the value",
 		flow.Requires(input), flow.Provides(output),
 		func(rc *flow.RunCtx) error {
 			value, err := flow.Get(rc, input)
@@ -107,9 +108,17 @@ A `Key[T]` identifies typed data. A `Node` declares read/write permissions and a
 
 Use `g.Run(ctx, in)` when you only need to wait for completion. Use `NewExecution`, `Start`, and `Wait` as above when you need the execution handle, output values, or lifecycle control. See the [quick start](site/en/guide/quickstart.md) for the full walkthrough.
 
-To reuse default policies without structure, pass the Option returned by `g.Defaults()` to another graph's New. It snapshots the applied graph aspects, observer, and quota declarations at the call, without replaying original Options, copying nodes/ports/identity/sealing, or sealing the source. This is not an execution's effective environment after parent inheritance or ExecOption overrides. It replaces the target's complete default declarations; later WithMaxRunning / WithObserver still override and WithAspects still appends. Slices are independent; objects referenced by closures and observers remain host-managed.
+## Packages and scope
 
-For continuous data, use `flow.Key[flow.Stream[T]]` with `flow.ProduceStream`, `flow.ConsumeStream`, and `flow.TeeStream`. The [complete stream example](site/en/guide/streams.md) broadcasts to two consumers with one quota slot, each summing to 6. For live host consumption, call `flow.SubscribeStream` after `NewExecution` and before `Start`, then acknowledge each delivery or stop the subscription. `Wait` includes registered reading groups. Sub connects live stream outputs early. Ordinary values bridge after successful child completion. `flow.Produce`, `flow.Consume`, and `flow.Tee` continue to support native channels.
+| Import path | Purpose | Common entries |
+| --- | --- | --- |
+| `github.com/Luo-root/pulse` | Create workflow objects | `New`, `NewNode`, `NewKey`, `NewPort`, `NewRegistry` |
+| [github.com/Luo-root/pulse/flow](flow/README_en.md) | Declare dependencies, read and write data, run workflows, and handle streams and checkpoints | `Requires`, `Get`, `Set`, `ReadOutput`, `Stream` |
+| [github.com/Luo-root/pulse/fault](fault/README_en.md) | Identify skips, business failures, and checkpoint errors | `NoValue`, `ErrSkipped`, `CheckpointError` |
+| [github.com/Luo-root/pulse/observe](observe/README_en.md) | Send execution events to logs or custom sinks | `NewRecordObserver`, `Sink` |
+| [github.com/Luo-root/pulse/yaml](yaml/README_en.md) | Analyze configuration, assemble graphs, and prepare inputs | `Analyze`, `Load`, `SeedPlan.Inputs` |
+
+Call methods such as `g.Add(node)` and `g.Validate()` on the graph. Run `go doc github.com/Luo-root/pulse/flow Graph` in your application module to see their signatures and behavior.
 
 ## Documentation
 
@@ -126,23 +135,7 @@ For continuous data, use `flow.Key[flow.Stream[T]]` with `flow.ProduceStream`, `
 
 Read online: [English documentation](https://luo-root.github.io/pulse/en/) · [中文文档](https://luo-root.github.io/pulse/).
 
-## Packages and scope
-
-| Package | Responsibility | Dependencies |
-| --- | --- | --- |
-| `github.com/Luo-root/pulse` | Basic graph, node, and key constructors and convenience node-slot reads and writes | Go standard library plus `core/flow` in the same module |
-| [github.com/Luo-root/pulse/core/flow](core/flow/README_en.md) | Definitions, execution, data flow, subgraphs, the checkpoint bridge, and state views | Go standard library and `core/errors` in the same module |
-| [github.com/Luo-root/pulse/core/errors](core/errors/README_en.md) | Error sentinels, structured errors, and cause checks | Go standard library |
-| [`pulse/observe`](observe/README_en.md) | Convert engine events into structured records for logs and custom sinks | Go standard library, `core/flow` |
-| [`pulse/yaml`](yaml/README_en.md) | Assemble workflows from YAML or analyze their structure without running code | Go standard library, `core/flow`, `core/errors`, `yaml.v3` |
-
-Callers using root constructors still use `core/flow` for dependency declarations, inputs, execution control, and output reads. The two packages share interoperable types.
-
-A normal skip means that a result is absent; the execution can still succeed. A real node error cancels this execution and retains its cause. `Retry` isolates failed attempts' writes to Pulse outputs. Application code owns database, HTTP, file, and other external side effects.
-
-Aspects can read this execution's location with `rc.Site()`. With `observe.NewRecordObserver` installed, existing `Retry` / `Timeout` usage automatically records attempts, actual retries, backoff and the current timeout's expiry, while the five Observer lifecycle callback counts stay unchanged. Register custom entry/exit observation explicitly with `flow.NamedAspect("approval", aspect)`. Without an observer, no logs are emitted. See the [observation guide](site/en/guide/observability.md) for identities, phases and recovery boundaries.
-
-Pulse provides single-process execution without database or scheduling-service dependencies. Durable depends on Pulse in one direction and provides checkpoint storage, recovery, and experimental whole-workflow coordination. Hosts can compose approval waits with aspects, business wait records, and Cancel/Resume, or call Graph tools from a loop node; see [business composition](site/en/guide/composition.md) for wiring and guarantee boundaries. Durable waits, a built-in wake-up service, and dispatching individual workflow nodes across machines remain future directions. Design rationale and plans remain in the [design document](docs/design/pulse.md), [design philosophy](docs/design/philosophy.md), and [cross-repository responsibilities](docs/design/workflow-foundation.md).
+For implementation details, start with the [package boundaries and object model](docs/design/package-boundaries.md). See also the [execution design](docs/design/pulse.md), [checkpoint bridge](docs/design/checkpoint.md), and [responsibilities of Pulse and Durable](docs/design/workflow-foundation.md).
 
 ## Development and contributions
 
@@ -154,15 +147,11 @@ go vet ./...
 go test -race -count=1 ./...
 ```
 
-Run the repository's [Go examples](examples_test.go) with `go test -run Example -v .`. Bilingual chapters live under `site/`; package reference pages are generated from each package's README. Read the [contributing guide](CONTRIBUTING.md) before proposing changes, and report security issues according to the [security policy](SECURITY.md).
+Run the examples with `go test -run '^Example' -v . ./flow ./observe`. Bilingual guides live under `site/`. The site generates package references from each package's README. Read the [contributing guide](CONTRIBUTING.md) before proposing changes and report security issues according to the [security policy](SECURITY.md).
 
 Pulse is licensed under [MIT](LICENSE).
 
 ## ⭐ Support Pulse
 
-Pulse is still early, but it already ships 12 releases, a full bilingual documentation site, and runnable benchmarks. If you are building data-driven pipelines in Go, or adding a reliable workflow execution layer to an Agent application, a star helps more people find it - which matters a lot for an independently maintained project.
-
-- Found a problem or want a feature: [open an issue](https://github.com/Luo-root/pulse/issues) or [start a discussion](https://github.com/Luo-root/pulse/discussions)
-- Useful but no immediate need: hitting the ⭐ in the top right is enough
-- Want to contribute: [contributing guide](CONTRIBUTING.md)
+You can star the repository, [open an issue](https://github.com/Luo-root/pulse/issues), or [start a discussion](https://github.com/Luo-root/pulse/discussions).
 

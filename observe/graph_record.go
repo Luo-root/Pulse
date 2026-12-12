@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse/flow"
 )
 
 // 图观测记录事件名（<组件>.<事实> 点分约定）。
@@ -27,7 +27,7 @@ const (
 	// EventGraphFinished 是「这一轮结束了」的运行级记录事件名：Duration 为
 	// 整轮耗时（两回调之间），Status 为运行终态（completed / failed / canceled）。
 	EventGraphFinished = "pulse.graph_finished"
-	// EventAspect 承接 Core 的可选切面事件，阶段、边界和尝试使用 core/flow 定义的属性键。
+	// EventAspect 承接 Core 的可选切面事件，阶段、边界和尝试使用 flow 定义的属性键。
 	EventAspect = "pulse.aspect"
 )
 
@@ -65,7 +65,7 @@ const (
 //		if err != nil {
 //			return nil, err
 //		}
-//		return flow.New("workflow", "记录执行事件", flow.WithObserver(observer))
+//		return pulse.New("workflow", "记录执行事件", flow.WithObserver(observer))
 //	}
 //
 // 与宿主自有 Observer 经 [flow.MultiObserver] 组合。观察者 panic / error 不升格为节点失败

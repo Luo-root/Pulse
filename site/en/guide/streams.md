@@ -1,6 +1,6 @@
 # Streams
 
-For continuous production, individual acknowledgements, or live results across subgraphs, import `github.com/Luo-root/pulse/core/flow` as `flow` and use `flow.Key[flow.Stream[T]]`. The slot publishes an endpoint, which manages sequences, a reading group, backpressure, and production status.
+For continuous production, individual acknowledgements, or live results across subgraphs, create a managed stream key with `pulse.NewKey[flow.Stream[T]]`. The slot publishes an endpoint, which manages sequences, a reading group, backpressure, and production status.
 
 ## Complete example: one quota slot, two broadcast consumers
 
@@ -15,14 +15,15 @@ import (
 	"log"
 	"time"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 )
 
 func run() error {
-	numbers := flow.NewKey[flow.Stream[int]]("numbers")
-	left := flow.NewKey[flow.Stream[int]]("left")
-	right := flow.NewKey[flow.Stream[int]]("right")
-	g, err := flow.New("stream-demo", "Managed broadcast", flow.WithMaxRunning(1))
+	numbers := pulse.NewKey[flow.Stream[int]]("numbers")
+	left := pulse.NewKey[flow.Stream[int]]("left")
+	right := pulse.NewKey[flow.Stream[int]]("right")
+	g, err := pulse.New("stream-demo", "Managed broadcast", flow.WithMaxRunning(1))
 	if err != nil {
 		return err
 	}
@@ -119,7 +120,7 @@ Add this function to an existing Go program. Use the example's `flow` and `fmt` 
 
 ```go
 func addReader(g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
-	return g.Add(flow.NewNode("reader", "Handle and acknowledge each item", flow.Requires(key), nil,
+	return g.Add(pulse.NewNode("reader", "Handle and acknowledge each item", flow.Requires(key), nil,
 		func(rc *flow.RunCtx) error {
 			stream, err := flow.Get(rc, key)
 			if err != nil {
@@ -192,13 +193,13 @@ Use `err == io.EOF` to detect normal completion. If production fails with `io.EO
 
 The reader check exempts only **an output proven skipped, with no endpoint**, not merely a skipped business body. With all inputs skipped, node, graph, inherited, or execution aspects can still publish a stream before `next`, so these outputs still need a reader. For example, with capacity 1 and no reader, the first Send can finish while the second waits for capacity. A buffer is not a reader, and static checks do not infer how many messages an aspect sends. Normal skipping without effective aspects still succeeds. `WithoutAspects()` cuts inheritance only, not local, node, or explicitly supplied execution aspects. Topology/Validate use definition and FixSkip facts; Start also uses this run's SkipSeed and effective execution aspects. The definition-only allowance for host outlets still follows the next section.
 
-`stream.Stop(rc)` explicitly ends the entire reading group, expires remaining messages, and wakes the producer without counting cleanup as Ack. Returning **exactly** `pulseerrors.ErrStreamStopped` from a ConsumeStream callback means the current item succeeded: Ack it first, then Stop. A wrapped stop error remains failure. ProduceStream finishes normally only when the writer really was stopped and its callback returns exact ErrStreamStopped. Manual producers handle normal stopping themselves; real wrapped failures must remain failures. A stopped TeeStream branch leaves other branches running; all branches stopped causes a normal upstream Stop.
+`stream.Stop(rc)` explicitly ends the entire reading group, expires remaining messages, and wakes the producer without counting cleanup as Ack. Returning **exactly** `fault.ErrStreamStopped` from a ConsumeStream callback means the current item succeeded: Ack it first, then Stop. A wrapped stop error remains failure. ProduceStream finishes normally only when the writer really was stopped and its callback returns exact ErrStreamStopped. Manual producers handle normal stopping themselves; real wrapped failures must remain failures. A stopped TeeStream branch leaves other branches running; all branches stopped causes a normal upstream Stop.
 
 The producer can also stop a stream it opened without becoming a reader.
 
 ## Subscribe from the host during execution
 
-Declare `g.DeclareOutput(flow.NewPort(key))` and add a producer first, then use this function. Import the standard `errors` package and `github.com/Luo-root/pulse/core/errors` as `pulseerrors`. A skipped output is a normal outcome.
+Call `g.DeclareOutput(pulse.NewPort(key))` and add a producer before using this function. In addition to the imports in the complete example, import `errors`, `io`, and `github.com/Luo-root/pulse/fault`. A skipped output is a normal outcome.
 
 ```go
 func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]) error {
@@ -216,7 +217,7 @@ func readHost(ctx context.Context, g *flow.Graph, key flow.Key[flow.Stream[int]]
 	}
 	for {
 		delivery, err := subscription.Receive(ctx)
-		if err == io.EOF || errors.Is(err, pulseerrors.ErrSkipped) {
+		if err == io.EOF || errors.Is(err, fault.ErrSkipped) {
 			break
 		}
 		if err == nil {
@@ -243,12 +244,12 @@ This assembly function works with readHost: create a parent, call addSubSource, 
 
 ```go
 func addSubSource(parent *flow.Graph, out flow.Key[flow.Stream[int]]) error {
-	inside := flow.NewKey[flow.Stream[int]]("child.numbers")
-	child, err := flow.New("source-module", "Reusable stream source")
+	inside := pulse.NewKey[flow.Stream[int]]("child.numbers")
+	child, err := pulse.New("source-module", "Reusable stream source")
 	if err != nil {
 		return err
 	}
-	if err := child.DeclareOutput(flow.NewPort(inside)); err != nil {
+	if err := child.DeclareOutput(pulse.NewPort(inside)); err != nil {
 		return err
 	}
 	if err := flow.ProduceStream(child, "source", "Produce three numbers", inside,

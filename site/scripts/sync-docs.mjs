@@ -8,8 +8,9 @@
 //   - 链接改写：
 //       * 指向其他包 README（README.md / README_en.md）→ 站点路由（显式 _en 后缀指英文站）
 //         zh: /packages/<pkg>/    en: /en/packages/<pkg>/（VitePress 渲染时补 base）
-//       * 其余相对链接（.go、docs/design/*.md 等）→ GitHub blob 绝对链接
+//       * 指向站点指南的链接 → 站内路由，源码和设计资料 → GitHub blob 绝对链接
 //       * http(s):// 与 #anchor 原样保留
+import { deepStrictEqual } from 'node:assert'
 import { readdirSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { dirname, join, relative, resolve, posix } from 'node:path'
@@ -30,15 +31,19 @@ function sourceReadmes() {
   ], { cwd: repoDir, encoding: 'utf8' })
     .split('\0')
     .filter(Boolean)
-    .filter(name => !name.startsWith('site/') && !name.startsWith('benchmarks/')) // 独立评测模块由性能页介绍，不是生产包文档。
+    .filter(name => !/^(?:site|benchmarks|internal)\//.test(name))
     .map(name => resolve(repoDir, name))
     .filter(name => existsSync(name)) // Git 仍列出尚未提交的删除；工作树里不存在就不生成。
 }
 
+// 优先保留围栏和行内代码，否则 NewKey[int]("key") 会被当成链接。
+const code = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[ \t]*\r?$|(`+)[^`\n]*\2/gm
+const link = /(!?)\[((?:[^\]\\\n]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/
+const codeOrLink = new RegExp(`${code.source}|${link.source}`, 'gm')
+
 function rewriteLinks(md, srcRelDir, lang, pageDirs) {
-  // 处理 [text](target) 行内链接（不含图片 ![…]；图片统一走 GitHub，下方一并处理）
-  // pageDirs：该语言已有站点页面的包目录集合（相对仓库根的 POSIX 路径）
-  return md.replace(/(!?)\[((?:[^\]\\\n]|\[[^\]]*\])*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (full, bang, text, target) => {
+  return md.replace(codeOrLink, (full, fence, inline, bang, text, target) => {
+    if (fence || inline) return full
     if (/^(https?:)?\/\//.test(target) || target.startsWith('#') || target.startsWith('mailto:')) {
       return full
     }
@@ -52,6 +57,9 @@ function rewriteLinks(md, srcRelDir, lang, pageDirs) {
       return full
     }
     const pkgPrefix = lang === 'en' ? '/en/packages/' : '/packages/'
+    if (absPosix.startsWith('site/') && absPosix.endsWith('.md')) {
+      return `${bang}[${text}](${absPosix.slice('site'.length, -3)}${anchor})`
+    }
     const isReadme = /(^|\/)README(_en)?\.md$/.test(absPosix)
     if (isReadme) {
       // 包 README 互引 → 站点路由（根 README → 站点首页）；显式 _en 指向英文站
@@ -100,14 +108,15 @@ function convert(srcFile, lang, pageDirs) {
   const relDir = posix.dirname(relPosix)
   // 剥导航行
   md = md.split('\n').filter((line, i) => !(i === 0 && NAV_LINE.test(line.trim()))).join('\n')
-  // 首个 H1 降级为 frontmatter title（避免每页重复大标题与侧栏冲突）——保留 H1，VitePress 页面需要
+  // 保留正文标题并同步到页面元数据。
   const title = firstHeading(md) ?? relDir
-  md = rewriteLinks(md, relDir, lang, pageDirs)
+  const rewritten = rewriteLinks(md, relDir, lang, pageDirs)
+  deepStrictEqual(rewritten.match(code), md.match(code), `${relPosix} 的链接转换改变了代码示例`)
   const fm = `---\ntitle: "${title.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"\n---\n\n`
   // zh 是 root locale：页面落在 site/packages/...（URL /packages/...）；en 落在 site/en/packages/...
   const dest = join(siteDir, lang === 'en' ? 'en' : '.', 'packages', relDir, 'index.md')
   mkdirSync(dirname(dest), { recursive: true })
-  writeFileSync(dest, fm + md, 'utf8')
+  writeFileSync(dest, fm + rewritten, 'utf8')
   return dest
 }
 

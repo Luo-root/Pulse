@@ -16,20 +16,21 @@ import (
 	"fmt"
 	"log"
 
-	flow "github.com/Luo-root/pulse/core/flow"
+	"github.com/Luo-root/pulse"
+	"github.com/Luo-root/pulse/flow"
 	"github.com/Luo-root/pulse/observe"
 )
 
 func run() error {
-	result := flow.NewKey[int]("result")
-	g, err := flow.New("observe-demo", "记录独立运行")
+	result := pulse.NewKey[int]("result")
+	g, err := pulse.New("observe-demo", "记录独立运行")
 	if err != nil {
 		return err
 	}
-	if err := g.DeclareOutput(flow.NewPort(result)); err != nil {
+	if err := g.DeclareOutput(pulse.NewPort(result)); err != nil {
 		return err
 	}
-	if err := g.Add(flow.NewNode("answer", "生成结果", nil,
+	if err := g.Add(pulse.NewNode("answer", "生成结果", nil,
 		flow.Provides(result), func(rc *flow.RunCtx) error {
 			return flow.Set(rc, result, 42)
 		})); err != nil {
